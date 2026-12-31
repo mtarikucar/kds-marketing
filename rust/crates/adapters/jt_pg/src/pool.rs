@@ -7,7 +7,7 @@ use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::{ConnectOptions, PgPool};
 
 /// Upper bound on open connections per pool.
-pub const MAX_CONNECTIONS: u32 = 10;
+pub const MAX_CONNECTIONS: u32 = 16;
 
 /// A statement that takes this long is logged as a warning, its text without the values bound.
 pub const SLOW_STATEMENT: Duration = Duration::from_millis(250);

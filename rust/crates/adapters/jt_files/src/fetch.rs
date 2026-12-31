@@ -38,7 +38,9 @@ impl MediaFetcher for CheckedMediaFetcher {
             answer = get(EgressScope::PublicDocument).await;
         }
         let mut response = answer.map_err(|e| match e {
-            EgressError::Transport(_) | EgressError::Socket => unavailable(),
+            EgressError::Transport(_) | EgressError::Socket | EgressError::Resting { .. } => {
+                unavailable()
+            }
             EgressError::HostNotAllowed { .. }
             | EgressError::NotPublic { .. }
             | EgressError::Build(_) => refused("address_not_public_https"),

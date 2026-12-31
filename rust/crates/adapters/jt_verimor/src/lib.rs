@@ -332,6 +332,9 @@ fn egress_error(e: EgressError, effect: Effect) -> ConnectorError {
         EgressError::HostNotAllowed { .. } => {
             ConnectorError::permanent("the Verimor host is not allowed for the verimor connector")
         }
+        EgressError::Resting { wait, .. } => {
+            ConnectorError::transient(jt_outbound::rests("Verimor", wait))
+        }
         EgressError::Socket => ConnectorError::transient("outbound socket failed"),
         EgressError::Build(_) => {
             ConnectorError::permanent("the call to Verimor could not be built")

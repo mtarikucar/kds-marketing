@@ -228,6 +228,22 @@ impl AppError {
         )
     }
 
+    /// `UPSTREAM_UNAVAILABLE` from Jeeta itself: the module's share of the database is taken, and
+    /// stayed so for the time a work waits for it.
+    pub fn busy(module: &str) -> Self {
+        Self::new(
+            ErrorCode::UpstreamUnavailable,
+            "this module has too much to do right now; try again in a moment",
+            json!({
+                "provider": "jeeta",
+                "module": module,
+                "retryable": true,
+                "reason": "module_busy",
+                "retry_after_s": 5,
+            }),
+        )
+    }
+
     /// `INTERNAL`.
     pub fn internal(message: impl Into<String>) -> Self {
         Self::new(ErrorCode::Internal, message, json!({}))

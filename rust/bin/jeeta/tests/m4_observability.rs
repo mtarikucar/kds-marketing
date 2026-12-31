@@ -874,6 +874,21 @@ async fn an_internal_error_names_the_module_and_the_route_or_tool_that_broke() {
         .await
         .unwrap();
     assert_eq!(answer.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    // Each request is a work of its module, which is what the module's share is counted by.
+    let of = axum::Router::new()
+        .route(
+            "/api/ideas",
+            axum::routing::get(|| async { jt_app::work::current().unwrap().module() }),
+        )
+        .layer(axum::middleware::from_fn_with_state(
+            signals.clone(),
+            ops::access_log,
+        ))
+        .oneshot(Request::get("/api/ideas").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let of = axum::body::to_bytes(of.into_body(), 64).await.unwrap();
+    assert_eq!(of, "ideas");
     jt_mcp::errors::tool_error_in(
         jt_app::error::AppError::internal("CANARY_CAUSE"),
         "ideas",

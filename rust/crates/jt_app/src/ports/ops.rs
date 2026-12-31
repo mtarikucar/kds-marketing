@@ -127,6 +127,10 @@ pub struct ModuleCounts {
     /// Broke inside Jeeta: ours to put right.
     pub broken: u64,
     pub seconds: f64,
+    /// Works that found the module's share of the database taken.
+    pub waited: u64,
+    /// Of those, the ones that got no place in time.
+    pub turned_away: u64,
 }
 /// How a module answered.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -200,6 +204,16 @@ impl OpsSignals {
         if seconds.is_finite() && seconds >= 0.0 {
             m.seconds += seconds;
         }
+    }
+    /// Counts one work of `module` that found its share taken; `served` when it got a place in time.
+    pub fn waited(&self, module: &str, served: bool) {
+        if !crate::gate::is_reported_module(module) {
+            return;
+        }
+        let mut s = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let m = s.modules.entry(module.into()).or_default();
+        m.waited = m.waited.saturating_add(1);
+        m.turned_away = m.turned_away.saturating_add(u64::from(!served));
     }
     pub fn http(&self, route: &str, status: u16, seconds: f64) {
         let route = if crate::catalog::CATALOG

@@ -290,6 +290,66 @@ impl Job {
         }
     }
 
+    /// How long one run may take. A run still going then is stuck: the scheduler stops it, says so
+    /// and gives its lock back, so the next tick runs the job again. Whatever such a run left
+    /// undecided is settled as after a server stop.
+    pub fn time_limit(&self) -> std::time::Duration {
+        const MINUTE: u64 = 60;
+        // By name, so that a new job is given a limit on purpose.
+        std::time::Duration::from_secs(match self {
+            // One post after another, and a network may take minutes to accept a video.
+            Job::StudioPublish => 120 * MINUTE,
+            // They carry files or go through every account one by one.
+            Job::StudioMeasure
+            | Job::InboxMedia
+            | Job::MailInboxPoll
+            | Job::CommentsPoll
+            | Job::ProbeAll
+            | Job::FlowRun
+            | Job::OwnCode
+            | Job::StudioFilesCleanup
+            | Job::RefreshTokens => 45 * MINUTE,
+            Job::RefreshTenantHosts
+            | Job::NetgsmDlrPoll
+            | Job::NetgsmInboxPoll
+            | Job::NetgsmCdrPoll
+            | Job::RepCallsFollow
+            | Job::IysSync
+            | Job::PurgeRawBodies
+            | Job::PurgeOAuthPending
+            | Job::PurgeProbeRuns
+            | Job::OutboxRecover
+            | Job::InboxConsume
+            | Job::ResponseSla
+            | Job::SnoozeWake
+            | Job::StudioControl
+            | Job::StudioPlan
+            | Job::StudioPublishRecover
+            | Job::StudioReweight
+            | Job::VoiceBridgeHealth
+            | Job::CallTimers
+            | Job::PurgeCallCommands
+            | Job::DeviceBridgeHealth
+            | Job::DeviceCommandExpiry
+            | Job::DeviceFilePurge
+            | Job::ProspectsPurge
+            | Job::ResearchPlan
+            | Job::LeadDistribution
+            | Job::WhatsappAppSync
+            | Job::OutreachDispatch
+            | Job::PurgeRequestKeys
+            | Job::AgentWake
+            | Job::KnowledgeSettle
+            | Job::InboxAutoReply
+            | Job::OwnerNotices
+            | Job::TiktokDmPoll
+            | Job::SaleReport
+            | Job::Community
+            | Job::ResultsWatch
+            | Job::ShowcaseSales => 15 * MINUTE,
+        })
+    }
+
     /// The module a failing run is reported under ([`crate::gate::module_of`]'s names). It stops
     /// nothing, unlike [`Job::module`]: a job that runs whatever is installed still does some
     /// module's work, and that module is the one that suffers when it fails.
@@ -828,10 +888,10 @@ pub async fn run_probe_all(deps: &Deps, now: OffsetDateTime) -> JobReport {
             let deps = deps.clone();
             let ctx = system_ctx(job, ws, now);
             let (id, previous) = (capability.id, capability.status);
-            let task = probes.spawn(async move {
+            let task = probes.spawn(crate::work::beside(async move {
                 let _permit = permit;
                 (previous, probe_locked(&deps, &ctx, id, false).await)
-            });
+            }));
             which.insert(task.id(), (ws, id));
         }
     }
@@ -1215,7 +1275,7 @@ pub async fn run_own_code(deps: &Deps, now: OffsetDateTime) -> JobReport {
             && let Some(ws) = active.next()
         {
             let deps = deps.clone();
-            turns.spawn(async move {
+            turns.spawn(crate::work::beside(async move {
                 if let Err(e) = super::showcase_updates::arrive(&deps, ws, now).await {
                     tracing::warn!(error = %e, "newer versions of store modules did not arrive");
                 }
@@ -1223,7 +1283,7 @@ pub async fn run_own_code(deps: &Deps, now: OffsetDateTime) -> JobReport {
                     tracing::warn!(error = %e, "records of modules that are gone were not looked at");
                 }
                 (ws, super::own_code::turn(&deps, ws, now).await)
-            });
+            }));
         }
         match turns.join_next().await {
             None => return finish(job, report),

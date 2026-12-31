@@ -752,44 +752,47 @@ pub fn spawn_read_back(deps: Arc<Deps>, read: webhook::TiktokDmRead) -> Hint {
         }
         return Hint::Throttled;
     }
-    tokio::spawn(async move {
-        let outcome = match RUNNING.acquire().await {
-            Ok(_permit) => {
-                read_back(
-                    &deps,
-                    read.workspace_id,
-                    read.capability_id,
-                    &read.conversation_id,
-                )
-                .await
+    tokio::spawn(crate::work::of_module(
+        crate::usecases::modules::INBOX,
+        async move {
+            let outcome = match RUNNING.acquire().await {
+                Ok(_permit) => {
+                    read_back(
+                        &deps,
+                        read.workspace_id,
+                        read.capability_id,
+                        &read.conversation_id,
+                    )
+                    .await
+                }
+                Err(_) => Ok(Vec::new()),
+            };
+            give_back(&key);
+            match outcome {
+                Ok(stored) => tracing::debug!(
+                    provider = "tiktok",
+                    workspace_id = %read.workspace_id,
+                    stored = stored
+                        .iter()
+                        .filter(|d| matches!(d, Delivery::Stored(_)))
+                        .count(),
+                    "a TikTok conversation a webhook named was read back"
+                ),
+                Err(ReadFailure::Provider(e)) => tracing::warn!(
+                    provider = "tiktok",
+                    workspace_id = %read.workspace_id,
+                    error_kind = e.kind(),
+                    "a TikTok conversation a webhook named could not be read back; the poll reads it"
+                ),
+                Err(ReadFailure::App(e)) => tracing::warn!(
+                    provider = "tiktok",
+                    workspace_id = %read.workspace_id,
+                    code = e.code.as_str(),
+                    "a TikTok conversation a webhook named could not be stored; the poll reads it"
+                ),
             }
-            Err(_) => Ok(Vec::new()),
-        };
-        give_back(&key);
-        match outcome {
-            Ok(stored) => tracing::debug!(
-                provider = "tiktok",
-                workspace_id = %read.workspace_id,
-                stored = stored
-                    .iter()
-                    .filter(|d| matches!(d, Delivery::Stored(_)))
-                    .count(),
-                "a TikTok conversation a webhook named was read back"
-            ),
-            Err(ReadFailure::Provider(e)) => tracing::warn!(
-                provider = "tiktok",
-                workspace_id = %read.workspace_id,
-                error_kind = e.kind(),
-                "a TikTok conversation a webhook named could not be read back; the poll reads it"
-            ),
-            Err(ReadFailure::App(e)) => tracing::warn!(
-                provider = "tiktok",
-                workspace_id = %read.workspace_id,
-                code = e.code.as_str(),
-                "a TikTok conversation a webhook named could not be stored; the poll reads it"
-            ),
-        }
-    });
+        },
+    ));
     Hint::Reading
 }
 

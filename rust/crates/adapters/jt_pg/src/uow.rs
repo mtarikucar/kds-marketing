@@ -4,10 +4,13 @@
 //! [`PgUserRepos`] a [`UserTx`]. Each bundle implements its repo traits itself, so the accessors
 //! hand out the bundle. `commit` commits; dropping a bundle uncommitted rolls it back.
 
+use std::sync::Arc;
+
 use async_trait::async_trait;
 use jt_app::error::AppError;
 use jt_app::ports::billing;
 use jt_app::ports::inbox::*;
+use jt_app::ports::ops::OpsSignals;
 use jt_app::ports::{
     AgentConnectionRepo, ApiKeyRepo, ApiKeyRow, BudgetRepo, CapabilityGroupRepo, CapabilityRepo,
     ConsultationRepo, EmailVerificationRepo, HypothesisRepo, InboundEventRepo, LedgerRepo,
@@ -16,6 +19,7 @@ use jt_app::ports::{
     StrategyRepo, TenantRepos, UnitOfWork, UserRepo, UserRepos, WorkspacePolicyRepo, WorkspaceRepo,
     WorkspaceRow,
 };
+use jt_app::work::Place;
 use jt_capability::Capability;
 use jt_ledger::LedgerEntry;
 use jt_tenancy::{Email, MembershipId, RoleDef, RoleId, UserId, WorkspaceId, WorkspaceStatus};
@@ -26,42 +30,58 @@ use crate::repos::{
     agent_connections, api_keys, calls, capabilities, ledger, map_sqlx, mcp_oauth, memberships,
     roles, workspaces,
 };
+use crate::shares::Shares;
 use crate::tx::{PlatformTx, TenantTx, UserTx};
 
-/// Opens repo bundles on a pool. Clones share the pool.
+/// Opens repo bundles on a pool. Clones share the pool and the modules' shares of it.
 #[derive(Clone, Debug)]
 pub struct PgUnitOfWork {
     pool: PgPool,
+    shares: Shares,
 }
 
 impl PgUnitOfWork {
     /// A unit of work over `pool`, which must connect as a role row-level security binds.
     pub fn new(pool: PgPool) -> PgUnitOfWork {
-        PgUnitOfWork { pool }
+        PgUnitOfWork {
+            pool,
+            shares: Shares::default(),
+        }
+    }
+
+    /// The same, counting in `signals` which module waits for its share.
+    pub fn counting(pool: PgPool, signals: Arc<OpsSignals>) -> PgUnitOfWork {
+        PgUnitOfWork {
+            pool,
+            shares: Shares::counting(signals),
+        }
     }
 }
 
 #[async_trait]
 impl UnitOfWork for PgUnitOfWork {
     async fn tenant(&self, ws: WorkspaceId) -> Result<Box<dyn TenantRepos>, AppError> {
+        let place = self.shares.place().await?;
         let tx = TenantTx::begin(&self.pool, ws)
             .await
             .map_err(|e| map_sqlx(e, "begin tenant transaction"))?;
-        Ok(Box::new(PgTenantRepos { tx }))
+        Ok(Box::new(PgTenantRepos { tx, _place: place }))
     }
 
     async fn platform(&self) -> Result<Box<dyn PlatformRepos>, AppError> {
+        let place = self.shares.place().await?;
         let tx = PlatformTx::begin(&self.pool)
             .await
             .map_err(|e| map_sqlx(e, "begin platform transaction"))?;
-        Ok(Box::new(PgPlatformRepos { tx }))
+        Ok(Box::new(PgPlatformRepos { tx, _place: place }))
     }
 
     async fn user(&self) -> Result<Box<dyn UserRepos>, AppError> {
+        let place = self.shares.place().await?;
         let tx = UserTx::begin(&self.pool)
             .await
             .map_err(|e| map_sqlx(e, "begin user transaction"))?;
-        Ok(Box::new(PgUserRepos { tx }))
+        Ok(Box::new(PgUserRepos { tx, _place: place }))
     }
 }
 
@@ -88,6 +108,8 @@ async fn ensure_not_aborted(conn: &mut PgConnection) -> Result<(), AppError> {
 /// One transaction scoped to a single workspace. Its repo impls live in [`crate::repos`].
 pub struct PgTenantRepos {
     pub(crate) tx: TenantTx<'static>,
+    /// After `tx`: the connection is given back before the place.
+    pub(crate) _place: Option<Place>,
 }
 
 impl PgTenantRepos {
@@ -424,6 +446,8 @@ impl TenantRepos for PgTenantRepos {
 /// One transaction over user-level data and registration.
 pub struct PgUserRepos {
     pub(crate) tx: UserTx<'static>,
+    /// After `tx`: the connection is given back before the place.
+    pub(crate) _place: Option<Place>,
 }
 
 #[async_trait]
@@ -513,6 +537,8 @@ impl UserRepos for PgUserRepos {
 /// One platform-wide transaction.
 pub struct PgPlatformRepos {
     pub(crate) tx: PlatformTx<'static>,
+    /// After `tx`: the connection is given back before the place.
+    pub(crate) _place: Option<Place>,
 }
 
 #[async_trait]

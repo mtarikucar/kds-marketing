@@ -339,6 +339,9 @@ fn egress_error(e: EgressError, effect: Effect) -> ConnectorError {
         EgressError::HostNotAllowed { .. } => {
             ConnectorError::permanent("the Telegram host is not allowed for the telegram connector")
         }
+        EgressError::Resting { wait, .. } => {
+            ConnectorError::transient(jt_outbound::rests("Telegram", wait))
+        }
         EgressError::Socket => ConnectorError::transient("outbound socket failed"),
         EgressError::Build(_) => {
             ConnectorError::permanent("the call to Telegram could not be built")

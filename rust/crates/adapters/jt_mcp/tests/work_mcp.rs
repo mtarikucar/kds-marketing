@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use jt_app::ctx::Ctx;
 use jt_app::ports::LedgerFilter;
+use jt_app::ports::own_code::JeetaTools;
 use jt_app::std_impls::{RandTokenGen, SystemClock, UuidV7Gen};
 use jt_app::usecases::agents::ClientInfo;
 use jt_app::usecases::api_keys::{self, CreateKey, KeyOut};
@@ -15,7 +16,7 @@ use jt_app::usecases::strategy::{NoChannelsYet, NoopArchivedHook};
 use jt_app::usecases::{Deps, agents, work};
 use jt_ledger::{Actor, LedgerEntry};
 use jt_mcp::{McpState, http_service};
-use jt_pg::{MAX_CONNECTIONS, PgStrategyGate, PgUnitOfWork};
+use jt_pg::{MAX_CONNECTIONS, MODULE_SHARE, PgStrategyGate, PgUnitOfWork};
 use jt_tenancy::{SystemRole, UserId, WorkspaceId};
 use jt_testkit::TestDb;
 use jt_testkit::fakes::{
@@ -290,6 +291,41 @@ async fn an_owner_key_sets_the_checkin_interval() {
     let entries = w.entries("work.set_checkin_interval").await;
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].payload, json!({ "minutes": 60 }));
+}
+
+/// An agent's call, and a business's own code calling the same tool, take a place in the share of
+/// the tool's module: with that share full they wait, and another module's tool answers.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_agents_call_waits_for_its_own_modules_share_only() {
+    let w = World::new().await;
+    let client = w.connect(&w.key(&[]).await, "share-agent").await;
+    let mut held = vec![];
+    for _ in 0..MODULE_SHARE {
+        let (uow, ws) = (w.deps.uow.clone(), w.ws);
+        held.push(
+            jt_app::work::of_module("inbox", async move { uow.tenant(ws).await.unwrap() }).await,
+        );
+    }
+    ok(&call(&client, "jeeta_strategy_get", json!({})).await);
+
+    let mut agents = Box::pin(call(
+        &client,
+        "jeeta_inbox_people_search",
+        json!({ "q": "a" }),
+    ));
+    let state = McpState::new(
+        w.deps.clone(),
+        Arc::new(PgStrategyGate::new(w._db.pool.clone())),
+    );
+    let ctx = w.owner_ctx();
+    let mut own_codes =
+        Box::pin(state.call(&ctx, "jeeta_inbox_people_search", json!({ "q": "a" })));
+    let soon = Duration::from_millis(500);
+    assert!(timeout(soon, &mut agents).await.is_err());
+    assert!(timeout(soon, &mut own_codes).await.is_err());
+    drop(held);
+    ok(&agents.await);
+    own_codes.await.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

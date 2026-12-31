@@ -109,15 +109,15 @@ const QUESTIONS: &[Question] = &[
         id: "scalability",
         asks: "Does it have its own share when the load grows?",
         base: partly(
-            "Long lists come in pages, but all modules draw on one pool of database connections with no share of their own.",
+            "It has its own share of the database connections, so one overloaded module does not hold it up, but several at once still can, and it was never tried under real load.",
         ),
         but: &[],
         made: made(
             partly(
-                "Each run has its own limit, but its records use the database connections all modules share.",
+                "Each run has its own limit, but the modules a business made have one share of the database connections together.",
             ),
             partly(
-                "Its records come in pages, but use the database connections all modules share.",
+                "Its records come in pages, but the modules a business made have one share of the database connections together.",
             ),
         ),
     },
@@ -177,8 +177,9 @@ const QUESTIONS: &[Question] = &[
     Question {
         id: "fault_tolerance",
         asks: "Does its failure stay inside it?",
-        base: partly(
-            "A job that crashes is caught and the rest go on, but a job that hangs has no time limit.",
+        base: met(
+            "A job of it that crashes or hangs is stopped, and the other modules go on.",
+            "rust/bin/jeeta/src/scheduler.rs#a_run_that_hangs_is_stopped_its_lock_given_back_and_the_job_runs_again",
         ),
         but: &[],
         made: made(
@@ -194,16 +195,25 @@ const QUESTIONS: &[Question] = &[
     Question {
         id: "resilience",
         asks: "What happens when an outside service stops answering?",
-        base: partly(
-            "An outside call ends after a set time, but a service that is down goes on being tried.",
+        base: met(
+            "Whoever calls hears at once that nothing was sent, and Jeeta tries the service again by itself.",
+            "rust/crates/adapters/jt_outbound/tests/egress.rs#a_host_that_does_not_answer_is_left_alone_and_nothing_is_sent",
         ),
-        but: &[(
-            &[STRATEGY, DESIGN],
-            met(
-                "Its own work needs no outside service.",
-                "rust/crates/jt_app/tests/modules.rs#strategy never waits for a capability",
+        but: &[
+            (
+                &[STRATEGY, DESIGN],
+                met(
+                    "Its own work needs no outside service.",
+                    "rust/crates/jt_app/tests/modules.rs#strategy never waits for a capability",
+                ),
             ),
-        )],
+            (
+                &[INBOX, OUTREACH],
+                partly(
+                    "A service that is down is left alone and tried again, but a mail server that is down is tried at every round.",
+                ),
+            ),
+        ],
         made: made(
             partly(
                 "When the place a Store module runs in does not answer, it runs on Jeeta's own server; what it calls outside is its maker's.",

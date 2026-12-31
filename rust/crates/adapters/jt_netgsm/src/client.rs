@@ -353,7 +353,7 @@ impl NetgsmConnector {
         wait: std::time::Duration,
     ) -> Result<Option<Answer>, ConnectorError> {
         let request = self.request(method, url, auth, body, wait);
-        match request.send(SCOPE).await {
+        match request.silence_is_an_answer().send(SCOPE).await {
             Ok(response) => read(response, Retry::Never).await.map(Some),
             Err(EgressError::Transport(err)) if err.is_timeout() && !err.is_connect() => Ok(None),
             Err(e) => Err(egress_error(e, Retry::Never)),
@@ -434,6 +434,9 @@ fn egress_error(e: EgressError, retry: Retry) -> ConnectorError {
         }
         EgressError::HostNotAllowed { .. } => {
             ConnectorError::permanent("the NetGSM host is not allowed for the netgsm connector")
+        }
+        EgressError::Resting { wait, .. } => {
+            ConnectorError::transient(jt_outbound::rests("NetGSM", wait))
         }
         EgressError::Socket => ConnectorError::transient("outbound socket failed"),
         EgressError::Build(_) => ConnectorError::permanent("the call to NetGSM could not be built"),

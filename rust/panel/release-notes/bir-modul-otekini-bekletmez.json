@@ -1,0 +1,4 @@
+{
+  "title": "A busy module no longer slows the others",
+  "body": "Each module now has its own share of Jeeta’s capacity, so one that is overloaded waits for itself and the rest go on. Background work that gets stuck is stopped and started again. When an outside service does not answer, agents hear so at once, with nothing sent, and Jeeta tries it again by itself."
+}

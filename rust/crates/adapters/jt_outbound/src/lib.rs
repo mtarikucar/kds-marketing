@@ -42,6 +42,7 @@
 //! (`jt_archtest` asserts both), so a production build has none of it.
 
 mod allowlist;
+mod breaker;
 mod client;
 mod client_documents;
 mod dns_guard;
@@ -53,7 +54,7 @@ pub use tokio::net::TcpStream;
 mod tenant_rebuild;
 
 pub use allowlist::AllowedHost;
-pub use client::{Egress, EgressError, EgressScope, Prepared};
+pub use client::{Egress, EgressError, EgressScope, Prepared, rests};
 pub use client_documents::{
     CLIENT_DOCUMENT_SCOPE, EgressClientDocuments, FETCH_TIMEOUT, FETCHES_PER_MINUTE,
     MAX_DOCUMENT_BYTES, TrustedHostsError,

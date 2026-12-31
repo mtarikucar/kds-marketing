@@ -329,10 +329,11 @@ pub(crate) fn ports(pool: PgPool, config: &Config) -> (Deps, Arc<Egress>) {
     let egress = Arc::new(Egress::new(FIXED_HOSTS));
     let apps: Arc<dyn PlatformAppConfig> = Arc::new(config.apps.clone());
     let job_lock = Arc::new(PgJobLock::with_own_pool(&pool, JOB_LOCK_CONNECTIONS));
-    let uow = Arc::new(PgUnitOfWork::new(pool));
+    let ops_signals = Arc::new(jt_app::ports::ops::OpsSignals::default());
+    let uow = Arc::new(PgUnitOfWork::counting(pool, Arc::clone(&ops_signals)));
     let deps = Deps {
         ops: std::sync::Arc::new(jt_app::ports::ops::UnknownOps),
-        ops_signals: std::sync::Arc::new(jt_app::ports::ops::OpsSignals::default()),
+        ops_signals,
         device_uploads: std::sync::Arc::new(
             jt_app::usecases::devices::uploads::UploadTurns::default(),
         ),

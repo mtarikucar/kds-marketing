@@ -291,6 +291,19 @@ work it is (`jt_app::gate::module_of`; `jeeta` for what is no module's), and
 since the process started (a call that may wait on purpose adds no seconds; an outside provider that
 does not answer counts as refused, not broken). A request that panics is reported by its place in the
 code only, without a module. An error report's release is the commit it was built from.
+**Shares and limits.** At most `MODULE_SHARE` (5) works of one module may have a database transaction
+open at once, of the pool's `MAX_CONNECTIONS` (16). The next one waits up to 20 seconds, then answers
+`UPSTREAM_UNAVAILABLE` with `reason: module_busy`; one that has begun goes on instead, since it may
+have sent something already. `jeeta_module_share_waits_total` and `jeeta_module_share_turned_away_total`
+count both per module: a module whose count grows is the one to look at.
+
+A scheduled run that takes longer than `Job::time_limit` (15 or 45 minutes, two hours for posting) is
+stopped, reported as an error naming its module, and started again at its next tick.
+
+A host that leaves five calls in a row unanswered over at least 10 seconds (no connection, no answer in
+time, 502 to 504) rests for 30 seconds: calls to it are refused at once with nothing sent, then one trial
+decides. Agents' wake addresses never rest, and mailbox lines (IMAP, SMTP) have only their own time limits.
+
 A Cloudflare Worker ([cloud/uptime](../../rust/cloud/uptime/README.md)) asks `/readyz` from outside every
 five minutes; after three minutes without an answer it tells Sentry, which mails the owner.
 

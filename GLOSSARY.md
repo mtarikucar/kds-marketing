@@ -124,6 +124,11 @@ dışarı çıkıyor mu gibi. Cevap var, kısmen, yok ya da denenmedi (`unproven
 olur ve nedenini söyler. Hazır **Modüller** için Jeeta, **Kendi modülü** için altı soruyu yapan işletme (`maker`) cevaplar.
 _Avoid_: puan, kalite skoru
 
+**Pay** (`share`):
+Bir **Modülün** ortak kaynaktan (veritabanı bağlantıları) aynı anda en çok kullanabildiği kısım. Payı dolan
+**Modülün** işi sırasını bekler, öbürleri beklemez.
+_Avoid_: kota, limit
+
 **Sabitlenen modül** (`pinned module`):
 Menüde herkes için duran **Modül**. Kalanı "Tümü"nün içindedir; sabitlemek **Modülün** yaptığı işi değiştirmez.
 _Avoid_: favori, kısayol
