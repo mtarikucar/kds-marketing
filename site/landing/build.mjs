@@ -75,7 +75,7 @@ ${c.faq.map(([q, a], i) => `      <details${i ? '' : ' open'}><summary><h3>${q}<
   </section>
 
   <section class="start">
-    <img src="${A}plugged.webp" width="843" height="768" alt="" loading="lazy" decoding="async">
+    <img src="${A}plugged.webp" width="831" height="768" alt="" loading="lazy" decoding="async">
     <div class="wrap">
       <h2>${c.startTitle}</h2>
       <ol>${c.start.map(t => `<li><strong>${t}</strong></li>`).join('')}</ol>

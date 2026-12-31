@@ -32,7 +32,7 @@ export function document({ path, title, description, type = 'website', graph = [
   <meta name="description" content="${esc(description)}">
   <link rel="canonical" href="${url}">
   <meta name="robots" content="index, follow, max-image-preview:large">
-  <meta name="theme-color" content="${plain ? '#ffffff' : '#f5f6f8'}">
+  <meta name="theme-color" content="${plain ? '#ffffff' : '#eceef0'}">
   <meta property="og:type" content="${type}">
   <meta property="og:site_name" content="Jeeta">
   <meta property="og:locale" content="en_US">

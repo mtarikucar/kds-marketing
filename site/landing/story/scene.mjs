@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import icons from '../icons.mjs';
-import { TOP, drawScreen, ink, lerp, makeAgent, makeBelt, makeGhosts, makeModule, makePiece, makePrice, makeTag, matte, bake, block, paint, smooth } from './parts.mjs';
+import { TOP, bake, block, contact, drawScreen, ink, lerp, makeAgent, makeBelt, makeCarrier, makeModels, makeModule, makePrice, makeRoad, makeTag, makeTruck, matte, paint, smooth } from './parts.mjs';
 
 function softboxes(renderer) {
   const room = new THREE.Scene(); room.background = new THREE.Color('#ffffff');
@@ -22,9 +22,6 @@ const R = 34; const CZ = 8; const COL = 3.72 / R; const SIDE = 17; const ROWS = 
 const rowY = r => 0.5 + r * ROW;
 const slot = (c, r, out = 0) => { const a = c * COL; const d = R - out; return { x: Math.sin(a) * d, y: rowY(r), z: CZ - Math.cos(a) * d, turn: -a }; };
 const bend = geo => { const p = geo.attributes.position; for (let i = 0; i < p.count; i++) { const a = p.getX(i) / R; const d = R - p.getZ(i); p.setXYZ(i, Math.sin(a) * d, p.getY(i), CZ - Math.cos(a) * d); } geo.computeVertexNormals(); return geo; };
-// How a module's box is coloured: the case, its letters, the plate under its icon and the icon.
-const COATS = { white: [ink.white, ink.text, ink.pale, ink.blue], navy: [ink.navy, '#ffffff', '#ffffff24', '#ffffff'], blue: [ink.blue, '#ffffff', '#ffffff', ink.blue], pale: ['#c9d8f0', ink.text, '#ffffff', ink.blue], own: [ink.own, ink.text, '#ffffff', ink.text] };
-const COAT = { ideas: 'white', materials: 'pale', strategy: 'navy', results: 'white', design: 'blue', content: 'blue', social: 'white', inbox: 'navy', sales: 'white', prospects: 'pale', outreach: 'white', ads: 'blue', calls: 'white' };
 const GX = 5.4; const RZ = 3.5; const SMALL = 0.66; // between two in a line; the rack, and how small an agent stands on it
 const SHADE = 0.2; const PERIOD = 2.4; // one piece of work
 
@@ -32,35 +29,50 @@ export function createStage(canvas, { phone, words, agents, modules, shelf, pick
   const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'high-performance' });
   renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = 1;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.VSMShadowMap;
-  const scene = new THREE.Scene(); scene.environment = softboxes(renderer); scene.environmentIntensity = 0.5; scene.fog = new THREE.Fog(ink.ground, 50, 120);
-  scene.add(new THREE.HemisphereLight('#ffffff', '#e8ebf0', 1.15));
+  const scene = new THREE.Scene(); scene.environment = softboxes(renderer); scene.environmentIntensity = 0.16; scene.fog = new THREE.Fog(ink.ground, 50, 120);
+  scene.add(new THREE.HemisphereLight('#ffffff', '#b9bec6', 1.55));
   const camera = new THREE.PerspectiveCamera(26, 1, 0.5, 400);
-  const key = new THREE.DirectionalLight('#fffaf2', 1.8); key.castShadow = true;
+  const key = new THREE.DirectionalLight('#ffffff', 1.75); key.castShadow = true;
   key.shadow.mapSize.set(phone ? 1024 : 2048, phone ? 1024 : 2048); Object.assign(key.shadow.camera, { near: 1, far: 80 });
-  key.shadow.radius = 6; key.shadow.blurSamples = phone ? 8 : 14; key.shadow.bias = -0.0004; key.shadow.normalBias = 0.03;
+  key.shadow.radius = 9; key.shadow.blurSamples = phone ? 8 : 14; key.shadow.bias = -0.0004; key.shadow.normalBias = 0.03;
   scene.add(key, key.target);
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.ShadowMaterial({ color: '#14181f', opacity: SHADE }));
   floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
 
+  let hall; // what is as tall as the wall
   // ---- The wall ----
   const reveal = { value: 0 }; const time = { value: 0 };
   {
-    // Shelves are lines; the wall carries the dots of the panel's Flow page.
-    const wide = (SIDE * 2 + 1) * 3.72; const planks = [];
-    for (let r = 0; r <= ROWS; r++) planks.push(bend(new THREE.BoxGeometry(wide, 0.07, 2.5, 140, 1, 1).translate(0, rowY(r) - 0.036, 0)));
-    const plank = new THREE.Mesh(mergeGeometries(planks), matte(ink.navy)); plank.receiveShadow = true;
-    const c = document.createElement('canvas'); c.width = c.height = 512; const g = c.getContext('2d'); g.fillStyle = '#ffffff'; g.fillRect(0, 0, 512, 512); g.fillStyle = '#aab3c2';
-    for (let i = 0; i < 8; i++) for (let j = 0; j < 6; j++) { g.beginPath(); g.ellipse(i * 64 + 32, (j + 0.5) * 512 / 6, 4.6, 6.3, 0, 0, 7); g.fill(); }
-    const dots = new THREE.CanvasTexture(c); dots.colorSpace = THREE.SRGBColorSpace; dots.wrapS = dots.wrapT = THREE.RepeatWrapping; dots.repeat.set(SIDE * 2 + 1, ROWS); dots.anisotropy = 8;
-    const back = new THREE.Mesh(bend(new THREE.PlaneGeometry(wide, ROWS * ROW, 140, 1).translate(0, ROWS * ROW / 2 + 0.4, -1.3)), new THREE.MeshStandardMaterial({ color: ink.ground, map: dots, roughness: 0.9 })); back.receiveShadow = true;
-    scene.add(plank, back);
+    // White racks: planks with a lip, posts between the places, and a panelled wall behind that darkens under each plank.
+    const wide = (SIDE * 2 + 1) * 3.72; const frame = []; const at = (geo, x, y, z) => frame.push(bend(geo.translate(x, y, z)));
+    for (let r = 0; r <= ROWS; r++) { at(new THREE.BoxGeometry(wide, 0.09, 2.5, 140, 1, 1), 0, rowY(r) - 0.046, 0); at(new THREE.BoxGeometry(wide, 0.2, 0.07, 140, 1, 1), 0, rowY(r) - 0.09, 1.28); }
+    for (let c = 0; c <= SIDE * 2 + 1; c++) for (const z of [1.2, -1.15]) at(new THREE.BoxGeometry(0.13, ROWS * ROW + 0.6, 0.13), -wide / 2 + c * 3.72, ROWS * ROW / 2 + 0.3, z);
+    const rack = new THREE.Mesh(mergeGeometries(frame), paint.clay); rack.castShadow = rack.receiveShadow = true; 
+    const c = document.createElement('canvas'); c.width = 512; c.height = 384; const g = c.getContext('2d'); g.fillStyle = '#ffffff'; g.fillRect(0, 0, 512, 384);
+    g.fillStyle = '#e3e5e8'; for (const y of [96, 192, 288]) g.fillRect(0, y, 512, 3); g.fillRect(254, 0, 3, 384);
+    const dim = g.createLinearGradient(0, 0, 0, 384); dim.addColorStop(0, '#3a3f4852'); dim.addColorStop(0.35, '#3a3f4816'); dim.addColorStop(0.75, '#3a3f4800'); dim.addColorStop(1, '#3a3f4830'); g.fillStyle = dim; g.fillRect(0, 0, 512, 384);
+    const panels = new THREE.CanvasTexture(c); panels.colorSpace = THREE.SRGBColorSpace; panels.wrapS = panels.wrapT = THREE.RepeatWrapping; panels.repeat.set(SIDE * 2 + 1, ROWS); panels.anisotropy = 8;
+    const back = new THREE.Mesh(bend(new THREE.PlaneGeometry(wide, ROWS * ROW, 140, 1).translate(0, ROWS * ROW / 2 + 0.41, -1.3)), new THREE.MeshStandardMaterial({ color: '#f3f4f5', map: panels, roughness: 0.9, emissive: '#ffffff', emissiveMap: panels, emissiveIntensity: 0.16 })); back.receiveShadow = true;
+    scene.add(rack, back); hall = [rack, back];
   }
-  const coats = Object.fromEntries(Object.entries(COATS).map(([k, [color]]) => [k, matte(color)]));
+  // Roads: one along the racks, one for the line of modules, and what joins them to the rest of the site.
+  const arc = Array.from({ length: 31 }, (_, i) => { const a = (i - 15) * 0.07; return [Math.sin(a) * 28.5, CZ - Math.cos(a) * 28.5]; });
+  const along = makeRoad(arc, 2.6, 0.5); const across = makeRoad([[-70, 0], [70, 0]], 3.4);
+  const low = makeRoad([[-70, 16], [-30, 16], [-24, 9.6], [44, 9.6], [52, 16], [80, 16]], 3);
+  scene.add(along, across, low, makeRoad([[-10.5, -18.6], [-10.5, 0]], 2.4), makeRoad([[21, -10], [21, 9.6]], 2.4), makeRoad([[-27, 0], [-27, 12.5]], 2.4), makeRoad([[2, 9.6], [2, 30], [12, 40]], 2.4));
+  const traffic = [[along, makeCarrier(0.55), 0.05, 1.5, 0.5], [along, makeCarrier(0.8), 0.42, 1.5, 0.5], [along, makeCarrier(0.55), 0.7, 1.5, 0.5], [low, makeTruck(), 0.3, 3.2, 0], [low, makeTruck(), 0.62, 3.2, 0], [across, makeTruck(), 0.12, 2.6, 0]].map(([road, g, p, speed, dz]) => { g.scale.setScalar(road === along ? 1.5 : 0.85); g.add(contact(road === along ? 0.9 : 6.6, road === along ? 0.7 : 1.8, 0.4, 0.5)); scene.add(g); return { road, g, p, speed, dz, long: road.userData.path.getLength() }; });
+  function drive(dt) {
+    for (const t of traffic) {
+      const truck = t.road !== along; t.g.visible = truck ? set.far > 0.02 : true; if (!t.g.visible) continue;
+      t.p = (t.p + dt * t.speed / t.long) % 1; const p = t.road.userData.path.getPointAt(t.p); const d = t.road.userData.path.getTangentAt(t.p); const size = (truck ? 0.85 * smooth(set.far, 0, 0.3) : 1.5) * smooth(Math.min(t.p, 1 - t.p) * 30);
+      t.g.position.set(p.x, 0.09, p.y); t.g.rotation.y = Math.atan2(-d.y, d.x); t.g.scale.setScalar(Math.max(0.001, size));
+    }
+  }
   const taken = new Set(); const items = [];
   shelf.forEach((row, i) => row.forEach((id, j) => {
     const c = j - 2; const r = MID + 1 - i; if (id !== '-') taken.add(`${c},${r}`); if (!id || id === '-') return;
-    const g = makeModule({ coat: coats[COAT[id]] }); scene.add(g);
-    items.push({ id, c, r, g, out: 0, away: 0, spot: 0, draw(m = g) { const [, letters, plate, mark] = COATS[COAT[id]]; drawScreen(m.userData.screen, { name: modules[id].name, icon: icons[id], by: words.by, ink: letters, plate, mark }); } });
+    const g = makeModule(); scene.add(g);
+    items.push({ id, c, r, g, out: 0, away: 0, spot: 0, draw(m = g) { drawScreen(m.userData.screen, { name: modules[id].name, icon: icons[id], by: words.by }); } });
   }));
   const item = id => items.find(i => i.id === id);
   // Every free place is an outline. They appear as a wave from the middle and breathe a little.
@@ -73,7 +85,7 @@ export function createStage(canvas, { phone, words, agents, modules, shelf, pick
       for (let i = 0; i < edges.count; i++) { p.fromBufferAttribute(edges, i).applyAxisAngle(up, s.turn); v.push(s.x + p.x, s.y + h + p.y, s.z + p.z); mid.push(far, (c * 7.13 + r * 3.71) % 6.28); }
     }
     const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); geo.setAttribute('mid', new THREE.Float32BufferAttribute(mid, 2));
-    const m = new THREE.LineBasicMaterial({ color: '#5b6b88', transparent: true, opacity: 0.5, depthWrite: false });
+    const m = new THREE.LineBasicMaterial({ color: '#7d8590', transparent: true, opacity: 0.3, depthWrite: false });
     m.onBeforeCompile = s => {
       Object.assign(s.uniforms, { reveal, time });
       s.vertexShader = `attribute vec2 mid; varying vec2 vMid;\n${s.vertexShader}`.replace('#include <begin_vertex>', '#include <begin_vertex>\nvMid = mid;');
@@ -83,7 +95,7 @@ export function createStage(canvas, { phone, words, agents, modules, shelf, pick
   }
   // The place in the middle: free, and lit.
   const yours = new THREE.Group();
-  const warm = new THREE.LineBasicMaterial({ color: ink.own, toneMapped: false, transparent: true }); const glow = new THREE.MeshBasicMaterial({ color: ink.own, transparent: true, opacity: 0.2, depthWrite: false, toneMapped: false });
+  const warm = new THREE.LineBasicMaterial({ color: ink.own, toneMapped: false, transparent: true }); const glow = new THREE.MeshBasicMaterial({ color: ink.own, transparent: true, opacity: 0.12, depthWrite: false, toneMapped: false });
   {
     const s = slot(0, MID); yours.position.set(s.x, s.y, s.z);
     for (const grow of [0, 0.02, 0.04]) { const e = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(2.9 + grow, TOP + grow, 2.1 + grow)), warm); e.position.y = TOP / 2; yours.add(e); }
@@ -92,10 +104,11 @@ export function createStage(canvas, { phone, words, agents, modules, shelf, pick
   }
 
   // ---- The one that comes down ----
-  const main = makeModule({ open: true }); scene.add(main);
+  const main = makeModule({ open: true }); scene.add(main); const under = contact(2.9, 2.1, 0.42, 0.8); scene.add(under);
+  const shades = Array.from({ length: 4 }, () => { const m = contact(2.9, 2.1, 0.42, 0.8); scene.add(m); return m; });
   const price = makePrice(); price.position.set(0.8, 1.02, 1.09); main.add(price); price.userData.draw(words.ways[0]);
   const rack = new THREE.Group(); scene.add(rack);
-  rack.add(block(5.1, 0.08, 0.7, 0.01, paint.dark, 0, 0.04, RZ));
+  rack.add(block(5.2, 0.14, 0.9, 0.016, paint.clay, 0, 0.07, RZ), block(5.2, 0.1, 0.12, 0.016, paint.clay, 0, 0.17, RZ + 0.3), block(5.2, 0.1, 0.12, 0.016, paint.clay, 0, 0.17, RZ - 0.3)); { const m = contact(5.2, 0.9, 0.36, 0.6); m.position.z = RZ; rack.add(m); }
   const slots = agents.map((_, i) => (i - (agents.length - 1) / 2) * 1.2);
   const carts = agents.map((a, i) => { const g = makeAgent(a); scene.add(g); return { g, a, t: 0, x: slots[i] }; });
   let agent = 0; let wait = 0; let chosen = pick; let own = ''; let mine = false;
@@ -104,18 +117,17 @@ export function createStage(canvas, { phone, words, agents, modules, shelf, pick
   const helpers = [2, 1, 3].map(i => { const g = makeAgent(agents[i]); scene.add(g); return g; });
   const belts = Array.from({ length: 3 }, (_, n) => {
     const g = makeBelt(GX - 2.9); scene.add(g); const { length } = g.userData;
-    return { g, length, pieces: Array.from({ length: 3 }, (_, i) => { const m = makePiece(); g.add(m); return { m, p: i / 3 * length }; }) };
+    return { g, length, pieces: Array.from({ length: 2 }, (_, i) => { const m = makeCarrier(); m.scale.setScalar(1.15); g.add(m); return { m, p: i / 2 * length }; }) };
   });
   let row = [];
   const lineUp = () => { row = modules[chosen].line.filter((_, i) => i % 2 === 0); };
   const spot = k => (k - (row.length - 1) / 2) * GX;
 
-  const { ghost, ...things } = makeGhosts();
+  const things = makeModels();
   const places = { mill: [-23, -7, 5.4], arm: [-16, 3, 5], human: [-4.5, -8, 6], market: [12, 3, 4.6], port: [7, -9, 10.4], truck: [-1, 8, 4.6] };
   const far = Object.entries(places).map(([id, [x, z, high]], i) => {
     const g = things[id]; g.position.set(x, 0, z); const tag = makeTag(words.far[i], true); tag.position.set({ port: 6.5, truck: 5.4, market: 3.2 }[id] || 2.6, high, 0); tag.scale.multiplyScalar(1.5); tag.material.fog = false; g.add(tag); scene.add(g); return { g, tag, i };
   });
-  ghost.line.fog = ghost.glass.fog = false;
 
   const set = { at: 0, open: 0, line: 0, far: 0, price: 0 };
   let w = 1; let h = 1; let running = 0; let shown = ''; let seated = -1; let swing = 0; let press = 0; let over = null; let born = 0; let aside = 0;
@@ -124,8 +136,8 @@ export function createStage(canvas, { phone, words, agents, modules, shelf, pick
   const WY = rowY(MID) + 0.85; const WZ = CZ - R;
   const views = phone
     ? [[-9, 5, 40, 0, WY, WZ, 0, 0], [-16, 17, 20, 0.2, 1.8, 0.8, 0, 0], [40, 34, 50, 0, 0.6, 0, 0, 0], [24, 16, 20, 0, 2.1, 0, 0, 0], [12, 4, 24, 0, WY, WZ, 0, 0], [-14, 27, 120, 0, 9, -8, 0, 0]]
-    : [[-15, 4, 46, 0, WY, WZ, 0.242, 0.04], [-28, 14, 22, 0, 1.9, 0.6, -0.032, 0.02], [29, 27, 45, 0, 0.6, 0, -0.1, 0.07], [26, 13, 19.5, 0, 2.2, 0, 0.03, 0.03], [-15, 5, 35, 0, WY, WZ, -0.09, 0.13], [-10, 21, 106, 0, 9, -8, -0.1, 0.11]];
-  const needs = [[11.4, 8.6], [6.6, 6.4], [16, 12.5], [5.2, 5.4], [8.4, 6], [66, 40]];
+    : [[-17, 13, 46, 0, WY, WZ, 0.242, 0.04], [-28, 14, 22, 0, 1.9, 0.6, -0.032, 0.02], [29, 27, 45, 0, 0.6, 0, -0.1, 0.07], [26, 13, 19.5, 0, 2.2, 0, 0.03, 0.03], [-17, 14, 35, 0, WY, WZ, -0.09, 0.13], [-24, 26, 106, 0, 9, -8, -0.1, 0.11]];
+  const needs = [[11.4, 8.6], [6.6, 6.4], [16, 12.5], [5.2, 5.4], [8.4, 6], [phone ? 48 : 66, 40]];
   const fogs = [[46, 105], [24, 70], [46, 92], [22, 66], [27, 80], [105, 250]];
   const fit = gaps => gaps.forEach(([top, bottom], i) => {
     const tall = 2 * Math.tan(camera.fov * Math.PI / 360);
@@ -146,7 +158,7 @@ export function createStage(canvas, { phone, words, agents, modules, shelf, pick
     scene.fog.near = lerp(fogs[i][0], fogs[i + 1][0], t) * grow; scene.fog.far = lerp(fogs[i][1], fogs[i + 1][1], t) * grow;
     const half = [17, 8, 13, 8, 19, 30].reduce((sum, v, n) => sum + v * Math.max(0, 1 - Math.abs(set.at - n)), 0);
     const s = key.shadow.camera; if (Math.abs(s.right - half) > 0.05) { s.left = s.bottom = -half; s.right = s.top = half; s.updateProjectionMatrix(); }
-    key.target.position.set(x, y, z); key.position.set(x - 14, y + 22, z + 22);
+    key.target.position.set(x, y, z); key.position.set(x - 17, y + 26, z + 16);
   }
 
   const mix = (g, a, b, t, high = 0) => { g.position.set(lerp(a.x, b.x, t), lerp(a.y, b.y, t) + Math.sin(t * Math.PI) * high, lerp(a.z, b.z, t)); g.rotation.y = lerp(a.turn, b.turn, t); };
@@ -159,21 +171,24 @@ export function createStage(canvas, { phone, words, agents, modules, shelf, pick
     if (at > 3) { const home = slot(0, MID, 0.35 + (1 - smooth(at, 3.7, 4)) * 3); mix(main, { x: 0, y: 0, z: 0, turn: 0 }, home, up, 0.6); }
     main.rotation.y += Math.PI * 2 * (smooth(at, 0.1, 0.9) + turned);
     mine = turned > 0.5; main.visible = at > 0.02;
-    main.userData.skin.color.set(COATS[mine ? 'own' : COAT[chosen]][0]);
+    main.userData.skin.color.set(mine ? ink.own : ink.blue); under.position.set(main.position.x, 0.1, main.position.z); under.rotation.z = main.rotation.y; under.material.opacity = 0.42 * (1 - smooth(main.position.y, 0, 1.6)); under.visible = main.visible && under.material.opacity > 0.01;
     const tag = smooth(set.price); price.visible = tag > 0.01 && mine; price.scale.setScalar(Math.max(0.001, tag));
     for (const i of items) {
       const goal = i.id === chosen && at < 0.5 ? 1 : i.id === over ? 0.45 : 0; i.out += (goal - i.out) * (1 - Math.exp(-dt * 7));
       const place = row.indexOf(i.id); const joins = place >= 0 && i.id !== chosen;
       const t = joins ? smooth(set.line, place * 0.1, place * 0.1 + 0.6) : 0;
       mix(i.g, slot(i.c, i.r, 1.5 * i.out), { x: spot(place), y: 0, z: 0, turn: 0 }, t, 2);
+      i.g.userData.skin.color.set(i.id === chosen && !mine ? ink.blue : ink.grey);
+      if (place >= 0) { const m = shades[place]; m.position.set(spot(place), 0.1, 0); m.material.opacity = joins ? 0.42 * smooth(t, 0.8, 1) : 0; m.visible = m.material.opacity > 0.01; }
       i.g.visible = i.id !== chosen || at <= 0.02 || mine; const show = smooth(born * 1.6 - Math.hypot(i.c, i.r - MID) * 0.22, 0, 0.9); i.g.scale.setScalar(Math.max(0.001, show));
     }
     let n = 0; for (const [place, id] of row.entries()) if (id !== chosen) { const g = helpers[n++]; const t = smooth(set.line, place * 0.1 + 0.5, place * 0.1 + 0.8); g.visible = t > 0.001; g.position.set(spot(place), lerp(7, TOP - 0.3, t), 0); g.scale.setScalar(Math.max(0.001, t)); }
     while (n < 3) helpers[n++].visible = false;
-    const free = 1 - smooth(at, 3.75, 3.98); yours.visible = free > 0.01; warm.opacity = free; glow.opacity = free * (0.2 + 0.1 * Math.sin(time.value * 2)); yours.userData.tag.material.opacity = free;
+    const free = 1 - smooth(at, 3.75, 3.98); yours.visible = free > 0.01; warm.opacity = free; glow.opacity = free * (0.12 + 0.07 * Math.sin(time.value * 2)); yours.userData.tag.material.opacity = free;
   }
 
   function plug(dt) {
+    drive(dt); { const near = set.at < 0.9 || Math.abs(set.at - 4) < 0.6; for (const m of hall) m.receiveShadow = near; hall[0].castShadow = near; } // seen whole, the wall would lay its shadow over the site
     wait = Math.max(0, wait - dt); const at = set.at;
     const rise = main.userData.open(set.open);
     const show = smooth(at, 0.45, 0.95) * (1 - smooth(at, 1.1, 1.5));
@@ -200,8 +215,6 @@ export function createStage(canvas, { phone, words, agents, modules, shelf, pick
       b.g.position.set(spot(i) + GX / 2, lerp(-0.7, 0, k), 0);
       for (const x of b.pieces) { x.p = (x.p + dt * 0.62) % b.length; b.g.userData.at(x.p, x.m); }
     });
-    floor.material.opacity = SHADE * (1 - smooth(set.at, 4, 4.6));
-    ghost.line.opacity = 0.85 * smooth(set.far, 0, 0.3); ghost.glass.opacity = 0.1 * smooth(set.far, 0, 0.3);
     far.forEach(f => { const t = smooth(set.far, f.i * 0.1, f.i * 0.1 + 0.4); f.g.visible = t > 0.001; f.g.scale.set(1.2, 1.2 * Math.max(0.001, t), 1.2); f.tag.visible = !phone; f.tag.material.opacity = smooth(t, 0.7, 1); });
     letters();
   }
@@ -210,7 +223,7 @@ export function createStage(canvas, { phone, words, agents, modules, shelf, pick
     const step = Math.floor(running); const part = running % 1; const a = carts[seated]?.a; const label = set.at < 0.5;
     const mark = mine ? `own ${own}` : label ? `label ${chosen}` : `${chosen} ${step}.${Math.round(part * 40)}.${seated}`;
     if (mark === shown) return; shown = mark; const { screen } = main.userData;
-    if (mine) return drawScreen(screen, { name: own, by: words.yourBy, ink: COATS.own[1] });
+    if (mine) return drawScreen(screen, { name: own, by: words.yourBy });
     if (label) return item(chosen).draw(main);
     const { name, work } = modules[chosen]; const n = work.length;
     drawScreen(screen, { name, who: a?.name, dot: a?.color, empty: words.empty, rows: [0, 1, 2].map(i => [work[(step + i) % n], i ? 0 : part]) });

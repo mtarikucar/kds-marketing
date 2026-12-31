@@ -36,7 +36,7 @@ body:not(.plain) .account a:not(.button) { padding: 6px 12px; border-radius: 8px
 .lead { font-size: clamp(18px, 1.5vw, 20px); line-height: 1.5; }
 
 /* The story. One stage stays put while the chapters pass over it. */
-.story { position: relative; overflow-x: clip; background: var(--ground); }
+.story { --ground: #eceef0; position: relative; overflow-x: clip; background: var(--ground); }
 .ground { position: absolute; inset: 0; }
 .stage { position: sticky; top: 0; height: 100vh; height: 100lvh; overflow: hidden; }
 .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -151,9 +151,9 @@ footer strong { color: var(--ink); }
 footer nav { display: flex; flex-wrap: wrap; gap: 4px 24px; margin-left: auto; }
 
 /* The hall. The words stand over the outlines on the left; the ground thickens under them. */
-.hero::before { content: ''; position: absolute; inset: 0; z-index: 0; background: linear-gradient(90deg, #f5f6f8 14%, #f5f6f8cc 34%, #f5f6f800 50%); -webkit-mask-image: linear-gradient(#000 75%, transparent); mask-image: linear-gradient(#000 75%, transparent); pointer-events: none; }
+.hero::before { content: ''; position: absolute; inset: 0; z-index: 0; background: linear-gradient(90deg, #eceef0 14%, #eceef0cc 34%, #eceef000 50%); -webkit-mask-image: linear-gradient(#000 75%, transparent); mask-image: linear-gradient(#000 75%, transparent); pointer-events: none; }
 .hero .pin { z-index: 1; }
-.live .wide .say::before { content: ''; position: absolute; inset: -60px -40px -40px -60px; z-index: -1; background: radial-gradient(closest-side, #f5f6f8 55%, #f5f6f800); } .wide .say { z-index: 1; }
+.live .chapter:not(.hero) .say::before { content: ''; position: absolute; inset: -80px -60px -70px -80px; z-index: -1; background: radial-gradient(closest-side, #eceef0 55%, #eceef000); } .say { z-index: 1; }
 .story.over { cursor: pointer; }
 .jobs label { min-height: 44px; padding: 0 16px; border: 1px solid var(--edge); border-radius: 8px; background: #fff; font-size: 16px; } .jobs label:hover { border-color: var(--blue); }
 .jobs label:has(:checked) { border-color: var(--blue); background: var(--blue); color: #fff; font-weight: 600; } .jobs label:has(:focus-visible), .ways label:has(:focus-visible) { outline: 3px solid var(--blue); outline-offset: 2px; }
@@ -167,6 +167,7 @@ html:not(.live) .seats, html:not(.live) .field, html:not(.live) .ways input { di
 .ways { margin: 0; padding: 12px 8px; border: 0; } .ways legend { float: left; width: 100%; padding: 0 8px 6px; font-weight: 600; } .ways label { display: flex; clear: both; gap: 10px; padding: 9px 8px; border-radius: 10px; cursor: pointer; } .ways label:has(:checked) { background: var(--pale); } .ways input { width: 18px; height: 18px; margin: 3px 0 0; flex: none; accent-color: var(--blue); } .ways span { display: grid; } .ways b { font-weight: 600; }
 .card p.foot { min-height: 0; background: var(--ground); color: var(--muted); font-size: 14px; }
 
+@media (min-width: 901px) { .live .chapter.wide .say::before { inset: -120px auto -60px -50vw; width: 200vw; background: linear-gradient(#eceef0 72%, #eceef000); } }
 @media (max-width: 1080px) {
   .top .sections a:not([href*='how-to']) { display: none; }
 }
@@ -190,8 +191,8 @@ html:not(.live) .seats, html:not(.live) .field, html:not(.live) .ways input { di
   footer nav { margin-left: 0; }
 }
 @media (max-width: 900px) {
-  .hero::before { bottom: auto; height: 56svh; background: linear-gradient(#f5f6f8 62%, #f5f6f800); -webkit-mask-image: none; mask-image: none; }
-  .live .chapter:not(.hero) .say::before { content: ''; position: absolute; inset: -40px auto -30px -30px; width: calc(100vw + 60px); z-index: -1; background: linear-gradient(#f5f6f8 78%, #f5f6f800); } .say { z-index: 1; }
+  .hero::before { bottom: auto; height: 56svh; background: linear-gradient(#eceef0 62%, #eceef000); -webkit-mask-image: none; mask-image: none; }
+  .live .chapter:not(.hero) .say::before { content: ''; position: absolute; inset: -40px auto -30px -30px; width: calc(100vw + 60px); z-index: -1; background: linear-gradient(#eceef0 78%, #eceef000); } .say { z-index: 1; }
   .live .jobs { display: flex; flex-wrap: wrap; gap: 6px; } .jobs label { flex-direction: row; min-height: 44px; padding: 0 13px; font-size: 14.5px; }
 }
 @media (max-width: 900px) and (max-height: 700px) {
