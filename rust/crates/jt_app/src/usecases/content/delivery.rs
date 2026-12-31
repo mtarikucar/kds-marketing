@@ -87,67 +87,85 @@ fn invalid(field: &str, message: &str) -> AppError {
 /// One version's shape, before anything is read. A malformed version is the caller's mistake
 /// (`VALIDATION` naming `versions[n].field`) and does not count as a refused delivery.
 pub(super) fn shaped(index: usize, v: VersionInput) -> Result<VersionInput, AppError> {
+    let mut problems = Vec::new();
+    let v = shape(index, v, &mut problems)?;
+    AppError::all_of(problems)?;
+    Ok(v)
+}
+
+/// [`shaped`] with what is malformed put aside in `problems`; such a field stays as it was sent,
+/// so the checks after this one still say what they find.
+fn shape(
+    index: usize,
+    mut v: VersionInput,
+    problems: &mut Vec<AppError>,
+) -> Result<VersionInput, AppError> {
     let field = |name: &str| format!("versions[{index}].{name}");
     // Line ends as a platform shows them, whatever the agent's tools wrote.
-    let text = v.text.replace("\r\n", "\n");
-    let text = projects::text(&text, &field("text"), MAX_VERSION_TEXT_CHARS, false)?;
-    let title = v
-        .title
-        .as_deref()
-        .map(|t| projects::text(t, &field("title"), MAX_VERSION_TITLE_CHARS, true))
-        .transpose()?;
+    v.text = v.text.replace("\r\n", "\n");
+    let text = projects::text(&v.text, &field("text"), MAX_VERSION_TEXT_CHARS, false);
+    if let Some(text) = AppError::aside(problems, text)? {
+        v.text = text;
+    }
+    for (name, value, most) in [
+        ("title", &mut v.title, MAX_VERSION_TITLE_CHARS),
+        (
+            "first_comment",
+            &mut v.first_comment,
+            MAX_FIRST_COMMENT_CHARS,
+        ),
+        ("content_type", &mut v.content_type, MAX_CONTENT_TYPE_CHARS),
+    ] {
+        if let Some(sent) = value {
+            let read = projects::text(sent, &field(name), most, true);
+            if let Some(read) = AppError::aside(problems, read)? {
+                *sent = read;
+            }
+        }
+    }
     if v.tags.len() > MAX_TAGS {
-        return Err(invalid(&field("tags"), "a version takes at most 30 tags"));
+        problems.push(invalid(&field("tags"), "a version takes at most 30 tags"));
+        v.tags.truncate(MAX_TAGS);
     }
-    let tags = v
-        .tags
-        .iter()
-        .map(|t| projects::text(t, &field("tags"), MAX_TAG_CHARS, true))
-        .collect::<Result<Vec<_>, _>>()?;
-    if let Some(tag) = tags.iter().find(|t| run_together(t)) {
-        return Err(AppError::validation(
-            "a screen reader reads a tag of several words only when each word has a capital: LocallyMade",
-            json!({"field": field("tags"), "reason": "tag_not_readable", "tag": tag}),
-        ));
+    for tag in &mut v.tags {
+        let read = projects::text(tag, &field("tags"), MAX_TAG_CHARS, true);
+        if let Some(read) = AppError::aside(problems, read)? {
+            *tag = read;
+        }
+        if run_together(tag) {
+            problems.push(AppError::validation(
+                "a screen reader reads a tag of several words only when each word has a capital: LocallyMade",
+                json!({"field": field("tags"), "reason": "tag_not_readable", "tag": tag}),
+            ));
+        }
     }
-    let first_comment = v
-        .first_comment
-        .as_deref()
-        .map(|t| projects::text(t, &field("first_comment"), MAX_FIRST_COMMENT_CHARS, true))
-        .transpose()?;
-    let tagged = usernames(&v.tagged, MAX_TAGGED, &field("tagged"))?;
-    let collaborators = usernames(&v.collaborators, MAX_COLLABORATORS, &field("collaborators"))?;
-    let link = v
-        .link
-        .as_deref()
-        .map(|l| public_link(l, &field("link")))
-        .transpose()?;
-    let content_type = v
-        .content_type
-        .as_deref()
-        .map(|c| projects::text(c, &field("content_type"), MAX_CONTENT_TYPE_CHARS, true))
-        .transpose()?;
+    for (name, names, most) in [
+        ("tagged", &mut v.tagged, MAX_TAGGED),
+        ("collaborators", &mut v.collaborators, MAX_COLLABORATORS),
+    ] {
+        let read = usernames(names, most, &field(name));
+        if let Some(read) = AppError::aside(problems, read)? {
+            *names = read;
+        }
+    }
+    if let Some(link) = &mut v.link {
+        let read = public_link(link, &field("link"));
+        if let Some(read) = AppError::aside(problems, read)? {
+            *link = read;
+        }
+    }
     let distinct: BTreeSet<_> = v.material_ids.iter().collect();
     if v.material_ids.is_empty()
         || v.material_ids.len() > jt_studio::MAX_POST_MATERIALS
         || distinct.len() != v.material_ids.len()
     {
-        return Err(invalid(
+        problems.push(invalid(
             &field("material_ids"),
             "a version shows 1 to 10 distinct materials",
         ));
+        v.material_ids.truncate(jt_studio::MAX_POST_MATERIALS);
     }
-    Ok(VersionInput {
-        text,
-        title,
-        tags,
-        link,
-        content_type,
-        first_comment,
-        tagged,
-        collaborators,
-        ..v
-    })
+    Ok(v)
 }
 
 /// Whether tag `t` is long enough to be several words and has no capital that parts them.
@@ -375,10 +393,11 @@ async fn trial_ok(
 /// it looked at it: what the server drew over a photo (a text card on a face, a crop through the subject) is
 /// seen by nobody else before it goes out. `VALIDATION` `look_required`, naming the pictures;
 /// not a refused delivery.
-async fn looked_at(
+async fn unseen(
     r: &mut dyn crate::ports::TenantRepos,
     versions: &[(Vec<MaterialId>, bool)],
-) -> Result<(), AppError> {
+) -> Result<Vec<AppError>, AppError> {
+    let mut problems = Vec::new();
     for (index, (material_ids, looked)) in versions.iter().enumerate() {
         if *looked {
             continue;
@@ -395,22 +414,23 @@ async fn looked_at(
             }
         }
         if !composed.is_empty() {
-            return Err(AppError::validation(
+            problems.push(AppError::validation(
                 LOOK_FIRST,
                 json!({"field": format!("versions[{index}].looked"),
                        "reason": "look_required", "material_ids": composed}),
             ));
         }
     }
-    Ok(())
+    Ok(problems)
 }
 
 /// A post that shows a picture AI made says so in its text: a reader must not take it for a
 /// photo of the business's work. A story has no text; Instagram's own label marks it.
-async fn ai_said(
+async fn ai_unsaid(
     r: &mut dyn crate::ports::TenantRepos,
     versions: &[PackageVersion],
-) -> Result<(), AppError> {
+) -> Result<Vec<AppError>, AppError> {
+    let mut problems = Vec::new();
     for (index, v) in versions.iter().enumerate() {
         if v.format == PostFormat::Story || jt_studio::says_ai_made(&v.text, &v.tags) {
             continue;
@@ -421,15 +441,16 @@ async fn ai_said(
                 .await?
                 .is_some_and(|m| m.is_ai())
             {
-                return Err(AppError::validation(
+                problems.push(AppError::validation(
                     "AI made a picture of this version: say so in the text (\"Image made with AI\"), or show a real photo",
                     json!({"field": format!("versions[{index}].text"), "reason": "ai_not_said",
                            "material_id": id}),
                 ));
+                break;
             }
         }
     }
-    Ok(())
+    Ok(problems)
 }
 
 /// What an agent is told when it has not looked at what it delivers.
@@ -449,6 +470,18 @@ pub async fn claims_backed(
     asked: &str,
     posts: &[(&str, &[String])],
 ) -> Result<(), AppError> {
+    AppError::all_of(claim_problems(r, now, asked, "text", posts).await?)
+}
+
+/// Everything [`claims_backed`] refuses in `posts`, each the version's `field`.
+async fn claim_problems(
+    r: &mut dyn crate::ports::TenantRepos,
+    now: time::OffsetDateTime,
+    asked: &str,
+    field: &str,
+    posts: &[(&str, &[String])],
+) -> Result<Vec<AppError>, AppError> {
+    let mut problems = Vec::new();
     let live = Live::read(r).await?;
     let cards = live.as_ref().map(Live::card_texts).unwrap_or_default();
     let mut avoided = live.as_ref().map(Live::ruled_out).unwrap_or_default();
@@ -456,9 +489,9 @@ pub async fn claims_backed(
     let offers = board::offers_in_force(r, now).await?;
     let backing = format!("{cards}\n{offers}\n{asked}");
     for (index, (text, tags)) in posts.iter().enumerate() {
-        if let Err(claim) = jt_studio::check_claims(text, tags, &backing)
-            .and_then(|()| jt_studio::check_words(text, tags, &avoided))
-        {
+        let mut found = jt_studio::check_claims(text, tags, &backing);
+        found.extend(jt_studio::check_words(text, tags, &avoided));
+        for claim in found {
             let message = match claim {
                 ClaimRefusal::Discount(_) => {
                     "the text promises a discount the business did not write in its knowledge cards: write it without the discount, or as the card states it"
@@ -485,26 +518,26 @@ pub async fn claims_backed(
                     "an advertisement or a paid collaboration is marked on the first line of the text, before anything else, not among the hashtags"
                 }
             };
-            return Err(AppError::validation(
+            problems.push(AppError::validation(
                 message,
-                json!({"field": format!("versions[{index}].text"), "reason": claim.code(),
+                json!({"field": format!("versions[{index}].{field}"), "reason": claim.code(),
                        "matched": claim.matched()}),
             ));
         }
     }
-    Ok(())
+    Ok(problems)
 }
 
 /// The words of `versions` as they would go out: no claim the business did not write (`asked`
 /// is what a person asked for or wrote themselves), and, unless a person wrote the caption, the
 /// writing rules.
-async fn words_ok(
+async fn word_problems(
     r: &mut dyn crate::ports::TenantRepos,
     ctx: &Ctx,
     asked: &str,
     versions: &[PackageVersion],
     by_person: bool,
-) -> Result<(), AppError> {
+) -> Result<Vec<AppError>, AppError> {
     let posts: Vec<_> = versions
         .iter()
         // A story's text never goes out.
@@ -513,7 +546,7 @@ async fn words_ok(
             _ => (v.text.as_str(), v.tags.as_slice()),
         })
         .collect();
-    claims_backed(r, ctx.now, asked, &posts).await?;
+    let mut problems = claim_problems(r, ctx.now, asked, "text", &posts).await?;
     let comments: Vec<_> = versions
         .iter()
         .map(|v| {
@@ -523,7 +556,7 @@ async fn words_ok(
             )
         })
         .collect();
-    claims_backed(r, ctx.now, asked, &comments).await?;
+    problems.extend(claim_problems(r, ctx.now, asked, "first_comment", &comments).await?);
     // A caption a person wrote or edited goes out as they left it.
     if !by_person {
         let mut kinds = Vec::with_capacity(versions.len());
@@ -542,9 +575,9 @@ async fn words_ok(
                 text: &v.text,
             })
             .collect();
-        board::copy_ok(r, &copy).await?;
+        problems.extend(board::copy_problems(r, &copy).await?);
     }
-    Ok(())
+    Ok(problems)
 }
 
 /// The key of the area opened for a draft that came to the calendar on a topic.
@@ -600,7 +633,7 @@ pub(crate) async fn take_draft(
     if !created {
         return Ok(p.id);
     }
-    looked_at(r.as_mut(), &[(v.material_ids.clone(), looked)]).await?;
+    AppError::all_of(unseen(r.as_mut(), &[(v.material_ids.clone(), looked)]).await?)?;
     // Left out, the topic is the strategy's first live one; the time's own rule settles the
     // account's (`social::schedule`).
     let hypothesis_id = match v.hypothesis_id {
@@ -640,7 +673,9 @@ pub(crate) async fn take_draft(
         extras: Default::default(),
     }];
     let loaded = studio::load(r.as_mut(), &p).await?;
-    words_ok(r.as_mut(), ctx, "", &versions, false).await?;
+    let mut problems = word_problems(r.as_mut(), ctx, "", &versions, false).await?;
+    problems.extend(ai_unsaid(r.as_mut(), &versions).await?);
+    AppError::all_of(problems)?;
     let held = held_versions(d, r.as_mut(), ctx, frame.id, &loaded, &versions, &[false]).await?;
     if let Some(code) = held.first().map(|h| h["findings"][0]["code"].clone()) {
         return Err(AppError::conflict_with(
@@ -648,7 +683,6 @@ pub(crate) async fn take_draft(
             json!({"reason": code, "versions": held}),
         ));
     }
-    ai_said(r.as_mut(), &versions).await?;
     let package = ContentPackage {
         revision: next_revision(&p)?,
         delivered_at: projects::whole_micros(ctx.now),
@@ -701,16 +735,19 @@ pub async fn area_deliver(d: &Deps, ctx: &Ctx, i: DeliverInput) -> Result<AreaOu
     ctx.require(Permission::ContentWork)?;
     let by = areas::agent(ctx)?;
     files::key(&i.request_key)?;
-    let summary = projects::text(&i.summary, "summary", MAX_GOAL_CHARS, true)?;
     if i.versions.is_empty() || i.versions.len() > MAX_VERSIONS {
         return Err(invalid("versions", "a package takes 1 to 12 versions"));
     }
     let payload = json!(hash_token(&files::encode(&i)?.to_string()));
+    // Everything the agent has to put right is said in one answer, whichever check finds it.
+    let mut problems = Vec::new();
+    let summary = projects::text(&i.summary, "summary", MAX_GOAL_CHARS, true);
+    let summary = AppError::aside(&mut problems, summary)?.unwrap_or_default();
     let versions = i
         .versions
         .into_iter()
         .enumerate()
-        .map(|(index, v)| shaped(index, v))
+        .map(|(index, v)| shape(index, v, &mut problems))
         .collect::<Result<Vec<_>, _>>()?;
     let mut r = library::open(d, ctx, Permission::ContentWork).await?;
     let frame = work::gated(r.as_mut(), ctx, &[Permission::ContentWork]).await?;
@@ -739,7 +776,7 @@ pub async fn area_deliver(d: &Deps, ctx: &Ctx, i: DeliverInput) -> Result<AreaOu
     let mut assigned = Vec::with_capacity(versions.len());
     for (index, v) in versions.iter().enumerate() {
         if v.hypothesis_id.is_none() && p.requested_by.is_none() {
-            return Err(invalid(
+            problems.push(invalid(
                 &format!("versions[{index}].hypothesis_id"),
                 "hypothesis_id is required: name a topic of the frame (jeeta_strategy_knowledge_get frame.topics)",
             ));
@@ -777,8 +814,8 @@ pub async fn area_deliver(d: &Deps, ctx: &Ctx, i: DeliverInput) -> Result<AreaOu
     // The studio's refusals (design 2026-11-29 §10.3): each names what to fix, and none counts
     // as a refused delivery.
     let loaded = studio::load(r.as_mut(), &p).await?;
-    studio::deliver::check(r.as_mut(), &p, &loaded, &versions, ctx.now).await?;
-    looked_at(r.as_mut(), &seen_pictures).await?;
+    problems.extend(studio::deliver::check(r.as_mut(), &p, &loaded, &versions, ctx.now).await?);
+    problems.extend(unseen(r.as_mut(), &seen_pictures).await?);
     // What a person asked for or wrote themselves is the business's own word.
     let mut asked = String::new();
     if p.requested_by.is_some() {
@@ -790,9 +827,18 @@ pub async fn area_deliver(d: &Deps, ctx: &Ctx, i: DeliverInput) -> Result<AreaOu
         asked.push('\n');
         asked.push_str(caption.text.as_deref().unwrap_or_default());
     }
-    words_ok(r.as_mut(), ctx, &asked, &versions, by_person).await?;
+    problems.extend(word_problems(r.as_mut(), ctx, &asked, &versions, by_person).await?);
     let held = held_versions(d, r.as_mut(), ctx, frame.id, &loaded, &versions, &assigned).await?;
-    if !held.is_empty() {
+    let unsaid = ai_unsaid(r.as_mut(), &versions).await?;
+    if !problems.is_empty() {
+        problems.extend(unsaid.iter().cloned());
+        // Not counted as a refused delivery: what the package itself is held for is told with the
+        // rest.
+        if !held.is_empty() {
+            problems.push(refusal(json!({"reason":"package_refused","versions":held})));
+        }
+        AppError::all_of(problems)?;
+    } else if !held.is_empty() {
         p.refused = p.refused.saturating_add(1);
         p.refusal = Some(RefusedDelivery {
             at: ctx.now,
@@ -803,7 +849,10 @@ pub async fn area_deliver(d: &Deps, ctx: &Ctx, i: DeliverInput) -> Result<AreaOu
             assigned,
         });
         projects::save(r.as_mut(), ctx, p, "content.package.refused").await?;
-        let details = json!({"reason":"package_refused","versions":held});
+        let mut details = json!({"reason":"package_refused","versions":held});
+        if !unsaid.is_empty() {
+            details["problems"] = json!(unsaid);
+        }
         r.studio()
             .request_receipt(
                 &action,
@@ -815,7 +864,7 @@ pub async fn area_deliver(d: &Deps, ctx: &Ctx, i: DeliverInput) -> Result<AreaOu
         r.commit().await?;
         return Err(refusal(details));
     }
-    ai_said(r.as_mut(), &versions).await?;
+    AppError::all_of(unsaid)?;
     let package = ContentPackage {
         revision: next_revision(&p)?,
         delivered_at: projects::whole_micros(ctx.now),

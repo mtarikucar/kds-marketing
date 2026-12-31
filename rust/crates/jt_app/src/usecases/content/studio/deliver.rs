@@ -25,7 +25,7 @@ fn aspect_for(format: PostFormat, aspects: &[Aspect]) -> Option<Aspect> {
         .find(|a| nodes::aspect_fits(format, *a))
 }
 
-/// Refuses delivering `versions` of `p` (§10.3), in order: a proxy as a post medium
+/// Everything that refuses delivering `versions` of `p` (§10.3), in order: a proxy as a post medium
 /// (`proxy_not_postable`, every production); the person's state (`request_unanswered`,
 /// `node_awaits_person`); a person-edited caption that is not every version's text
 /// (`caption_locked`); and, for a production with an edit, an open conflict
@@ -40,7 +40,8 @@ pub(crate) async fn check(
     loaded: &Loaded,
     versions: &[PackageVersion],
     now: time::OffsetDateTime,
-) -> Result<(), AppError> {
+) -> Result<Vec<AppError>, AppError> {
+    let mut problems = Vec::new();
     // Every material each version shows, read once.
     let mut shown: Vec<Vec<crate::ports::materials::Material>> = Vec::new();
     for v in versions {
@@ -54,11 +55,11 @@ pub(crate) async fn check(
     }
     for (index, ms) in shown.iter().enumerate() {
         if ms.iter().any(renders::is_proxy) {
-            return Err(refused("proxy_not_postable", json!({"index": index})));
+            problems.push(refused("proxy_not_postable", json!({"index": index})));
         }
     }
     let pipeline = loaded.pipeline(p, now);
-    gates::check_delivery(p, &pipeline)?;
+    AppError::aside(&mut problems, gates::check_delivery(p, &pipeline))?;
     // A caption the person wrote (step 12) is what goes out (D37).
     if let Some(text) = p
         .steps
@@ -67,18 +68,20 @@ pub(crate) async fn check(
         .and_then(|s| s.text.as_deref())
         && let Some(index) = versions.iter().position(|v| v.text.trim() != text.trim())
     {
-        return Err(refused(
+        problems.push(refused(
             "caption_locked",
             json!({"index": index, "text": text}),
         ));
     }
     let Some(record) = loaded.record.as_ref().filter(|r| r.document.base.is_some()) else {
-        return Ok(());
+        return Ok(problems);
     };
     let doc = &record.document;
     let conflicts = doc.conflicts().len();
     if conflicts > 0 {
-        return Err(refused("edit_conflict_open", json!({"count": conflicts})));
+        // Which renders are due is known only once the person has settled it.
+        problems.push(refused("edit_conflict_open", json!({"count": conflicts})));
+        return Ok(problems);
     }
     let merged = doc.merged(&loaded.media);
     let current = merged.fingerprints();
@@ -108,7 +111,7 @@ pub(crate) async fn check(
                 .any(|x| x.material_id == id && x.by == Maker::Person)
         };
         if renders.is_empty() && !v.material_ids.iter().any(|id| person_render(*id)) {
-            return Err(refused(
+            problems.push(refused(
                 "render_missing",
                 json!({"index": index, "aspect": aspect_for(v.format, &merged.aspects),
                        "edit_revision": null, "current_revision": doc.revision}),
@@ -116,17 +119,19 @@ pub(crate) async fn check(
         }
         for (id, aspect, key) in &renders {
             let Some(a) = aspect else {
-                return Err(refused(
+                problems.push(refused(
                     "render_stale",
                     json!({"index": index, "aspect": null, "edit_revision": null,
                            "current_revision": doc.revision}),
                 ));
+                continue;
             };
             if !nodes::aspect_fits(v.format, *a) {
-                return Err(refused(
+                problems.push(refused(
                     "aspect_not_for_format",
                     json!({"index": index, "format": v.format, "aspect": a}),
                 ));
+                continue;
             }
             let registered = doc.renders.get(key);
             let fresh = registered.is_some_and(|x| {
@@ -134,12 +139,13 @@ pub(crate) async fn check(
                     && (x.by == Maker::Person || current.get(key) == Some(&x.fingerprint))
             });
             if !fresh {
-                return Err(refused(
+                problems.push(refused(
                     "render_stale",
                     json!({"index": index, "aspect": a,
                            "edit_revision": registered.map(|x| x.edit_revision),
                            "current_revision": doc.revision}),
                 ));
+                continue;
             }
         }
         // A person's own cut is theirs to judge.
@@ -148,13 +154,13 @@ pub(crate) async fn check(
             && !renders.is_empty()
         {
             let covered = doc.renders.keys().any(|k| k.starts_with("cover:"));
-            if let Some((reason, mut details)) = unfinished(r, &merged, covered).await? {
+            for (reason, mut details) in unfinished(r, &merged, covered).await? {
                 details["index"] = json!(index);
-                return Err(refused(reason, details));
+                problems.push(refused(reason, details));
             }
         }
     }
-    Ok(())
+    Ok(problems)
 }
 
 /// How soon a reel has to say what it is about: whoever scrolls past decides by then.
@@ -167,7 +173,8 @@ async fn unfinished(
     r: &mut dyn TenantRepos,
     merged: &jt_studio::edit::Merged,
     covered: bool,
-) -> Result<Option<(&'static str, serde_json::Value)>, AppError> {
+) -> Result<Vec<(&'static str, serde_json::Value)>, AppError> {
+    let mut lacks = Vec::new();
     let mut spoken = merged
         .voice
         .as_ref()
@@ -178,10 +185,10 @@ async fn unfinished(
             continue;
         };
         if let Some(mark) = row.intelligence.watermark {
-            return Ok(Some((
+            lacks.push((
                 "source_watermarked",
                 json!({"material_id": id, "watermark": mark}),
-            )));
+            ));
         }
         spoken |= row
             .intelligence
@@ -189,7 +196,7 @@ async fn unfinished(
             .is_some_and(|t| t.speaks(item.in_ms, item.out_ms));
     }
     if spoken && merged.captions.is_empty() {
-        return Ok(Some(("captions_missing", json!({}))));
+        lacks.push(("captions_missing", json!({})));
     }
     let opens = merged
         .overlays
@@ -198,15 +205,15 @@ async fn unfinished(
         .chain(merged.captions.iter().map(|c| c.start_ms))
         .any(|at| at < OPENING_MS);
     if !opens {
-        return Ok(Some(("opening_empty", json!({"within_ms": OPENING_MS}))));
+        lacks.push(("opening_empty", json!({"within_ms": OPENING_MS})));
     }
     if merged.cover.is_none() && !covered {
-        return Ok(Some(("cover_missing", json!({}))));
+        lacks.push(("cover_missing", json!({})));
     }
     if merged.music.as_ref().is_some_and(|m| !m.cleared()) {
-        return Ok(Some(("music_unlicensed", json!({}))));
+        lacks.push(("music_unlicensed", json!({})));
     }
-    Ok(None)
+    Ok(lacks)
 }
 
 /// The words a studio render of `p`'s edit carries (D38): the merged view's captions, overlays

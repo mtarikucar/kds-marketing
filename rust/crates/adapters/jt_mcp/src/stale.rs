@@ -2,7 +2,7 @@
 //! the type of a parameter added since and sends its value as JSON text; read back by the tool's
 //! own schema, a new parameter works without the agent connecting again.
 
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 /// `arguments` with each top-level text whose parameter cannot be text, by `schema`, replaced by
 /// the JSON it holds when that is of a type the parameter takes. Everything else is left
@@ -29,6 +29,101 @@ pub(crate) fn typed(mut arguments: Value, schema: &Value) -> Value {
         }
     }
     arguments
+}
+
+/// At most this many mismatches are named.
+const MOST_MISMATCHES: usize = 30;
+
+/// Where `arguments` do not fit the tool's `schema`: fields it has not, required ones left out,
+/// values of another type or outside a closed list, each as `{"field", "problem"}`. What the
+/// schema leaves open (several shapes for one value) is not judged.
+pub(crate) fn mismatches(arguments: &Value, schema: &Value) -> Vec<Value> {
+    let mut found = Vec::new();
+    compare(schema, schema, arguments, "", 0, &mut found);
+    found
+}
+
+fn compare(root: &Value, schema: &Value, v: &Value, at: &str, depth: u8, found: &mut Vec<Value>) {
+    if depth > 12 || found.len() >= MOST_MISMATCHES {
+        return;
+    }
+    if let Some(path) = schema.get("$ref").and_then(Value::as_str) {
+        if let Some(named) = path.strip_prefix('#').and_then(|p| root.pointer(p)) {
+            compare(root, named, v, at, depth + 1, found);
+        }
+        return;
+    }
+    let mut say = |field: &str, problem: String| {
+        if found.len() < MOST_MISMATCHES {
+            found.push(json!({"field": field, "problem": problem}));
+        }
+    };
+    if takes(root, schema, kind(v), 0) == Some(false) {
+        say(at, format!("cannot be {}", kind(v)));
+        return;
+    }
+    if let Some(options) = schema.get("oneOf").or_else(|| schema.get("anyOf")) {
+        // `null` or one shape: that shape. Several shapes are the tool's to judge.
+        let mut shapes = options.as_array().into_iter().flatten();
+        let real = |o: &&Value| o.get("type").and_then(Value::as_str) != Some("null");
+        if !v.is_null()
+            && let (Some(only), None) = (shapes.by_ref().find(real), shapes.find(real))
+        {
+            compare(root, only, v, at, depth + 1, found);
+        }
+        return;
+    }
+    if let Some(closed) = schema.get("enum").and_then(Value::as_array)
+        && !closed.contains(v)
+    {
+        say(at, format!("is one of {}", Value::from(closed.clone())));
+        return;
+    }
+    match v {
+        Value::Object(fields) => {
+            let Some(properties) = schema.get("properties").and_then(Value::as_object) else {
+                return;
+            };
+            let under = |name: &str| match at {
+                "" => name.to_owned(),
+                at => format!("{at}.{name}"),
+            };
+            for name in schema
+                .get("required")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .filter(|name| !fields.contains_key(*name))
+            {
+                say(&under(name), "is required".into());
+            }
+            if schema.get("additionalProperties") == Some(&Value::Bool(false)) {
+                let known: Vec<&str> = properties.keys().map(String::as_str).collect();
+                for name in fields.keys().filter(|n| !properties.contains_key(*n)) {
+                    let name: String = name.chars().take(80).collect();
+                    let known = known.join(", ");
+                    say(
+                        &under(&name),
+                        format!("there is no such field; there are: {known}"),
+                    );
+                }
+            }
+            for (name, value) in fields {
+                if let Some(schema) = properties.get(name) {
+                    compare(root, schema, value, &under(name), depth + 1, found);
+                }
+            }
+        }
+        Value::Array(items) => {
+            if let Some(schema) = schema.get("items").filter(|s| s.is_object()) {
+                for (n, item) in items.iter().enumerate() {
+                    compare(root, schema, item, &format!("{at}[{n}]"), depth + 1, found);
+                }
+            }
+        }
+        _ => {}
+    }
 }
 
 fn kind(v: &Value) -> &'static str {
@@ -91,7 +186,6 @@ fn takes(root: &Value, schema: &Value, wanted: &str, depth: u8) -> Option<bool> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     fn schema() -> Value {
         json!({
@@ -117,6 +211,40 @@ mod tests {
             typed(sent, &schema()),
             json!({"logo": {"a": 1}, "maybe": {"a": 1}, "ids": [1], "count": 3, "on": true})
         );
+    }
+
+    #[test]
+    fn everything_that_does_not_fit_is_named_at_once() {
+        let schema = json!({
+            "$defs": {"Version": {"type": "object", "additionalProperties": false,
+                "required": ["text", "format"],
+                "properties": {"text": {"type": "string"},
+                    "format": {"enum": ["reel", "story"]},
+                    "title": {"type": ["string", "null"]}}}},
+            "type": "object", "additionalProperties": false, "required": ["id", "versions"],
+            "properties": {"id": {"type": "string"}, "note": {"type": "string"},
+                "one": {"anyOf": [{"$ref": "#/$defs/Version"}, {"type": "null"}]},
+                "either": {"oneOf": [{"type": "string"}, {"type": "object"}]},
+                "versions": {"type": "array", "items": {"$ref": "#/$defs/Version"}}},
+        });
+        let sent = json!({"note": 3, "either": {"x": 1}, "one": {"text": "t", "format": "reel"},
+            "versions": [{"caption": "x", "format": "post", "title": null}]});
+        let fields: Vec<_> = mismatches(&sent, &schema)
+            .iter()
+            .map(|m| m["field"].as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(
+            fields,
+            [
+                "id",
+                "note",
+                "versions[0].text",
+                "versions[0].caption",
+                "versions[0].format"
+            ]
+        );
+        let fits = json!({"id": "a", "one": null, "versions": [{"text": "t", "format": "story"}]});
+        assert!(mismatches(&fits, &schema).is_empty());
     }
 
     #[test]

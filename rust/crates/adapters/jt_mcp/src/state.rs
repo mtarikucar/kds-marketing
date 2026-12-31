@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use jt_app::catalog::{self, UseCase};
 use jt_app::ctx::Ctx;
-use jt_app::error::AppError;
+use jt_app::error::{AppError, ErrorCode, INVALID_INPUT};
 use jt_app::gate::{StrategyGate, check_gate};
 use jt_app::ports::own_code::JeetaTools;
 use jt_app::usecases::Deps;
@@ -172,7 +172,18 @@ impl McpState {
     ) -> Result<Value, AppError> {
         self.admit(tool, ctx).await?;
         let arguments = crate::stale::typed(arguments, tool.spec.input_schema.as_value());
-        (tool.spec.run)(&self.deps, ctx, arguments).await
+        // The reader stops at the first thing it cannot read; the tool's own schema names the rest.
+        let mismatches = crate::stale::mismatches(&arguments, tool.spec.input_schema.as_value());
+        let mut out = (tool.spec.run)(&self.deps, ctx, arguments).await;
+        if let Err(e) = &mut out
+            && e.code == ErrorCode::Validation
+            && e.message.starts_with(INVALID_INPUT)
+            && !mismatches.is_empty()
+            && let Some(details) = e.details.as_object_mut()
+        {
+            details.insert("problems".into(), mismatches.into());
+        }
+        out
     }
 
     /// The same state accepting these `Host` header values (a host, or `host:port`) on the HTTP
