@@ -286,7 +286,9 @@ restricted at the proxy and do not record its authorization header.
 Every error report, slow read and `mcp.tool_call` ledger entry (`owner_module`) names the module whose
 work it is (`jt_app::gate::module_of`; `jeeta` for what is no module's), and
 `jeeta_module_{calls,refused,broken}_total` and `jeeta_module_duration_seconds_sum` count each module
-since the process started. An error report's release is the commit it was built from.
+since the process started (a call that may wait on purpose adds no seconds; an outside provider that
+does not answer counts as refused, not broken). A request that panics is reported by its place in the
+code only, without a module. An error report's release is the commit it was built from.
 [uptime.yml](../../.github/workflows/uptime.yml) asks `/readyz` from outside every ten minutes and fails,
 which GitHub mails, after three minutes without an answer.
 

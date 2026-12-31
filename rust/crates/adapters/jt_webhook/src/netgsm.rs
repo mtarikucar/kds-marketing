@@ -62,6 +62,7 @@ async fn handle(
         Ok(false) => return StatusCode::NOT_FOUND.into(),
         Err(e) => {
             tracing::error!(
+                tags.module = module_of(purpose),
                 provider = "netgsm",
                 purpose = purpose.key(),
                 code = e.code.as_str(),
@@ -105,6 +106,7 @@ async fn handle(
         Ok(_) => StatusCode::ACCEPTED.into(),
         Err(e) => {
             tracing::error!(
+                tags.module = module_of(purpose),
                 provider = "netgsm",
                 purpose = purpose.key(),
                 code = e.code.as_str(),
@@ -112,6 +114,18 @@ async fn handle(
             );
             StatusCode::SERVICE_UNAVAILABLE.into()
         }
+    }
+}
+
+/// The module whose work a callback is, for the error reports.
+fn module_of(purpose: NetgsmPurpose) -> &'static str {
+    match purpose {
+        NetgsmPurpose::Mo => jt_app::usecases::modules::INBOX,
+        NetgsmPurpose::Iys => "outreach",
+        NetgsmPurpose::Events
+        | NetgsmPurpose::VoiceReport
+        | NetgsmPurpose::AutocallReport
+        | NetgsmPurpose::Ivr => "calls",
     }
 }
 
@@ -126,6 +140,7 @@ async fn ivr(deps: &jt_app::usecases::Deps, ws: WorkspaceId, raw: &[u8]) -> Hand
         Ok(out) => Handled::Answer(jt_netgsm::webhook::ivr_answer(&out)),
         Err(e) => {
             tracing::error!(
+                tags.module = "calls",
                 provider = "netgsm",
                 purpose = "ivr",
                 code = e.code.as_str(),

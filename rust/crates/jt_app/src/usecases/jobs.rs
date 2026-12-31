@@ -319,11 +319,36 @@ impl Job {
             Job::StudioPlan
             | Job::StudioPublish
             | Job::StudioPublishRecover
-            | Job::StudioMeasure => "social",
+            | Job::StudioMeasure
+            | Job::StudioReweight => "social",
             Job::StudioFilesCleanup => super::modules::MATERIALS,
             Job::KnowledgeSettle => "strategy",
             Job::OwnCode => OWN_CODE,
-            _ => CORE,
+            // By name, so that a new job is given a module on purpose; the last ones are answered
+            // by `Job::module` above.
+            Job::RefreshTokens
+            | Job::RefreshTenantHosts
+            | Job::ProbeAll
+            | Job::PurgeRawBodies
+            | Job::PurgeOAuthPending
+            | Job::PurgeProbeRuns
+            | Job::OutboxRecover
+            | Job::StudioControl
+            | Job::DeviceBridgeHealth
+            | Job::DeviceCommandExpiry
+            | Job::DeviceFilePurge
+            | Job::PurgeRequestKeys
+            | Job::AgentWake
+            | Job::OwnerNotices
+            | Job::FlowRun
+            | Job::ShowcaseSales
+            | Job::ResearchPlan
+            | Job::OutreachDispatch
+            | Job::LeadDistribution
+            | Job::ResponseSla
+            | Job::SnoozeWake
+            | Job::SaleReport
+            | Job::ResultsWatch => CORE,
         }
     }
 

@@ -408,7 +408,8 @@ async fn supervise(deps: Arc<Deps>, schedule: Schedule, run: Run, stop: watch::R
                 tracing::error!(
                     job = schedule.name,
                     tags.module = module_of_job(schedule.name),
-                    "the job's loop panicked; it starts again after one interval"
+                    "the loop of {} panicked; it starts again after one interval",
+                    schedule.name
                 );
                 first = schedule.every;
             }
@@ -480,7 +481,8 @@ async fn tick(deps: &Arc<Deps>, schedule: &Schedule, run: &Run) {
             tracing::error!(
                 job = schedule.name,
                 tags.module = module_of_job(schedule.name),
-                "the run panicked; the next tick runs the job again"
+                "the run of {} panicked; the next tick runs the job again",
+                schedule.name
             );
         }
         Err(_) => {}

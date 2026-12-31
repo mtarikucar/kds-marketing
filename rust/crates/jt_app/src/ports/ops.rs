@@ -122,7 +122,7 @@ pub struct HttpCounts {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ModuleCounts {
     pub total: u64,
-    /// Answered with a refusal: the caller's to put right.
+    /// Answered with a refusal: the caller's to put right, or an outside provider's.
     pub refused: u64,
     /// Broke inside Jeeta: ours to put right.
     pub broken: u64,

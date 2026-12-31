@@ -32,6 +32,7 @@ fn status(e: &AppError) -> StatusCode {
         return StatusCode::NOT_FOUND;
     }
     tracing::error!(
+        tags.module = jt_app::usecases::modules::RESULTS,
         route = SITE_ROUTE,
         code = e.code.as_str(),
         "a site's visit could not be counted"

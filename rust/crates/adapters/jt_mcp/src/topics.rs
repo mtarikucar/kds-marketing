@@ -34,8 +34,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::McpState;
-use crate::errors::{error_json, status_of};
-use crate::handler::ledger_call;
+use crate::errors::{error_json_in, status_of};
+use crate::handler::{Made, ledger_call};
 use crate::tools::panel::with_way_on;
 
 /// A topic's own address.
@@ -124,7 +124,8 @@ async fn port(state: &McpState, who: &AgentPrincipal, topic: &str, on: bool) -> 
     let own = json!({"topic": topic, "side": "input", "connected": on});
     let done = call(state, who, "jeeta_flow_port_set", json!({}), own).await;
     // The map is a person's to look at; the program asked for its line only.
-    answer(done.map(|_| json!({"topic": topic, "listening": on})))
+    let shown = done.map(|_| json!({"topic": topic, "listening": on}));
+    answer(state, "jeeta_flow_port_set", shown)
 }
 
 async fn taken(
@@ -236,13 +237,20 @@ async fn run(
     body: Value,
     own: Value,
 ) -> Response {
-    answer(call(state, who, tool, body, own).await)
+    answer(state, tool, call(state, who, tool, body, own).await)
 }
 
-fn answer(outcome: Result<Value, AppError>) -> Response {
+/// The answer to a call of `tool`.
+fn answer(state: &McpState, tool: &str, outcome: Result<Value, AppError>) -> Response {
     match outcome {
         Ok(out) => (StatusCode::OK, Json(out)).into_response(),
-        Err(err) => (status_of(err.code), Json(error_json(err))).into_response(),
+        Err(err) => {
+            let owner = state
+                .tool(tool)
+                .map_or(gate::CORE, |t| gate::module_of(t.spec.use_case));
+            let status = status_of(err.code);
+            (status, Json(error_json_in(err, owner, tool))).into_response()
+        }
     }
 }
 
@@ -281,6 +289,13 @@ async fn call(
     };
     let risk = Some(registered.spec.risk);
     let owner = Some(gate::module_of(registered.spec.use_case));
-    ledger_call(state, &ctx, (tool, None, owner), risk, started, &outcome).await;
+    let made = Made {
+        tool,
+        called_for: None,
+        owner,
+        waits: registered.waits(),
+        risk,
+    };
+    ledger_call(state, &ctx, made, started, &outcome).await;
     outcome
 }

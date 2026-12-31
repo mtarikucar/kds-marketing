@@ -108,7 +108,7 @@ pub(crate) async fn show(
     match showcase_sales::pay_page(state.deps.as_ref(), id).await {
         Ok(Some(p)) => order_page(&p, back.as_deref()),
         Ok(None) => not_found(),
-        Err(e) => unavailable("pay_page", &e),
+        Err(e) => unavailable(jt_app::gate::CORE, "pay_page", &e),
     }
 }
 
@@ -126,7 +126,7 @@ pub(crate) async fn open(
         Ok(Some(form)) => String::from(form),
         // Paid meanwhile, or too late: the page says which.
         Ok(None) => format!("{PAY_PATH}/{id}"),
-        Err(e) => return unavailable("pay_open", &e),
+        Err(e) => return unavailable(jt_app::gate::CORE, "pay_open", &e),
     };
     let Ok(location) = HeaderValue::from_str(&to) else {
         return not_found();
@@ -146,7 +146,13 @@ fn answer(what: &'static str, taken: Result<bool, AppError>) -> Response {
             StatusCode::BAD_REQUEST.into_response()
         }
         Err(e) => {
-            tracing::error!(what, code = e.code.as_str(), error = %e, "a payment notice was not taken in");
+            tracing::error!(
+                tags.module = jt_app::gate::CORE,
+                what,
+                code = e.code.as_str(),
+                error = %e,
+                "a payment notice was not taken in"
+            );
             StatusCode::SERVICE_UNAVAILABLE.into_response()
         }
     }

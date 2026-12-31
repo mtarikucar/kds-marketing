@@ -845,10 +845,26 @@ async fn an_internal_error_names_the_module_and_the_route_or_tool_that_broke() {
                 jt_panel_http::ApiError(jt_app::error::AppError::internal("CANARY_CAUSE"))
             }),
         )
+        .route(
+            "/api/ideas",
+            axum::routing::get(|| async {
+                jt_panel_http::ApiError(jt_app::error::AppError::upstream_unavailable(
+                    "meta",
+                    "rate limited",
+                    None,
+                ))
+            }),
+        )
         .layer(axum::middleware::from_fn_with_state(
             signals.clone(),
             ops::access_log,
         ));
+    let provider = app
+        .clone()
+        .oneshot(Request::get("/api/ideas").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(provider.status(), StatusCode::SERVICE_UNAVAILABLE);
     let answer = app
         .oneshot(
             Request::get("/api/sales/orders?q=CANARY_QUERY")
@@ -882,6 +898,12 @@ async fn an_internal_error_names_the_module_and_the_route_or_tool_that_broke() {
     let text = ops::prometheus(&OpsHealthOut::unknown(FIXED_NOW), &signals);
     assert!(
         text.contains("jeeta_module_broken_total{module=\"sales\"} 1"),
+        "{text}"
+    );
+    // An outside provider that does not answer is no breakage of the module.
+    assert!(
+        text.contains("jeeta_module_broken_total{module=\"ideas\"} 0")
+            && text.contains("jeeta_module_refused_total{module=\"ideas\"} 1"),
         "{text}"
     );
     signals.module("CANARY_MODULE", jt_app::ports::ops::Answered::Ok, 0.1);

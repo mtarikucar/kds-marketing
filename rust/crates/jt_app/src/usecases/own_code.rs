@@ -1181,7 +1181,11 @@ async fn list_follows(deps: &Deps, ctx: &Ctx, moved: &Moved) {
         failed => failed,
     };
     if let Err(e) = followed {
-        tracing::error!(error = %e, "the list of modules did not follow a business's own yet");
+        tracing::error!(
+            tags.module = crate::gate::OWN_CODE,
+            error = %e,
+            "the list of modules did not follow a business's own yet"
+        );
     }
 }
 

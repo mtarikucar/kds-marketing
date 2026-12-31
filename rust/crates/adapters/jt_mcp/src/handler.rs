@@ -232,13 +232,14 @@ impl McpHandler {
         let arguments = Value::Object(arguments.unwrap_or_default());
         let called_for = seats::called_for(called, module.as_deref(), &arguments);
         // A step done through the panel's tools is the work of the step's own module.
-        let owner = tool.map(|t| {
-            arguments["step"]
-                .as_str()
-                .filter(|_| matches!(t.spec.name, panel::STEPS | panel::READ | panel::DO))
-                .and_then(gate::module_of_step)
-                .unwrap_or_else(|| gate::module_of(t.spec.use_case))
-        });
+        let step = arguments["step"]
+            .as_str()
+            .filter(|_| matches!(called, panel::STEPS | panel::READ | panel::DO))
+            .and_then(|step| Some((step.to_owned(), gate::module_of_step(step)?)));
+        let owner = match (&step, tool) {
+            (Some((_, module)), _) => Some(*module),
+            (None, tool) => tool.map(|t| gate::module_of(t.spec.use_case)),
+        };
         let outcome = match tool {
             Some(tool) => {
                 match (&module, tool.spec.name) {
@@ -261,50 +262,73 @@ impl McpHandler {
             None => Err(no_such_tool(&name)),
         };
 
-        let risk = tool.map(|t| t.spec.risk);
-        let call = (called, called_for.as_deref(), owner);
-        ledger_call(&self.state, &ctx, call, risk, started, &outcome).await;
+        let made = Made {
+            tool: called,
+            called_for: called_for.as_deref(),
+            owner,
+            waits: tool.is_some_and(Registered::waits),
+            risk: tool.map(|t| t.spec.risk),
+        };
+        ledger_call(&self.state, &ctx, made, started, &outcome).await;
         match outcome {
             Ok(output) => crate::tools::success(output),
-            Err(err) => tool_error_in(err, owner.unwrap_or(gate::CORE), called),
+            Err(err) => {
+                let broke = match &step {
+                    Some((step, _)) => format!("{called} {step}"),
+                    None => called.to_owned(),
+                };
+                tool_error_in(err, owner.unwrap_or(gate::CORE), &broke)
+            }
         }
     }
 }
 
-/// Ledgers and counts the call of `tool`, made for `module` when it said so and the work of
-/// `owner`, that began at `started` and ended in `outcome`.
+/// A tool call as it is ledgered and counted.
+pub(crate) struct Made<'a> {
+    pub tool: &'a str,
+    /// The module the agent said it worked for.
+    pub called_for: Option<&'a str>,
+    /// The module whose work the tool is; `None` for a tool there is none of.
+    pub owner: Option<&'a str>,
+    /// Its time is not counted ([`Registered::waits`]).
+    pub waits: bool,
+    pub risk: Option<Risk>,
+}
+
+/// Ledgers and counts the call `made`, that began at `started` and ended in `outcome`.
 pub(crate) async fn ledger_call(
     state: &McpState,
     ctx: &Ctx,
-    (tool, module, owner): (&str, Option<&str>, Option<&str>),
-    risk: Option<Risk>,
+    made: Made<'_>,
     started: Instant,
     outcome: &Result<Value, AppError>,
 ) {
     let took = started.elapsed();
-    if let Some(owner) = owner {
+    if let Some(owner) = made.owner {
         let answered = match outcome {
             Ok(_) => Answered::Ok,
             Err(e) if e.code == ErrorCode::Internal => Answered::Broken,
             Err(_) => Answered::Refused,
         };
-        state
-            .deps
-            .ops_signals
-            .module(owner, answered, took.as_secs_f64());
+        let seconds = if made.waits { 0.0 } else { took.as_secs_f64() };
+        state.deps.ops_signals.module(owner, answered, seconds);
     }
     let call = ToolCall {
-        tool,
-        module,
-        owner,
-        risk,
+        tool: made.tool,
+        module: made.called_for,
+        owner: made.owner,
+        risk: made.risk,
         ok: outcome.is_ok(),
         duration_ms: u64::try_from(took.as_millis()).unwrap_or(u64::MAX),
         error_code: outcome.as_ref().err().map(|e| e.code),
     };
     if let Err(err) = agents::record_tool_call(&state.deps, ctx, call).await {
         // The call itself has happened; its answer stands.
-        tracing::error!(code = err.code.as_str(), "could not ledger a tool call");
+        tracing::error!(
+            tags.module = made.owner.unwrap_or(gate::CORE),
+            code = err.code.as_str(),
+            "could not ledger a tool call"
+        );
     }
 }
 
@@ -395,7 +419,7 @@ impl ServerHandler for McpHandler {
             {
                 return Err(protocol_error(AppError::module_not_installed(&module)));
             }
-            let allowed = |t: &crate::state::Registered| {
+            let allowed = |t: &Registered| {
                 t.spec
                     .permissions
                     .iter()

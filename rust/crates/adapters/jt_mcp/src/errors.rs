@@ -19,12 +19,12 @@ pub const INTERNAL_MESSAGE: &str = "internal error";
 /// `err` as the caller may see it: unchanged, except an `INTERNAL` error, which is logged and
 /// replaced with a bare [`INTERNAL_MESSAGE`].
 pub fn public(err: AppError) -> AppError {
-    public_in(err, CORE, "-")
+    public_in(err, CORE, "a request outside any tool")
 }
 
 /// [`public`] for a call of `tool`, whose work is `module`'s: the log names both, each pair in a
 /// message of its own, so the error reports tell one broken module from another.
-fn public_in(err: AppError, module: &str, tool: &str) -> AppError {
+pub(crate) fn public_in(err: AppError, module: &str, tool: &str) -> AppError {
     if err.code == ErrorCode::Internal {
         tracing::error!(
             code = err.code.as_str(),
@@ -43,6 +43,11 @@ pub fn error_json(err: AppError) -> Value {
     json_of(&public(err))
 }
 
+/// [`error_json`] of a call of `tool`, whose work is `module`'s.
+pub(crate) fn error_json_in(err: AppError, module: &str, tool: &str) -> Value {
+    json_of(&public_in(err, module, tool))
+}
+
 /// The structured JSON of an error the caller may see.
 fn json_of(err: &AppError) -> Value {
     serde_json::to_value(err).unwrap_or_else(
@@ -58,8 +63,7 @@ pub fn tool_error(err: AppError) -> CallToolResult {
 
 /// [`tool_error`] of a call of `tool`, whose work is `module`'s.
 pub fn tool_error_in(err: AppError, module: &str, tool: &str) -> CallToolResult {
-    // Not through `tool_error`: that would log an `INTERNAL` error a second time.
-    CallToolResult::structured_error(json_of(&public_in(err, module, tool)))
+    CallToolResult::structured_error(error_json_in(err, module, tool))
 }
 
 /// An HTTP answer for an error met before the MCP layer: `401` with `WWW-Authenticate: Bearer`

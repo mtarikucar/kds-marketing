@@ -222,6 +222,7 @@ pub(crate) async fn receive(
         }
         Err(e) => {
             tracing::error!(
+                tags.module = jt_app::usecases::modules::INBOX,
                 provider = "meta",
                 code = e.code.as_str(),
                 "cannot store webhook events; the provider will redeliver"

@@ -437,9 +437,10 @@ pub async fn access_log(
     signals.http(&route, resp.status().as_u16(), took.as_secs_f64());
     // The agents' calls are counted one by one where they are served.
     if let Some(module) = module_of_route(&method, &route) {
-        let broke = resp.status().is_server_error();
+        // Only `500` is Jeeta's own breakage: a `503` tells of a provider that does not answer,
+        // and counts as a refusal, as it does for an agent's call.
         let answered = match resp.status().as_u16() {
-            _ if broke => Answered::Broken,
+            500 => Answered::Broken,
             400.. => Answered::Refused,
             _ => Answered::Ok,
         };

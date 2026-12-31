@@ -90,7 +90,11 @@ pub async fn handover_file(
             Ok(Some(chunk)) => Some((Ok(Bytes::from(chunk)), Some(bytes))),
             Ok(None) => None,
             Err(e) => {
-                tracing::error!(error = %e, "a handover package was cut off");
+                tracing::error!(
+                    tags.module = jt_app::gate::CORE,
+                    error = %e,
+                    "a handover package was cut off"
+                );
                 Some((Err(std::io::Error::other("cut off")), None))
             }
         }

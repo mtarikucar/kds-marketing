@@ -43,6 +43,7 @@ pub(crate) async fn receive(
         Ok(None) => return StatusCode::NOT_FOUND,
         Err(e) => {
             tracing::error!(
+                tags.module = jt_app::usecases::modules::INBOX,
                 provider = "telegram",
                 code = e.code.as_str(),
                 "cannot check a delivery; Telegram will redeliver"
@@ -71,6 +72,7 @@ pub(crate) async fn receive(
         }
         Err(e) => {
             tracing::error!(
+                tags.module = jt_app::usecases::modules::INBOX,
                 provider = "telegram",
                 code = e.code.as_str(),
                 "cannot store a delivery; Telegram will redeliver"
