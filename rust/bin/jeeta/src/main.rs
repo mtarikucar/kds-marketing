@@ -166,7 +166,14 @@ fn init_sentry() -> Option<sentry::ClientInitGuard> {
         std::env::var("JEETA_SENTRY_ENVIRONMENT").unwrap_or_else(|_| "production".to_owned());
     Some(sentry::init(sentry::ClientOptions {
         dsn: Some(dsn),
-        release: Some(concat!("jeeta@", env!("CARGO_PKG_VERSION")).into()),
+        // The commit CI built, so an error says which release brought it.
+        release: Some(
+            format!(
+                "jeeta@{}",
+                option_env!("GITHUB_SHA").unwrap_or(env!("CARGO_PKG_VERSION"))
+            )
+            .into(),
+        ),
         environment: Some(environment.into()),
         send_default_pii: false,
         transport: Some(Arc::new(sentry_transport::factory)),

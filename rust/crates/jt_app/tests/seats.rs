@@ -425,6 +425,7 @@ async fn the_map_says_when_an_agent_last_worked_in_each_module() {
         let call = agents::ToolCall {
             tool,
             module: None,
+            owner: None,
             risk: None,
             ok: true,
             duration_ms: 1,
@@ -471,6 +472,7 @@ async fn a_call_that_names_its_module_is_that_modules_work() {
     let call = agents::ToolCall {
         tool: "jeeta_flow_emit",
         module: Some("design"),
+        owner: None,
         risk: None,
         ok: true,
         duration_ms: 1,
@@ -506,6 +508,7 @@ async fn an_agent_is_at_work_where_it_called_in_the_last_hour() {
         let call = agents::ToolCall {
             tool: "jeeta_flow_emit",
             module: Some(module),
+            owner: None,
             risk: None,
             ok: true,
             duration_ms: 1,

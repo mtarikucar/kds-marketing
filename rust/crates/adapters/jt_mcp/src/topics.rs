@@ -27,6 +27,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use jt_app::error::AppError;
+use jt_app::gate;
 use jt_app::usecases::agents::{self, ClientInfo};
 use jt_app::usecases::api_keys::{AgentPrincipal, ctx_for_agent};
 use serde::Deserialize;
@@ -279,6 +280,7 @@ async fn call(
         )),
     };
     let risk = Some(registered.spec.risk);
-    ledger_call(state, &ctx, (tool, None), risk, started, &outcome).await;
+    let owner = Some(gate::module_of(registered.spec.use_case));
+    ledger_call(state, &ctx, (tool, None, owner), risk, started, &outcome).await;
     outcome
 }

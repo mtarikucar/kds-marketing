@@ -863,12 +863,13 @@ async fn call_writes_ledger_mcp_tool_call_entry() {
     };
     assert_eq!(
         payload(3),
-        json!({ "tool": "jeeta_team_list", "risk": "read", "ok": true })
+        json!({ "tool": "jeeta_team_list", "owner_module": "jeeta", "risk": "read", "ok": true })
     );
     assert_eq!(
         payload(2),
         json!({
             "tool": "jeeta_team_invite",
+            "owner_module": "jeeta",
             "risk": "write",
             "ok": false,
             "error_code": "VALIDATION",
@@ -888,6 +889,43 @@ async fn call_writes_ledger_mcp_tool_call_entry() {
 
     let listed = agents::list(&w.deps, &w.owner_ctx(w.a)).await.unwrap();
     assert_eq!(listed[0].tool_calls, 4);
+}
+
+#[tokio::test]
+async fn a_call_is_ledgered_and_counted_under_the_module_whose_work_it_is() {
+    let w = World::new().await;
+    let key = w.key(w.a, &[]).await;
+    let url = serve(w.state()).await;
+    let client = connect(&url, &key.plaintext, "acme-agent").await;
+
+    ok(&call(&client, "jeeta_inbox_people_search", json!({ "q": "x" })).await);
+    // Not in the workspace: refused, and still the sales module's.
+    err(&call(&client, "jeeta_sales_order_get", json!({ "id": "x" })).await);
+    // A step through the panel's tools is the step's module's work, not the panel's.
+    call(
+        &client,
+        "jeeta_panel_read",
+        json!({ "step": "ads.no_such_step" }),
+    )
+    .await;
+    call(
+        &client,
+        "jeeta_panel_do",
+        json!({ "step": "studio.material_permission" }),
+    )
+    .await;
+
+    let calls = w.entries(w.a, "mcp.tool_call").await;
+    let owners: Vec<_> = calls
+        .iter()
+        .rev()
+        .map(|e| e.payload["owner_module"].as_str().unwrap())
+        .collect();
+    assert_eq!(owners, ["inbox", "sales", "jeeta", "materials"]);
+    let counted = w.deps.ops_signals.read().modules;
+    assert_eq!((counted["inbox"].total, counted["inbox"].refused), (1, 0));
+    assert_eq!((counted["sales"].total, counted["sales"].refused), (1, 1));
+    assert_eq!(counted["sales"].broken, 0);
 }
 
 #[tokio::test]

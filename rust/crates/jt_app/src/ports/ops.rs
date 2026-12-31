@@ -118,6 +118,23 @@ pub struct HttpCounts {
     pub errors: u64,
     pub seconds: f64,
 }
+/// What was asked of one module, over the panel and by agents, since the process started.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ModuleCounts {
+    pub total: u64,
+    /// Answered with a refusal: the caller's to put right.
+    pub refused: u64,
+    /// Broke inside Jeeta: ours to put right.
+    pub broken: u64,
+    pub seconds: f64,
+}
+/// How a module answered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Answered {
+    Ok,
+    Refused,
+    Broken,
+}
 /// Callers supply catalog templates and known job names; unknown values collapse to `other`.
 #[derive(Default)]
 pub struct OpsSignals {
@@ -129,6 +146,7 @@ pub struct SignalState {
     pub jobs: BTreeMap<String, JobHealth>,
     pub http: BTreeMap<String, HttpCounts>,
     pub job_successes: BTreeMap<String, u64>,
+    pub modules: BTreeMap<String, ModuleCounts>,
 }
 impl OpsSignals {
     pub fn read(&self) -> SignalState {
@@ -163,6 +181,24 @@ impl OpsSignals {
         if failed == 0 {
             let n = s.job_successes.entry(name.into()).or_default();
             *n = n.saturating_add(1);
+        }
+    }
+    /// Counts one answer of `module` (a name [`crate::gate::module_of`] gives; any other is not
+    /// counted, so the labels stay bounded).
+    pub fn module(&self, module: &str, answered: Answered, seconds: f64) {
+        if !crate::gate::is_reported_module(module) {
+            return;
+        }
+        let mut s = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let m = s.modules.entry(module.into()).or_default();
+        m.total = m.total.saturating_add(1);
+        match answered {
+            Answered::Ok => {}
+            Answered::Refused => m.refused = m.refused.saturating_add(1),
+            Answered::Broken => m.broken = m.broken.saturating_add(1),
+        }
+        if seconds.is_finite() && seconds >= 0.0 {
+            m.seconds += seconds;
         }
     }
     pub fn http(&self, route: &str, status: u16, seconds: f64) {

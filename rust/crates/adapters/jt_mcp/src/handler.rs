@@ -28,7 +28,9 @@ use std::time::Instant;
 
 use jt_app::catalog::Risk;
 use jt_app::ctx::Ctx;
-use jt_app::error::AppError;
+use jt_app::error::{AppError, ErrorCode};
+use jt_app::gate;
+use jt_app::ports::ops::Answered;
 use jt_app::usecases::agents::{self, ClientInfo, ToolCall, UNKNOWN};
 use jt_app::usecases::api_keys::{AgentPrincipal, ctx_for_agent};
 use jt_app::usecases::{seats, work};
@@ -45,7 +47,7 @@ use time::OffsetDateTime;
 
 use crate::McpState;
 use crate::auth::INVALID_KEY;
-use crate::errors::{public, tool_error};
+use crate::errors::{public, tool_error, tool_error_in};
 use crate::state::Registered;
 use crate::tools::{NoArgs, args, panel, to_json};
 
@@ -229,6 +231,14 @@ impl McpHandler {
         let called = tool.map_or(name.as_ref(), |t| t.spec.name);
         let arguments = Value::Object(arguments.unwrap_or_default());
         let called_for = seats::called_for(called, module.as_deref(), &arguments);
+        // A step done through the panel's tools is the work of the step's own module.
+        let owner = tool.map(|t| {
+            arguments["step"]
+                .as_str()
+                .filter(|_| matches!(t.spec.name, panel::STEPS | panel::READ | panel::DO))
+                .and_then(gate::module_of_step)
+                .unwrap_or_else(|| gate::module_of(t.spec.use_case))
+        });
         let outcome = match tool {
             Some(tool) => {
                 match (&module, tool.spec.name) {
@@ -252,30 +262,44 @@ impl McpHandler {
         };
 
         let risk = tool.map(|t| t.spec.risk);
-        let call = (called, called_for.as_deref());
+        let call = (called, called_for.as_deref(), owner);
         ledger_call(&self.state, &ctx, call, risk, started, &outcome).await;
         match outcome {
             Ok(output) => crate::tools::success(output),
-            Err(err) => tool_error(err),
+            Err(err) => tool_error_in(err, owner.unwrap_or(gate::CORE), called),
         }
     }
 }
 
-/// Ledgers the call of `tool`, made for `module` when it said so, that began at `started` and ended in `outcome`.
+/// Ledgers and counts the call of `tool`, made for `module` when it said so and the work of
+/// `owner`, that began at `started` and ended in `outcome`.
 pub(crate) async fn ledger_call(
     state: &McpState,
     ctx: &Ctx,
-    (tool, module): (&str, Option<&str>),
+    (tool, module, owner): (&str, Option<&str>, Option<&str>),
     risk: Option<Risk>,
     started: Instant,
     outcome: &Result<Value, AppError>,
 ) {
+    let took = started.elapsed();
+    if let Some(owner) = owner {
+        let answered = match outcome {
+            Ok(_) => Answered::Ok,
+            Err(e) if e.code == ErrorCode::Internal => Answered::Broken,
+            Err(_) => Answered::Refused,
+        };
+        state
+            .deps
+            .ops_signals
+            .module(owner, answered, took.as_secs_f64());
+    }
     let call = ToolCall {
         tool,
         module,
+        owner,
         risk,
         ok: outcome.is_ok(),
-        duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        duration_ms: u64::try_from(took.as_millis()).unwrap_or(u64::MAX),
         error_code: outcome.as_ref().err().map(|e| e.code),
     };
     if let Err(err) = agents::record_tool_call(&state.deps, ctx, call).await {

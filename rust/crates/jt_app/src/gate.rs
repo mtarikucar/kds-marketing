@@ -271,6 +271,53 @@ pub fn gating_module(id: &str) -> Option<&'static str> {
     }
 }
 
+/// What stands for a module in errors, counts and the ledger when the work is Jeeta's own: accounts,
+/// team, connections, the flow.
+pub const CORE: &str = "jeeta";
+/// The same for what runs a business's own and Store modules.
+pub const OWN_CODE: &str = "own_code";
+
+/// The one module use case `id` is reported under: errors, counts and the ledger name it, so a
+/// module that breaks is told from the others. Unlike [`gating_module`] it gates nothing and
+/// always has an answer: what stays open while its module is removed is still that module's work,
+/// and what is no module's is [`CORE`]'s.
+pub fn module_of(id: &str) -> &'static str {
+    if let Some(module) = gating_module(id) {
+        return module;
+    }
+    match id.split('.').next().unwrap_or_default() {
+        "inbox" => INBOX,
+        "calls" => "calls",
+        "outreach" => "outreach",
+        "prospects" => "prospects",
+        "strategy" => "strategy",
+        "code" => OWN_CODE,
+        _ => CORE,
+    }
+}
+
+/// [`module_of`] for a step an agent does through the panel's tools, named as `jeeta_panel_steps`
+/// names it or by the tool that sent it there. `None` for a name nothing has.
+pub fn module_of_step(step: &str) -> Option<&'static str> {
+    let tool = crate::catalog::portable_tool_name(step);
+    crate::catalog::CATALOG
+        .iter()
+        .find(|uc| uc.id == step || uc.mcp_tool == Some(tool.as_ref()))
+        .map(|uc| module_of(uc.id))
+}
+
+/// Every name [`module_of`] and `Job::reported_under` answer with.
+pub fn is_reported_module(name: &str) -> bool {
+    name == CORE
+        || name == OWN_CODE
+        || crate::usecases::jobs::Job::ALL
+            .iter()
+            .any(|j| j.reported_under() == name)
+        || crate::catalog::CATALOG
+            .iter()
+            .any(|uc| module_of(uc.id) == name)
+}
+
 /// The panel's own half of a tool every module shares: a person's file reaches Jeeta in parts
 /// (`studio.file_stream`) where an agent's comes whole (`studio.file_upload`), and like that one
 /// it belongs to no module.

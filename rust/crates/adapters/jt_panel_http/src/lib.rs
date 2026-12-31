@@ -36,7 +36,7 @@ use axum::{Router, middleware};
 use jt_app::catalog::{CATALOG, UseCase};
 use routes::ApiRoute;
 
-pub use error::{ApiError, ApiJson, ApiPath, ApiQuery};
+pub use error::{ApiError, ApiJson, ApiPath, ApiQuery, Broke};
 pub use headers::security_headers;
 pub use in_process::InProcess;
 pub use platform_session::PlatformAuthed;

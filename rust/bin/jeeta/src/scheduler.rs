@@ -382,6 +382,14 @@ impl Drop for AbortOnDrop {
     }
 }
 
+/// The module a job named `name` is reported under.
+fn module_of_job(name: &str) -> &'static str {
+    Job::ALL
+        .iter()
+        .find(|j| j.name() == name)
+        .map_or(jt_app::gate::CORE, Job::reported_under)
+}
+
 /// Runs the job's loop as a task of its own, and starts it again one interval later if it ever
 /// stops by panicking. Ends when the loop ends (stopped).
 async fn supervise(deps: Arc<Deps>, schedule: Schedule, run: Run, stop: watch::Receiver<bool>) {
@@ -399,6 +407,7 @@ async fn supervise(deps: Arc<Deps>, schedule: Schedule, run: Run, stop: watch::R
             Err(e) if e.is_panic() => {
                 tracing::error!(
                     job = schedule.name,
+                    tags.module = module_of_job(schedule.name),
                     "the job's loop panicked; it starts again after one interval"
                 );
                 first = schedule.every;
@@ -470,6 +479,7 @@ async fn tick(deps: &Arc<Deps>, schedule: &Schedule, run: &Run) {
             deps.ops_signals.job(schedule.name, deps.clock.now(), 1);
             tracing::error!(
                 job = schedule.name,
+                tags.module = module_of_job(schedule.name),
                 "the run panicked; the next tick runs the job again"
             );
         }

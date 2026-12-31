@@ -283,6 +283,13 @@ and confirm one scheduler owner. `/healthz` is liveness, `/readyz` checks readin
 `/metrics` requires the bearer secret in `JEETA_METRICS_TOKEN`. Keep metrics access
 restricted at the proxy and do not record its authorization header.
 
+Every error report, slow read and `mcp.tool_call` ledger entry (`owner_module`) names the module whose
+work it is (`jt_app::gate::module_of`; `jeeta` for what is no module's), and
+`jeeta_module_{calls,refused,broken}_total` and `jeeta_module_duration_seconds_sum` count each module
+since the process started. An error report's release is the commit it was built from.
+[uptime.yml](../../.github/workflows/uptime.yml) asks `/readyz` from outside every ten minutes and fails,
+which GitHub mails, after three minutes without an answer.
+
 ## Boot, operator setup and recovery
 
 After config validation, [serve.rs](../../rust/bin/jeeta/src/serve.rs) orders boot:

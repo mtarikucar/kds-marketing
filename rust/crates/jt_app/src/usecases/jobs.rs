@@ -290,6 +290,43 @@ impl Job {
         }
     }
 
+    /// The module a failing run is reported under ([`crate::gate::module_of`]'s names). It stops
+    /// nothing, unlike [`Job::module`]: a job that runs whatever is installed still does some
+    /// module's work, and that module is the one that suffers when it fails.
+    pub fn reported_under(&self) -> &'static str {
+        use crate::gate::{CORE, OWN_CODE};
+        if let Some(module) = self.module() {
+            return module;
+        }
+        match self {
+            Job::NetgsmDlrPoll
+            | Job::NetgsmInboxPoll
+            | Job::MailInboxPoll
+            | Job::InboxConsume
+            | Job::InboxAutoReply
+            | Job::InboxMedia
+            | Job::TiktokDmPoll
+            | Job::CommentsPoll
+            | Job::WhatsappAppSync
+            | Job::Community => "inbox",
+            Job::NetgsmCdrPoll
+            | Job::RepCallsFollow
+            | Job::VoiceBridgeHealth
+            | Job::CallTimers
+            | Job::PurgeCallCommands => "calls",
+            Job::IysSync => "outreach",
+            Job::ProspectsPurge => "prospects",
+            Job::StudioPlan
+            | Job::StudioPublish
+            | Job::StudioPublishRecover
+            | Job::StudioMeasure => "social",
+            Job::StudioFilesCleanup => super::modules::MATERIALS,
+            Job::KnowledgeSettle => "strategy",
+            Job::OwnCode => OWN_CODE,
+            _ => CORE,
+        }
+    }
+
     /// The job's name, e.g. `"probe_all"`: in its lock's name, its log lines and its ledger
     /// entries' actor.
     pub fn name(&self) -> &'static str {
@@ -616,6 +653,7 @@ async fn save_fresh(
         Err(e) => {
             tracing::error!(
                 job = Job::RefreshTokens.name(),
+                tags.module = Job::RefreshTokens.reported_under(),
                 workspace_id = %ctx.workspace_id,
                 capability_id = %id,
                 code = e.code.as_str(),
@@ -793,6 +831,7 @@ pub async fn run_probe_all(deps: &Deps, now: OffsetDateTime) -> JobReport {
                 let (ws, id) = which.get(&e.id()).copied().unzip();
                 tracing::error!(
                     job = job.name(),
+                    tags.module = job.reported_under(),
                     workspace_id = ws.map(|w| w.to_string()).as_deref().unwrap_or("-"),
                     capability_id = id.map(|c| c.to_string()).as_deref().unwrap_or("-"),
                     "a probe panicked"
@@ -1725,6 +1764,7 @@ pub async fn run_showcase_sales(deps: &Deps, now: OffsetDateTime) -> JobReport {
             report.failed += 1;
             tracing::error!(
                 job = job.name(),
+                tags.module = job.reported_under(),
                 code = e.code.as_str(),
                 "the showcase's sales could not be read"
             );
@@ -1996,6 +2036,7 @@ fn step_failed(job: Job, ws: WorkspaceId, capability: Option<CapabilityId>, fail
     match failure {
         Failure::App(e) => tracing::warn!(
             job = job.name(),
+            module = job.reported_under(),
             workspace_id = %ws,
             capability_id = capability.as_deref().unwrap_or("-"),
             code = e.code.as_str(),
@@ -2003,6 +2044,7 @@ fn step_failed(job: Job, ws: WorkspaceId, capability: Option<CapabilityId>, fail
         ),
         Failure::Provider(e) => tracing::warn!(
             job = job.name(),
+            module = job.reported_under(),
             workspace_id = %ws,
             capability_id = capability.as_deref().unwrap_or("-"),
             error_kind = e.kind(),

@@ -1,0 +1,35 @@
+# Asks the live Jeeta from outside whether it can work, every ten minutes: nothing on the server can
+# tell anyone that the server is gone. A run that fails is mailed by GitHub to whoever last changed
+# the schedule below. A deploy takes Jeeta away for seconds, so it fails only after three minutes
+# without an answer.
+name: Uptime
+
+on:
+  schedule:
+    - cron: "3-59/10 * * * *"
+  workflow_dispatch:
+  pull_request:
+    paths: [.github/workflows/uptime.yml]
+
+permissions: {}
+
+concurrency:
+  group: uptime
+  cancel-in-progress: true
+
+jobs:
+  answers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Jeeta answers and says it is ready
+        run: |
+          for try in 1 2 3 4 5 6 7; do
+            code=$(curl -sS --max-time 20 -o /tmp/ready -w '%{http_code}' https://jeetagrowth.com/readyz || true)
+            if [ "$code" = 200 ] && grep -q '"ok":true' /tmp/ready; then
+              echo "ready on try $try"; exit 0
+            fi
+            echo "try $try: http ${code:-none}"
+            [ "$try" = 7 ] || sleep 30
+          done
+          echo "::error::Jeeta has not answered for three minutes"; exit 1
