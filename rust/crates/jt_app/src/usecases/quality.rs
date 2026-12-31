@@ -1,7 +1,7 @@
 //! The contract every module carries (owner 2026-12-31: "a module must be able to meet all of
 //! these on its own"): the same 22 questions, and for each an answer with its reason. Jeeta's own
 //! modules answer all of them here. For a module a business made, Jeeta answers what the closed
-//! box and the shared ground settle, and its maker answers the rest ([`MAKERS`]) before it goes
+//! box and the shared ground settle, and its maker answers the rest ([`makers`]) before it goes
 //! into the store.
 //!
 //! An answer is a statement, not a measurement, so what is missing is said as plainly as what is
