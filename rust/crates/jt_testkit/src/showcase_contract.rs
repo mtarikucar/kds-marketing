@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use jt_app::ports::UnitOfWork;
 use jt_app::ports::showcase::{
-    Offer, OfferVersion, Order, OrderState, Package, PayoutAccount, Pricing, Quote, QuoteState,
-    SellerCheck, Stop, Taking, TransferState, VersionState,
+    Check, Criteria, Inspection, Offer, OfferVersion, Order, OrderState, Package, PayoutAccount,
+    Pricing, Quote, QuoteState, SellerCheck, Stop, Taking, TransferState, Verdict, VersionState,
 };
 use jt_app::usecases::modules::Blueprint;
 use jt_tenancy::WorkspaceId;
@@ -53,13 +53,30 @@ fn version(o: &Offer, n: i32) -> OfferVersion {
                 answers: Default::default(),
             },
             code: None,
+            making: None,
         },
         digest: "a".repeat(64),
+        inspection: None,
         state: VersionState::Pending,
         reason: None,
         decided_by: None,
         decided_at: None,
         created_at: FIXED_NOW,
+    }
+}
+
+fn inspection() -> Inspection {
+    Inspection {
+        rules: 1,
+        at: FIXED_NOW,
+        passed: false,
+        checks: vec![Check {
+            id: "opens".into(),
+            criteria: Criteria::Product,
+            asks: "Does it open alone?".into(),
+            verdict: Verdict::Failed,
+            found: vec!["it does not".into()],
+        }],
     }
 }
 
@@ -134,7 +151,13 @@ pub async fn another_business_sees_the_listed_version_alone(uow: Arc<dyn UnitOfW
     assert!(p.showcase_lock_version(o.id, 2).await.unwrap().is_none());
     assert!(p.showcase_lock_version(o.id, 1).await.unwrap().is_some());
     drop(p);
-    let v = decide(&f, &v, VersionState::Listed).await;
+    let mut v = decide(&f, &v, VersionState::Listed).await;
+    // What the inspection finds is kept with the version, and nothing else of it changes.
+    let found = inspection();
+    let mut p = f.uow.platform().await.unwrap();
+    p.showcase_inspected(o.id, 1, &found).await.unwrap();
+    p.commit().await.unwrap();
+    v.inspection = Some(found);
     let mut p = f.uow.platform().await.unwrap();
     let shown = p.showcase_listed().await.unwrap();
     assert!(shown.iter().any(|(x, y)| (x.id, y) == (o.id, &v)));
@@ -144,15 +167,18 @@ pub async fn another_business_sees_the_listed_version_alone(uow: Arc<dyn UnitOfW
     o.listed_version = Some(1);
 
     o.latest_version = 2;
+    let second = OfferVersion {
+        inspection: Some(inspection()),
+        ..version(&o, 2)
+    };
     let mut seller = f.uow.tenant(f.ws).await.unwrap();
     assert!(seller.showcase().lock_own(o.id).await.unwrap().is_some());
     seller.showcase().save_offer(&o).await.unwrap();
-    seller
-        .showcase()
-        .add_version(&version(&o, 2))
-        .await
-        .unwrap();
-    assert!(seller.showcase().version(o.id, 2).await.unwrap().is_some());
+    seller.showcase().add_version(&second).await.unwrap();
+    assert_eq!(
+        seller.showcase().version(o.id, 2).await.unwrap(),
+        Some(second)
+    );
     assert!(
         seller
             .showcase()

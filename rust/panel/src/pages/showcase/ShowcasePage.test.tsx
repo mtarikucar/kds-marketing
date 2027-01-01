@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { MakerAnswer, QualityAnswer } from '@/api/quality';
-import type { OwnOffer, Showcase, ShowcaseCard, ShowcaseDetail, ShowcaseOrder, ShowcaseQuote } from '@/api/showcase';
+import type { CheckResult, OwnOffer, Showcase, ShowcaseCard, ShowcaseDetail, ShowcaseOrder, ShowcaseQuote } from '@/api/showcase';
 import { me } from '@/test/fixtures';
 import { LOADED } from '@/test/leads';
 import { legacyModules } from '@/test/modules';
@@ -47,11 +47,20 @@ const quality = (maker: MakerAnswer | null) => [{ module_id: 'stock-count', name
   { question: 'deployability', asks: 'Can it be taken back alone?', state: 'met', why: 'Each version is its own.', by: 'jeeta' },
   ...[['usability', 'Does the work succeed at the first try?'], ['fault_tolerance', 'Does its failure stay inside it?']].map(([question, asks]) => ({ question, asks, state: maker?.state ?? null, why: maker?.why ?? null, by: 'maker' })),
 ] }];
+/** What the inspection finds: one thing to put right unless it is `ready`. */
+const checked = (ready: boolean): CheckResult => ({
+  module_id: 'stock-count', ready, jeetas_own: false, problems: [],
+  inspection: { rules: 1, at: '2027-01-01T10:00:00Z', passed: ready, checks: [
+    { id: 'joins_by_topic', criteria: 'architecture', asks: 'Can other modules be joined to it through topics?', verdict: ready ? 'passed' : 'failed', found: ready ? [] : ['it takes no topic and gives none [consumes, produces]'] },
+    { id: 'proven', criteria: 'method', asks: 'Does something show each of them?', verdict: 'look', found: ['Count the shelves: 12 were counted'] },
+  ] },
+});
 const answers = (over: Partial<Showcase> = {}, more: Record<string, unknown> = {}) => ({
   'GET /api/auth/me': managing,
   'GET /api/workspace/modules': modules,
   'GET /api/showcase/numbers': { modules: [] },
   'GET /api/workspace/quality': quality(said),
+  'POST /api/showcase/check': checked(true),
   'GET /api/showcase': { offers: [], own: [], quotes: [], orders: [], payout: null, prices_open: false, taken_modules: [], code_modules: [], reviewer: false, seller_known: true, ...over },
   ...more,
 });
@@ -415,7 +424,38 @@ describe('ShowcasePage', () => {
     await userEvent.click(within(sheet).getByRole('button', { name: 'Send for review' }));
     await waitFor(() => expect(sent(calls, '/api/showcase/offers')?.body).toEqual({
       module_id: 'stock-count', title: 'Stok sayımı', summary: 'Rafları haftalık sayar.', pricing: { kind: 'quote' }, note: '', answers: { usability: said, fault_tolerance: said },
+      making: { problem: '', decisions: [], stories: [], out_of_scope: '', review: { rules: '', request: '' }, support: '', sources: '' },
     }));
+  });
+
+  it('keeps_a_module_that_fails_the_inspection_here_and_says_what_it_lacks', async () => {
+    const calls = mockFetch(answers({}, { 'POST /api/showcase/check': checked(false), 'POST /api/showcase/offers': own() }));
+    renderAt('/showcase?tab=own&module=stock-count');
+    const sheet = within(await screen.findByRole('dialog', {}, LOADED));
+    await userEvent.type(sheet.getByLabelText('Whose problem does it solve, and which?'), 'Shelves run empty');
+    await userEvent.click(sheet.getByRole('button', { name: 'Send for review' }));
+    const found = await sheet.findByRole('status', { name: 'Automatic inspection' });
+    expect(found).toHaveTextContent('It cannot go to review yet');
+    expect(found).toHaveTextContent('it takes no topic and gives none');
+    expect(found).not.toHaveTextContent('[');
+    expect(sent(calls, '/api/showcase/check')?.body).toMatchObject({ module_id: 'stock-count', making: { problem: 'Shelves run empty' } });
+    expect(sent(calls, '/api/showcase/offers')).toBeUndefined();
+  });
+
+  it('lets_the_reviewer_list_only_what_passed_the_inspection', async () => {
+    const version = (over: object) => ({
+      offer_id: 'o1', version: 1, seller: 'Berber', title: 'Stock count', summary: 'Counts', pricing: { kind: 'free' }, note: '', listed_version: null,
+      blueprint: { id: 'stok', name: 'Stock count', description: '', version: '1', requirements: [], workflow: ['Say'], builtin: false },
+      code: null, touches: [], health_records: false, seller_is: null, findings: [], findings_left_out: 0, news: null, ...over,
+    });
+    const waiting = [version({ inspection: null }), version({ offer_id: 'o2', inspection: checked(true).inspection })];
+    mockFetch(answers({ reviewer: true }, { 'GET /api/showcase/reviews': { running: [], waiting, listed: [], sales: [] } }));
+    renderAt('/showcase?tab=reviews');
+    const lists = await screen.findAllByRole('button', { name: 'Put in the store' }, LOADED);
+    expect(lists[0]).toBeDisabled();
+    expect(lists[1]).toBeEnabled();
+    await userEvent.click(screen.getByRole('button', { name: /For the reviewer to read \(1\)/ }));
+    expect(screen.getByText('Count the shelves: 12 were counted')).toBeInTheDocument();
   });
 
   it('sends_a_module_only_with_every_question_answered', async () => {

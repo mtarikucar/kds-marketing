@@ -5,15 +5,20 @@ import { Field, SegmentedControl, Textarea } from '@/components/ui';
 export type Given = Record<string, { state?: QualityState; why: string }>;
 const STATES: QualityState[] = ['met', 'partly', 'missing', 'unproven'];
 
-/** What was answered in full; `null` while a question is open. */
-export function complete(questions: QualityAnswer[], given: Given): Record<string, MakerAnswer> | null {
+/** The questions answered in full. */
+export function answered(questions: QualityAnswer[], given: Given): Record<string, MakerAnswer> {
   const all: Record<string, MakerAnswer> = {};
   for (const { question } of questions) {
     const a = given[question];
-    if (!a?.state || !a.why.trim()) return null;
-    all[question] = { state: a.state, why: a.why.trim() };
+    if (a?.state && a.why.trim()) all[question] = { state: a.state, why: a.why.trim() };
   }
   return all;
+}
+
+/** What was answered in full; `null` while a question is open. */
+export function complete(questions: QualityAnswer[], given: Given): Record<string, MakerAnswer> | null {
+  const all = answered(questions, given);
+  return Object.keys(all).length === questions.length ? all : null;
 }
 
 /** The questions only who made the module can answer. */

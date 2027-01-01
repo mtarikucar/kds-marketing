@@ -153,9 +153,91 @@ fn whys(line: &str) -> Vec<Why> {
 }
 
 /// Characters that show nothing or turn the direction of what follows.
-fn unseen(c: char) -> bool {
+pub(super) fn unseen(c: char) -> bool {
     matches!(c, '\u{ad}' | '\u{2028}' | '\u{2029}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{e0000}'..='\u{e007f}')
         || (c.is_control() && c != '\t')
+}
+
+/// The words and names of `text`.
+pub(super) fn words_of(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+        .filter(|w| !w.is_empty())
+}
+
+/// Where the tag that `rest` begins with ends: a `>` in quotes or of an arrow does not end it.
+fn tag_end(rest: &str) -> usize {
+    let (mut quote, mut last) = (None, ' ');
+    for (i, c) in rest.char_indices() {
+        match quote {
+            Some(q) if q == c => quote = None,
+            Some(_) => {}
+            None if c == '"' || c == '\'' => quote = Some(c),
+            None if c == '>' && last != '=' => return i,
+            None => {}
+        }
+        last = c;
+    }
+    rest.len()
+}
+
+/// What in the pages written in `code` leaves somebody out who hears a page instead of seeing it:
+/// a picture without words, a field nobody named.
+pub(super) fn mark_up(code: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for (i, _) in code.match_indices('<') {
+        let rest = &code[i + 1..];
+        let end = rest.find(|c: char| !c.is_ascii_alphanumeric());
+        let (name, after) = rest.split_at(end.unwrap_or(rest.len()));
+        // `i<input.length` and `i<input && x` compare; a tag goes on with a name, or ends.
+        let goes_on = after.trim_start().chars().next();
+        let tag_like = after.starts_with(|c: char| c.is_whitespace() || "/>".contains(c))
+            && goes_on.is_some_and(|c| c.is_ascii_alphabetic() || "/>$".contains(c));
+        if !tag_like {
+            continue;
+        }
+        let tag = &rest[..tag_end(rest)];
+        let says = |names: &[&str]| names.iter().any(|n| tag.contains(n));
+        let line = code[..i].matches('\n').count() + 1;
+        match name {
+            "img" if !says(&["alt="]) => {
+                out.push(format!(
+                    "line {line}: a picture without alt, which says what it shows"
+                ));
+            }
+            "input" | "select" | "textarea" => {
+                let hidden = ["hidden", "submit", "button"];
+                let hidden = hidden.iter().any(|t| {
+                    says(&[
+                        &format!("type=\"{t}\""),
+                        &format!("type='{t}'"),
+                        &format!("type={t}"),
+                    ])
+                });
+                let before = &code[..i];
+                let inside = before.rfind("<label") > before.rfind("</label");
+                let id = tag
+                    .split_once("id=")
+                    .map(|(_, id)| id.trim_start_matches(['"', '\'']));
+                let id = id.and_then(|id| id.split(['"', '\'', ' ', '/']).next());
+                let named = id.filter(|id| !id.is_empty()).is_some_and(|id| {
+                    [
+                        format!("for=\"{id}\""),
+                        format!("for='{id}'"),
+                        format!("for={id}"),
+                    ]
+                    .iter()
+                    .any(|f| code.contains(f))
+                });
+                if !hidden && !inside && !named && !says(&["aria-label", "title="]) {
+                    out.push(format!(
+                        "line {line}: a field without a label or aria-label"
+                    ));
+                }
+            }
+            _ => {}
+        }
+    }
+    out
 }
 
 /// The lines that differ between two texts, with `AROUND` lines around each change: `+` stands
@@ -229,6 +311,28 @@ fn compared<'a>(a: &[&'a str], b: &[&'a str]) -> Vec<(char, &'a str)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_field_without_a_name_is_told_from_a_comparison() {
+        for fine in [
+            "for (let i = 0; i<input.length; i++) {}",
+            "if (i<input && ok) {}",
+            r#"<input onclick="() => go()" aria-label="Phone">"#,
+            r#"<label>Phone <input name="p"></label>"#,
+            r#"<label for="p">Phone</label><input id="p">"#,
+            r#"<input type="hidden" name="k"><img src="a" alt="A cup">"#,
+        ] {
+            assert_eq!(mark_up(fine), Vec::<String>::new(), "{fine}");
+        }
+        for bad in [
+            "<input>",
+            "Phone<input name='p'>",
+            "<img src='a>b'>",
+            "<textarea rows=3>",
+        ] {
+            assert_eq!(mark_up(bad).len(), 1, "{bad}");
+        }
+    }
 
     fn seen(code: &str) -> Vec<(Why, usize)> {
         let code = PackedCode {

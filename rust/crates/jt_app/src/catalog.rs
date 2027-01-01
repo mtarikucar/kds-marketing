@@ -832,6 +832,7 @@ pub static CATALOG: &[UseCase] = &[
     twin("showcase.list", Exempt, "jeeta_showcase_list", ("GET", "/api/showcase"), Read),
     twin("showcase.numbers", Exempt, "jeeta_showcase_numbers", ("GET", "/api/showcase/numbers"), Read),
     twin("showcase.get", Exempt, "jeeta_showcase_get", ("GET", "/api/showcase/offers/{offer_id}"), Read),
+    twin("showcase.check", Exempt, "jeeta_showcase_check", ("POST", "/api/showcase/check"), Read),
     twin("showcase.offer", Exempt, "jeeta_showcase_offer", ("POST", "/api/showcase/offers"), Write),
     twin("showcase.withdraw", Exempt, "jeeta_showcase_withdraw", ("POST", "/api/showcase/offers/{offer_id}/withdraw"), Write),
     twin("showcase.take", Exempt, "jeeta_showcase_take", ("POST", "/api/showcase/offers/{offer_id}/take"), Write),

@@ -4,8 +4,9 @@
 use axum::Json;
 use axum::extract::State;
 use jt_app::usecases::showcase::{
-    self, AnswerInput, AskInput, CheckSellerInput, DecideInput, DetailOut, OfferInput, OwnOut,
-    QuoteOut, ReviewInput, ReviewsOut, ShowcaseOut, StopInput, TakeInput, TakeOut,
+    self, AnswerInput, AskInput, CheckInput, CheckOut, CheckSellerInput, DecideInput, DetailOut,
+    OfferInput, OwnOut, QuoteOut, ReviewInput, ReviewsOut, ShowcaseOut, StopInput, TakeInput,
+    TakeOut,
 };
 use jt_app::usecases::showcase_numbers::{self, NumbersOut};
 use jt_app::usecases::showcase_sales::{
@@ -41,6 +42,15 @@ pub async fn get(
     ApiPath(id): ApiPath<Uuid>,
 ) -> Result<Json<DetailOut>, ApiError> {
     Ok(Json(showcase::get(&state.deps, &ctx, id).await?))
+}
+
+/// `200` with what the inspection finds in a module; nothing is sent.
+pub async fn check(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiJson(body): ApiJson<CheckInput>,
+) -> Result<Json<CheckOut>, ApiError> {
+    Ok(Json(showcase::check(&state.deps, &ctx, body).await?))
 }
 
 /// `200` with the offer as sent; `409` with `details.reason` when the module cannot be offered.

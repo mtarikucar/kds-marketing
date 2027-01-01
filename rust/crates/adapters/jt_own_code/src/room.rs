@@ -14,11 +14,11 @@ use std::time::{Duration, Instant};
 use jt_app::ports::own_code::{
     AT, Alert, Alone, Change, Code, Fault, FunctionInfo, Held, JeetaWrite, Left, ModuleInfo, Moved,
     OWN, Origin, PageFrom, Person, Proposal, Ran, Reach, Records, Report, Screen, ScreenName,
-    Source, Status, TrialStep, Version, WRITES,
+    Source, Status, TrialStep, Version, WRITES, Weighed,
 };
 use jt_app::usecases::own_code::{PRESSED, reach};
 use jt_own_box::Module;
-use jt_own_box::job::{Job, Prepared, Tested, Work};
+use jt_own_box::job::{self, Job, Prepared, Tested, Work};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -1049,6 +1049,36 @@ impl Room {
         self.prepare(&set, &mut blank)?;
         self.tests(&set, &blank, Some(&code.key))?;
         Ok(set.manifest.remove(0))
+    }
+
+    /// What the tests of a module that [`Room::examine`] let through are worth. It runs here and
+    /// nowhere else: only for whoever decides about the module, not for a business that has it.
+    pub fn weigh(&self, code: &Code) -> Res<Weighed> {
+        let set = self.describe(Set {
+            modules: vec![code.clone()],
+            ..Set::default()
+        })?;
+        let mut blank = Vec::new();
+        self.prepare(&set, &mut blank)?;
+        let job = Job {
+            data: 0,
+            modules: boxed(&set.modules),
+            work: Work::Weigh {
+                key: code.key.clone(),
+                now: self.now.clone(),
+            },
+        };
+        let out: job::Weighed = told(self.hand(&set, job, &blank, &mut nobody)?.0)?;
+        if !out.bad.is_empty() {
+            return Err(out.bad.join("\n").into());
+        }
+        Ok(Weighed {
+            tests: out.tests,
+            unnoticed: out.unnoticed,
+            untried: out.untried,
+            asked: out.asked,
+            slowest_ms: out.slowest_ms,
+        })
     }
 
     /// Tries `change` on a copy of everything it could touch; nothing of the workspace's own is

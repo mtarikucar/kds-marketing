@@ -108,7 +108,9 @@ fn code(title: &str, place: &str) -> String {
     liste: {{ about: "Notlar", run: (ctx) => ctx.all("select ad from defter_not order by no") }},
     ekle: {{ about: "Not ekle", write: true, input: {{ properties: {{ ad: {{ type: "string" }} }}, required: ["ad"] }},
       run(ctx, g) {{ ctx.insert("insert into defter_not(ad) values(?)", g.ad); return "{title}"; }} }},
+    sorar: {{ about: "Jeeta'dan", write: true, run: (ctx) => ["jeeta_flow_records"].map((tool) => ctx.jeeta.read(tool, {{}}).n) }},
   }},
+  on: {{ sale(ctx, d) {{ ctx.insert("insert into defter_not(ad) values(?)", d.title); }} }},
   screens: {{ liste: {{ title: "Notlar", html: "<b>notlar</b>" }} }},
 }};"#
     )
@@ -116,6 +118,14 @@ fn code(title: &str, place: &str) -> String {
 const TESTS: &str = r#"export function tutar(t) {
   t.call("defter", "ekle", { ad: "A" });
   t.equal(t.call("defter", "liste"), [{ ad: "A" }]);
+}
+export function satis(t) {
+  t.event("defter", "sale", { title: "S" });
+  t.equal(t.call("defter", "liste").length, 1);
+}
+export function sorar(t) {
+  for (const tool of ["jeeta_flow_records", "jeeta_flow_graph", "jeeta_calls_list"]) t.fake(tool, { n: 1 });
+  t.ok(t.call("defter", "sorar").every((n) => n === 1));
 }"#;
 
 fn yes() -> DecideInput {
@@ -172,12 +182,13 @@ impl World {
             module_id: KEY.into(),
             offer_id: None,
             title: "Not defteri".into(),
-            summary: "Notlarını tutar.".into(),
+            summary: "Keeps the notes of everybody in one place.".into(),
             pricing,
-            note: String::new(),
+            note: "Notes are easier to find.".into(),
             code_is_read,
             health_records: Some(false),
             answers: jt_testkit::maker_answers(),
+            making: Some(jt_testkit::making("tutar")),
         }
     }
     async fn listed(&self, pricing: Pricing) -> Uuid {
@@ -468,7 +479,8 @@ async fn a_module_inside_one_of_jeetas_pages_is_not_offered() {
     .unwrap();
     w.build("Defter", "\"inbox\"").await;
     let r = showcase::offer(&w.deps, &w.seller, w.offering(Pricing::Free, true)).await;
-    refused(r, "stands_in_a_page");
+    let e = r.err().unwrap();
+    assert_eq!(e.details["check"], "stands_alone", "{e}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -880,7 +892,7 @@ async fn one_taken_again_with_a_version_of_the_same_code_is_in_use() {
     w.clear_up(FIXED_NOW).await;
     // Only what the seller says of it is new, not its code.
     let mut input = w.offering(Pricing::Free, true);
-    input.summary = "Bütün notlarını tutar.".into();
+    input.summary = "Keeps all the notes of everybody in one place.".into();
     assert_eq!(w.listed_as(input).await, offer);
     let taken = showcase::take(&w.deps, &w.buyer, offer, TakeInput::default());
     let asked = taken.await.unwrap().proposal.unwrap();
@@ -1058,7 +1070,9 @@ async fn a_module_asks_jeeta_as_the_business_it_runs_in() {
     let fake = r#"tutar(t) { t.fake("jeeta_flow_graph", { nodes: [] });"#;
     let tests = TESTS
         .replace(r#"[{ ad: "A" }]"#, r#"[[], [{ ad: "A" }]]"#)
-        .replace("tutar(t) {", fake);
+        .replace("tutar(t) {", fake)
+        .replace("satis(t) {", &fake.replace("tutar", "satis"))
+        .replace(".length, 1)", "[1].length, 1)");
     w.seller.now += time::Duration::minutes(1);
     w.build_with(&w.seller, KEY, asks, tests).await;
     let offer = w.taken().await;
@@ -1071,4 +1085,71 @@ async fn a_module_asks_jeeta_as_the_business_it_runs_in() {
     ] {
         assert_eq!(w.notes(ctx).await.unwrap(), seen);
     }
+}
+
+/// A module somebody wrote in an hour, held against what every module on sale is held against.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_module_with_code_that_falls_short_is_refused_with_everything_it_lacks() {
+    let w = world("short").await;
+    let code = r#"export default {
+  title: "Ajanda", about: "Keeps appointments", place: null, uses: ["jeeta_flow_records"],
+  migrations: [{ id: "ajanda-1", sql: "create table ajanda_kisi(no integer primary key, phone text not null)" }],
+  functions: {
+    ekle: { about: "Adds somebody", write: true, input: { properties: { phone: { type: "string" } }, required: ["phone"] },
+      run(ctx, g) { ctx.insert("insert into ajanda_kisi(phone) values(?)", g.phone); } },
+    kac: { about: "How many there are", run: (ctx) => ctx.one("select count(*) n from ajanda_kisi").n },
+  },
+  screens: { ekle: { title: "Add", html: '<input id="phone"><img src="a.png">' } },
+};"#;
+    let tests = r#"export function ekler(t) { t.call("ajanda", "ekle", { phone: "1" }); }"#;
+    w.build_with(&w.seller, "ajanda", code.into(), tests.into())
+        .await;
+    let bad = OfferInput {
+        module_id: "ajanda".into(),
+        making: Some(jt_testkit::making("no such test")),
+        ..w.offering(Pricing::Free, true)
+    };
+    let e = showcase::offer(&w.deps, &w.seller, bad)
+        .await
+        .err()
+        .unwrap();
+    let problems = e.details["problems"].as_array().unwrap();
+    let named: Vec<_> = problems
+        .iter()
+        .filter_map(|p| p["details"]["check"].as_str())
+        .collect();
+    assert_eq!(
+        named,
+        [
+            "proven",
+            "tests_notice",
+            "joins_by_topic",
+            "least_access",
+            "screens_for_everybody"
+        ],
+        "{e:#?}"
+    );
+    let list = showcase::list(&w.deps, &w.seller).await.unwrap();
+    assert!(list.own.is_empty(), "nothing was sent");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_module_with_code_that_passes_reaches_the_reviewer_with_what_was_found() {
+    let w = world("good").await;
+    let own = showcase::offer(&w.deps, &w.seller, w.offering(Pricing::Free, true))
+        .await
+        .unwrap();
+    let found = own.inspection.unwrap();
+    assert!(found.passed, "{found:#?}");
+    let ids: Vec<_> = found.checks.iter().map(|c| c.id.as_str()).collect();
+    for id in [
+        "opens",
+        "tests_notice",
+        "least_access",
+        "code_hides_nothing",
+    ] {
+        assert!(ids.contains(&id), "{id}");
+    }
+    let seen = showcase::reviews(&w.deps, &w.seller).await.unwrap();
+    assert_eq!(seen.waiting[0].inspection, Some(found));
 }

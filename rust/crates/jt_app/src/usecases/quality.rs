@@ -660,22 +660,6 @@ pub fn problems(answers: &Answers) -> Vec<AppError> {
     found
 }
 
-/// The questions its maker has left open, one problem for each.
-pub fn unanswered(answers: &Answers) -> Vec<AppError> {
-    let left = QUESTIONS.iter().filter(|q| q.made.is_none());
-    left.filter(|q| !answers.contains_key(q.id))
-        .map(|q| {
-            AppError::validation(
-                format!(
-                    "answers.{}: {} Answer met, partly, missing or unproven, and why; \"missing\" is no reason to be refused",
-                    q.id, q.asks
-                ),
-                json!({"field":"answers","question":q.id,"asks":q.asks}),
-            )
-        })
-        .collect()
-}
-
 /// Every file an answer names as its proof.
 pub fn proofs() -> impl Iterator<Item = (&'static str, &'static str)> {
     QUESTIONS.iter().flat_map(|q| {

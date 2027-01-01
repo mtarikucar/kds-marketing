@@ -61,6 +61,29 @@ pub mod social_accounts_contract;
 /// and PostgreSQL.
 pub mod studio_edit_contract;
 
+/// How a module was made, as its maker says it; `proof` is a test's name, or what was seen.
+pub fn making(proof: &str) -> jt_app::ports::showcase::Making {
+    use jt_app::ports::showcase::{Decision, Making, Story, TwoReviews};
+    Making {
+        problem: "Shops lose track of what they promised to whom.".into(),
+        decisions: vec![Decision {
+            asked: "Who writes in it?".into(),
+            decided: "Everybody in the business.".into(),
+        }],
+        stories: vec![Story {
+            wants: "See everything that was written down.".into(),
+            proof: proof.into(),
+        }],
+        out_of_scope: "It sends nothing to customers.".into(),
+        review: TwoReviews {
+            rules: "No rule was broken; one name was made clearer.".into(),
+            request: "Everything that was asked for is there and nothing more.".into(),
+        },
+        support: "help@acme.example".into(),
+        sources: "All of it is our own work.".into(),
+    }
+}
+
 /// Every question a module's maker answers, answered: what an offer to the store needs.
 pub fn maker_answers() -> jt_app::usecases::quality::Answers {
     use jt_app::usecases::quality::{self, Answer, State};

@@ -23,8 +23,8 @@ use support::{World, world};
 fn blueprint(id: &str, steps: &[&str]) -> Blueprint {
     Blueprint {
         id: id.into(),
-        name: "Kargo takibi".into(),
-        description: "Kargoya verilen siparişleri izler.".into(),
+        name: "Parcel tracking".into(),
+        description: "Follows the orders given to a carrier.".into(),
         version: "1".into(),
         requirements: vec![],
         workflow: steps.iter().map(|s| (*s).to_owned()).collect(),
@@ -40,13 +40,14 @@ fn offering(pricing: Pricing) -> OfferInput {
     OfferInput {
         module_id: "cargo".into(),
         offer_id: None,
-        title: "Kargo takibi".into(),
-        summary: "Siparişin nerede olduğunu gösterir.".into(),
+        title: "Parcel tracking".into(),
+        summary: "Shows where every order is, from the shop to the door.".into(),
         pricing,
-        note: String::new(),
+        note: "It finds more parcels.".into(),
         code_is_read: false,
         health_records: None,
         answers: jt_testkit::maker_answers(),
+        making: Some(jt_testkit::making("An order was found in March.")),
     }
 }
 
@@ -62,7 +63,7 @@ async fn market() -> (World, Ctx) {
         &w,
         &w.owner_ctx,
         "cargo",
-        &["Kargoyu bul: takip numarasıyla"],
+        &["Find the parcel: by its tracking number"],
     )
     .await;
     let (beta, buyer) = w.other_workspace().await;
@@ -169,7 +170,7 @@ async fn anyone_may_read_what_is_on_show_and_nothing_that_waits_or_was_withdrawn
     review(&w, &offered, true).await;
     let shown = showcase::on_show(&w.deps).await.unwrap();
     assert_eq!(shown.len(), 1);
-    assert_eq!(shown[0].title, "Kargo takibi");
+    assert_eq!(shown[0].title, "Parcel tracking");
     assert_eq!(shown[0].seller, "Acme");
     assert_eq!(shown[0].pricing, Pricing::Free);
 
@@ -192,7 +193,7 @@ async fn a_new_version_waits_for_the_reviewer_and_then_updates_the_module_that_w
         &w,
         &w.owner_ctx,
         "cargo-2",
-        &["Kargoyu bul", "Müşteriye yaz"],
+        &["Find the parcel", "Write to the customer"],
     )
     .await;
     let next = |pricing| OfferInput {
@@ -234,7 +235,7 @@ async fn a_new_version_waits_for_the_reviewer_and_then_updates_the_module_that_w
     );
     // New words do: a note is read by every business.
     let worded = OfferInput {
-        note: "Başka bir söz".into(),
+        note: "Another word for it".into(),
         ..next(Pricing::Quote)
     };
     let fourth = showcase::offer(&w.deps, &w.owner_ctx, worded)
@@ -298,7 +299,7 @@ async fn a_quote_goes_from_the_question_to_the_opened_module() {
     let (w, buyer) = market().await;
     let o = listed(&w, Pricing::Quote).await;
     let closed = showcase::get(&w.deps, &buyer, o.offer_id).await.unwrap();
-    assert_eq!(closed.steps, ["Kargoyu bul…"]);
+    assert_eq!(closed.steps, ["Find the parcel…"]);
     refused(
         showcase::take(&w.deps, &buyer, o.offer_id, TakeInput::default()).await,
         ErrorCode::Conflict,
@@ -541,7 +542,7 @@ async fn a_withdrawn_version_stays_hidden_while_the_corrected_one_waits() {
         .await
         .unwrap();
     let corrected = OfferInput {
-        summary: "Düzeltilmiş hâli".into(),
+        summary: "Shows where every order is, now for two carriers.".into(),
         ..offering(Pricing::Free)
     };
     let next = showcase::offer(&w.deps, &w.owner_ctx, corrected)
@@ -621,7 +622,7 @@ async fn a_yes_to_a_price_is_ended_by_the_seller_alone() {
 async fn a_module_that_cannot_stand_beside_one_here_says_so_before_it_is_taken() {
     let (w, buyer) = market().await;
     let kind = |name: &str| {
-        let mut b = blueprint(name, &["Oku"]);
+        let mut b = blueprint(name, &["Read the meter and write it down"]);
         let field = if name == "sayac" { "adet" } else { "miktar" };
         b.name = format!("Modül {name}");
         b.produces = vec!["reading".into()];
@@ -674,18 +675,18 @@ async fn the_showcase_counts_the_businesses_a_module_is_in() {
     assert_eq!(sales.businesses, before.businesses + 1);
 
     let o = listed(&w, Pricing::Free).await;
-    let new = counted(&w, &buyer, "Kargo takibi").await;
+    let new = counted(&w, &buyer, "Parcel tracking").await;
     assert_eq!((new.businesses, new.lately), (0, Some(0)));
     assert_eq!(new.offer_id, Some(o.offer_id));
     assert!(new.maker.is_some() && new.since.is_some());
     showcase::take(&w.deps, &buyer, o.offer_id, TakeInput::default())
         .await
         .unwrap();
-    let taken = counted(&w, &w.owner_ctx, "Kargo takibi").await;
+    let taken = counted(&w, &w.owner_ctx, "Parcel tracking").await;
     assert_eq!((taken.businesses, taken.lately), (1, Some(1)));
     // Its maker sees how it grew; the others only how many there are.
     assert_eq!(taken.weeks, [0, 0, 0, 0, 0, 0, 0, 1]);
-    let seen = counted(&w, &buyer, "Kargo takibi").await;
+    let seen = counted(&w, &buyer, "Parcel tracking").await;
     assert!(seen.weeks.is_empty());
     assert!(
         seen.link
@@ -694,12 +695,12 @@ async fn the_showcase_counts_the_businesses_a_module_is_in() {
 
     // One that took it out of its flow does not have it; one that puts it back does.
     modules::remove(&w.deps, &buyer, "cargo").await.unwrap();
-    let gone = counted(&w, &w.owner_ctx, "Kargo takibi").await;
+    let gone = counted(&w, &w.owner_ctx, "Parcel tracking").await;
     assert_eq!((gone.businesses, gone.lately), (0, Some(0)));
     modules::install(&w.deps, &buyer, "cargo", InstallInput { blueprint: None })
         .await
         .unwrap();
-    let back = counted(&w, &w.owner_ctx, "Kargo takibi").await;
+    let back = counted(&w, &w.owner_ctx, "Parcel tracking").await;
     assert_eq!(back.businesses, 1);
 
     // A business that is not active is not counted.
@@ -712,7 +713,9 @@ async fn the_showcase_counts_the_businesses_a_module_is_in() {
         .unwrap();
     p.commit().await.unwrap();
     assert_eq!(
-        counted(&w, &w.owner_ctx, "Kargo takibi").await.businesses,
+        counted(&w, &w.owner_ctx, "Parcel tracking")
+            .await
+            .businesses,
         0
     );
     // The one in the most businesses comes first.
@@ -759,7 +762,7 @@ async fn the_showcase_tells_the_work_nobody_has_made() {
     assert_eq!(wanted(&w, &buyer, "gizli_konu").await, 0);
 }
 
-/// The questions its maker left open are asked together, "missing" is an answer like the others,
+/// The questions its maker left open are asked together, "missing" keeps it from being sent,
 /// and what was said goes with the module to whoever takes it, and into the next version.
 #[tokio::test]
 async fn a_module_goes_out_only_with_its_makers_answers() {
@@ -812,7 +815,13 @@ async fn a_module_goes_out_only_with_its_makers_answers() {
     assert_eq!(e.details["problems"].as_array().unwrap().len(), 2, "{e:?}");
 
     let mut input = offering(Pricing::Free);
-    let said = answer(State::Missing, "Its screen was not tried on a phone.");
+    let lacks = answer(State::Missing, "Its screen was not tried on a phone.");
+    input.answers.insert("accessibility".into(), lacks);
+    let e = showcase::offer(&w.deps, &w.owner_ctx, input.clone())
+        .await
+        .unwrap_err();
+    assert_eq!(e.details["question"], "accessibility");
+    let said = answer(State::Partly, "Its screen was tried on one phone.");
     input.answers.insert("accessibility".into(), said.clone());
     let own = showcase::offer(&w.deps, &w.owner_ctx, input).await.unwrap();
     review(&w, &own, true).await;
@@ -838,18 +847,18 @@ async fn a_module_goes_out_only_with_its_makers_answers() {
             .clone()
     };
     let theirs = of("accessibility");
-    assert_eq!((theirs.state, theirs.by), (Some(State::Missing), By::Maker));
+    assert_eq!((theirs.state, theirs.by), (Some(State::Partly), By::Maker));
     assert_eq!(theirs.why, Some(said.why.clone()));
     assert_eq!(of("deployability").by, By::Jeeta);
 
     // The next version keeps what was said, with what is said anew over it; the one after, too.
-    let mended = answer(State::Partly, "Tried on a phone once.");
+    let mended = answer(State::Partly, "Tried on two phones.");
     for (n, answers) in [
         (2, [("accessibility".into(), mended.clone())].into()),
         (3, Default::default()),
     ] {
         let next = OfferInput {
-            summary: format!("Now with more, {n}"),
+            summary: format!("Shows where every order is, for {n} carriers."),
             answers,
             ..offering(Pricing::Free)
         };

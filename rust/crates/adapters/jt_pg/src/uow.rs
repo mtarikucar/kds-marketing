@@ -593,6 +593,14 @@ impl PlatformRepos for PgPlatformRepos {
     ) -> Result<(), AppError> {
         crate::repos::showcase::decide(self.tx.conn(), version).await
     }
+    async fn showcase_inspected(
+        &mut self,
+        offer: uuid::Uuid,
+        version: i32,
+        found: &jt_app::ports::showcase::Inspection,
+    ) -> Result<(), AppError> {
+        crate::repos::showcase::inspected(self.tx.conn(), offer, version, found).await
+    }
     async fn showcase_version(
         &mut self,
         offer: uuid::Uuid,

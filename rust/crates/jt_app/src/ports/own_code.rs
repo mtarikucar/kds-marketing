@@ -385,6 +385,20 @@ pub struct Fault {
     pub at: String,
 }
 
+/// What a module's tests are worth ([`OwnCode::weigh`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Weighed {
+    /// The name of every test.
+    pub tests: Vec<String>,
+    /// The parts (`functions.add`, `watch.late`) no test notices the loss of.
+    pub unnoticed: Vec<String>,
+    /// The parts there was no time left for.
+    pub untried: Vec<String>,
+    /// The Jeeta tools the tests made its code ask for.
+    pub asked: Vec<String>,
+    pub slowest_ms: u64,
+}
+
 /// What a workspace has of its own.
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Held {
@@ -522,6 +536,9 @@ pub trait OwnCode: Send + Sync {
     /// Opens a module by itself, with no records and no Jeeta, and runs its tests: what it says of
     /// itself, or why it does not hold. For one that comes from elsewhere.
     async fn examine(&self, code: &Code) -> Result<ModuleInfo, AppError>;
+    /// What the module's tests are worth, on Jeeta's own server: each part of it is left out in turn,
+    /// and a test has to notice.
+    async fn weigh(&self, code: &Code) -> Result<Weighed, AppError>;
     /// Tries a change on a copy; when it holds it waits for the owner, and `replaces` is taken back.
     async fn propose(
         &self,
@@ -667,6 +684,9 @@ impl OwnCode for NoOwnCode {
         closed()
     }
     async fn examine(&self, _: &Code) -> Result<ModuleInfo, AppError> {
+        closed()
+    }
+    async fn weigh(&self, _: &Code) -> Result<Weighed, AppError> {
         closed()
     }
     async fn propose(

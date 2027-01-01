@@ -163,7 +163,6 @@ const LONG: &[(&str, usize)] = &[
     ("flow.rs", 2900),
     ("jobs.rs", 3663),
     ("mcp_oauth.rs", 2816),
-    ("showcase.rs", 2039),
     ("work.rs", 3077),
 ];
 

@@ -527,6 +527,8 @@ fn said(e: &CaughtError<'_>) -> String {
             let message = x.message().unwrap_or_else(|| "unknown error".into());
             at.map_or(message.clone(), |at| format!("{message}{AT}{at}"))
         }
+        // With no memory left even for the error, the engine throws null.
+        CaughtError::Value(v) if v.is_null() => "out of memory, or null was thrown".into(),
         other => other.to_string(),
     }
 }

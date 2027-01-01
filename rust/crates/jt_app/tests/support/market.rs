@@ -31,11 +31,11 @@ pub struct Market {
 pub fn cargo() -> Blueprint {
     Blueprint {
         id: "cargo".into(),
-        name: "Kargo takibi".into(),
-        description: String::new(),
+        name: "Parcel tracking".into(),
+        description: "Follows the orders given to a carrier.".into(),
         version: "1".into(),
         requirements: vec![],
-        workflow: vec!["Kargoyu bul: takip numarasıyla".into()],
+        workflow: vec!["Find the parcel: by its tracking number".into()],
         builtin: false,
         consumes: vec!["sale".into()],
         produces: vec![],
@@ -48,13 +48,14 @@ pub fn priced(price_minor: i64) -> OfferInput {
     OfferInput {
         module_id: "cargo".into(),
         offer_id: None,
-        title: "Kargo takibi".into(),
-        summary: "Siparişin nerede olduğunu gösterir.".into(),
+        title: "Parcel tracking".into(),
+        summary: "Shows where every order is, from the shop to the door.".into(),
         pricing: Pricing::Price { price_minor },
-        note: String::new(),
+        note: "It finds more parcels.".into(),
         code_is_read: false,
         health_records: None,
         answers: jt_testkit::maker_answers(),
+        making: Some(jt_testkit::making("An order was found in March.")),
     }
 }
 

@@ -73,3 +73,14 @@ export function uses_add_up(t) {
 ## Limits
 
 A business has at most 30 modules, 20 MB of records and 5 proposals waiting for an answer. A module's code and its tests are at most 200 KB each; it has at most 40 `functions`, 40 `screens`, 40 `uses`, 40 `gives` and ten each of `on`, `does`, `watch`. A run takes at most 5 seconds (the time it waits for Jeeta's answer is not counted) and uses 64 MB of memory. A query returns at most 5,000 rows. Do not copy personal details (name, phone, address, message) into your own table; keep their number in Jeeta and read them when needed: when a person is deleted from Jeeta, the copy in your table is not. All modules share the same record file and the same box: the tools one module was allowed can come into the hands of all of them, so keep that in mind when you ask for approval.
+
+## Offering it to other businesses
+
+A module goes to the store only after an automatic inspection, the same for everybody. Run `jeeta_showcase_check` while you work; it sends nothing and says everything that is missing. What it asks for, so that you build it in from the start:
+
+- Work in this order: settle the open questions with the person, write down what it does and what it does not, write a test first for each thing it does, then review it twice, against this guide and against what was asked. `making` says how that went, and each story names the test that shows it.
+- Leave any function, `does`, `on` or `watch` out, and a test has to fail. Every tool in `uses` is used in a test (`t.fake` answers for it).
+- It stands alone: `place: null`, no `ctx.call` to another module. It meets others through topics: at least one in `on` or `gives`, each with a type.
+- A new version keeps the topics, the fields and the `migrations` of the one before.
+- On its screens every field has a label and every picture an `alt`.
+- Everything it says is in English and finished.

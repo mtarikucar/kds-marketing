@@ -3,11 +3,11 @@
 //! use cases ask for a person there.
 
 use jt_app::ctx::Ctx;
-use jt_app::ports::showcase::Pricing;
+use jt_app::ports::showcase::{Decision, Making, Pricing, Story, TwoReviews};
 use jt_app::usecases::Deps;
 use jt_app::usecases::showcase::{
-    self, AnswerInput, AskInput, CheckSellerInput, DecideInput, OfferInput, ReviewInput, StopInput,
-    TakeInput,
+    self, AnswerInput, AskInput, CheckInput, CheckSellerInput, DecideInput, OfferInput,
+    ReviewInput, StopInput, TakeInput,
 };
 use jt_app::usecases::showcase_numbers;
 use jt_app::usecases::showcase_sales::{self, BuyInput, PayoutInput, RefundInput};
@@ -91,6 +91,23 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             run: get,
         },
         ToolDef {
+            use_case: "showcase.check",
+            description: "See what the automatic inspection finds in a module as it stands, before \
+                          offering it; nothing is sent and nobody is asked, so look again after \
+                          every change. ready: whether jeeta_showcase_offer would take it to the \
+                          reviewer. inspection.checks: each with criteria (standards: the 22 \
+                          questions; method: settled, specified, tested, reviewed; architecture: \
+                          stands alone, joined by typed topics, asks for no more than it uses; \
+                          product), what it asks, verdict (passed; failed: put right first, found \
+                          says how; look: the reviewer reads it; jeetas: a limit of Jeeta itself, \
+                          not held against it) and found. What is left out is taken from the \
+                          module and the version sent before. Works for Jeeta's own modules too \
+                          (jeetas_own), which are not sold. [risk: READ]",
+            permissions: &[Permission::CapabilitiesManage],
+            schema: schema_for::<CheckArgs>,
+            run: check,
+        },
+        ToolDef {
             use_case: "showcase.offer",
             description: "Offer a module this workspace built to other businesses, as it stands \
                           now, or send its next version (the same module_id again; or, for a \
@@ -108,8 +125,9 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           Ask them as well whether it keeps records of people's health and send \
                           health_records: such a module runs on Jeeta's own server only, and its \
                           later versions go on as one. \
-                          The showcase's reviewer looks at every version first, and the \
-                          version listed before stays until then; one that changes only its \
+                          Every version is inspected first and refused with everything it lacks: \
+                          run jeeta_showcase_check until it is ready. Then the showcase's \
+                          reviewer looks at it, and the version listed before stays until then; one that changes only its \
                           pricing is listed at once, except with own code while seller_known is \
                           false. A person decides it. \
                           [risk: WRITE]",
@@ -236,7 +254,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         ToolDef {
             use_case: "showcase.reviews",
             description: "Read the module versions waiting for the showcase's reviewer (waiting) \
-                          and the ones on it (listed), each with its whole blueprint and, while it waits, its code and tests, findings (lines a machine finds worth a second look), news (may_do_more: whoever has it is asked first; what it may do and which lines differ since the version listed before) and seller_is (who sells it, and whether they are known), and every paid sale (sales). running: \
+                          and the ones on it (listed), each with its whole blueprint and, while it waits, its code and tests, findings (lines a machine finds worth a second look), news (may_do_more: whoever has it is asked first; what it may do and which lines differ since the version listed before) seller_is (who sells it, and whether they are known), making (how its maker says it was made) and inspection (what the automatic inspection found: read the checks whose verdict is look; null: not inspected yet, which happens by itself), and every paid sale (sales). running: \
                           every version with code that is in the store, taken somewhere or stopped, with how many businesses \
                           ran each (never who), how often and for how many seconds in the last 30 days, in all and on each day (days), and stopped (why it was stopped). Only for the reviewer (reviewer: true in \
                           jeeta_showcase_list). [risk: READ]",
@@ -249,6 +267,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             description: "The showcase's reviewer lists a waiting version (list: true: every \
                           business sees it) or refuses it (list: false with a reason the seller \
                           reads); list: false on a listed version takes it off the showcase. \
+                          Only a version that passed the automatic inspection is listed. \
                           One with its own code is listed once its seller is known \
                           (jeeta_showcase_check_seller). Answers what still waits. A person decides it. [risk: WRITE]",
             permissions: &[Permission::WorkspaceRead],
@@ -354,10 +373,107 @@ struct OfferArgs {
     health_records: Option<bool>,
     /// What its maker answers for it, by question: usability, accessibility, maintainability,
     /// testability, reliability and performance (jeeta_modules_quality asks them). Every one needs
-    /// an answer; "missing" is no reason to be refused. What was answered for the version before,
-    /// or on the module itself, stands unless answered here again.
+    /// an answer, and one that is missing or unproven is refused. What was answered for the version
+    /// before, or on the module itself, stands unless answered here again.
     #[serde(default)]
     answers: BTreeMap<String, super::modules::AnswerArgs>,
+    /// How it was made. Left out, what was said for the version before stands.
+    #[serde(default)]
+    making: Option<MakingArgs>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct CheckArgs {
+    /// An installed module, one this workspace built or one of Jeeta's own.
+    module_id: String,
+    /// The offer this is the next version of, when the module has a new id.
+    #[serde(default)]
+    offer_id: Option<Uuid>,
+    /// Left out, the module's name.
+    #[serde(default)]
+    title: Option<String>,
+    /// Left out, the module's description.
+    #[serde(default)]
+    summary: Option<String>,
+    #[serde(default)]
+    note: String,
+    #[serde(default)]
+    health_records: Option<bool>,
+    /// As in jeeta_showcase_offer.
+    #[serde(default)]
+    answers: BTreeMap<String, super::modules::AnswerArgs>,
+    /// As in jeeta_showcase_offer.
+    #[serde(default)]
+    making: Option<MakingArgs>,
+}
+
+/// What the way of working leaves behind; every field is needed. Say what was really done.
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(inline)]
+struct MakingArgs {
+    /// Whose problem it solves, and which: 30 to 600 characters.
+    problem: String,
+    /// The questions settled with the person before the work began.
+    decisions: Vec<DecisionArgs>,
+    /// What somebody can do with it, one by one.
+    stories: Vec<StoryArgs>,
+    /// What it does not do.
+    out_of_scope: String,
+    review: ReviewsArgs,
+    /// How whoever takes it reaches its maker; they read it.
+    support: String,
+    /// What of it others wrote, with its licence; or that nothing was.
+    sources: String,
+}
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(inline)]
+struct DecisionArgs {
+    asked: String,
+    decided: String,
+}
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(inline)]
+struct StoryArgs {
+    wants: String,
+    /// The name of the test that shows it; for a module without code, what was seen when tried.
+    proof: String,
+}
+/// What each review found and what became of it, 30 to 600 characters each.
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(inline)]
+struct ReviewsArgs {
+    /// Against the rules in jeeta_code_guide.
+    rules: String,
+    /// Against what was asked for.
+    request: String,
+}
+
+fn making(m: MakingArgs) -> Making {
+    let decision = |d: DecisionArgs| Decision {
+        asked: d.asked,
+        decided: d.decided,
+    };
+    let story = |s: StoryArgs| Story {
+        wants: s.wants,
+        proof: s.proof,
+    };
+    Making {
+        problem: m.problem,
+        decisions: m.decisions.into_iter().map(decision).collect(),
+        stories: m.stories.into_iter().map(story).collect(),
+        out_of_scope: m.out_of_scope,
+        review: TwoReviews {
+            rules: m.review.rules,
+            request: m.review.request,
+        },
+        support: m.support,
+        sources: m.sources,
+    }
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -462,6 +578,23 @@ fn get<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
     })
 }
 
+fn check<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let a: CheckArgs = args(v)?;
+        let input = CheckInput {
+            module_id: a.module_id,
+            offer_id: a.offer_id,
+            title: a.title,
+            summary: a.summary,
+            note: a.note,
+            health_records: a.health_records,
+            answers: super::modules::answers(a.answers),
+            making: a.making.map(making),
+        };
+        to_json(&showcase::check(d, c, input).await?)
+    })
+}
+
 fn offer<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
     Box::pin(async move {
         let a: OfferArgs = args(v)?;
@@ -482,6 +615,7 @@ fn offer<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
             code_is_read: a.code_is_read,
             health_records: a.health_records,
             answers: super::modules::answers(a.answers),
+            making: a.making.map(making),
         };
         to_json(&showcase::offer(d, c, input).await?)
     })

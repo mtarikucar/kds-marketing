@@ -10,6 +10,7 @@ import { requirementLabel } from '@/lib/requirements';
 import { QualityList } from '@/pages/quality/Quality';
 import { Touches } from '@/pages/own/OwnProposal';
 import { AllSales } from './Orders';
+import { InspectionList, MakingRead } from './Inspection';
 import { Kinds, PriceBadge, Steps, useDeal } from './shared';
 
 /** Who sells a module that runs its own code, and the reviewer's word that they know them. */
@@ -103,6 +104,8 @@ function ReviewCard({ review, shown }: { review: ShowcaseReview; shown?: boolean
       </Disclosure>
       {review.health_records && <Badge tone="warning"><HeartPulse className="h-3.5 w-3.5" aria-hidden="true" />{t('showcase.health')}</Badge>}
       {review.seller_is && <SellerCheck offer={review.offer_id} seller={review.seller_is} />}
+      {review.inspection ? <InspectionList of={review.inspection} /> : <p role="status" className="text-sm text-muted-foreground">{t('showcase.notInspected')}</p>}
+      {review.making && <Disclosure title={t('showcase.making.title')}><MakingRead of={review.making} /></Disclosure>}
       {!!review.answers?.length && <Disclosure title={t('quality.title')}><QualityList answers={review.answers} /></Disclosure>}
       <Touches touches={review.touches} />
       <Scan review={review} />
@@ -122,7 +125,7 @@ function ReviewCard({ review, shown }: { review: ShowcaseReview; shown?: boolean
         </form>
       ) : (
         <div className="flex flex-wrap gap-2">
-          {!shown && <Button size="sm" loading={answer.isPending} disabled={!!review.seller_is && !review.seller_is.known} onClick={() => answer.mutate(true)}><Check className="h-4 w-4" aria-hidden="true" />{t('showcase.list')}</Button>}
+          {!shown && <Button size="sm" loading={answer.isPending} disabled={!review.inspection?.passed || (!!review.seller_is && !review.seller_is.known)} onClick={() => answer.mutate(true)}><Check className="h-4 w-4" aria-hidden="true" />{t('showcase.list')}</Button>}
           <Button size="sm" variant="ghost" disabled={answer.isPending} onClick={() => setRefusing(true)}>{t(shown ? 'showcase.takeOff' : 'showcase.refuse')}</Button>
         </div>
       )}

@@ -1,0 +1,4 @@
+{
+  "title": "Every module is inspected before it reaches the store",
+  "body": "A module is held against the same criteria as every other before a reviewer sees it: the quality questions, how it was made, whether it works alone and joins others, and what its tests are worth. What falls short comes back with everything to put right. You or your agent can run the check at any time without sending anything."
+}

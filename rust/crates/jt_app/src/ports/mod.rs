@@ -2343,6 +2343,13 @@ pub trait PlatformRepos: Send + Sync {
     /// Writes the reviewer's answer: a listed version becomes the one other businesses see, a
     /// refused one that was listed is taken off the showcase.
     async fn showcase_decide(&mut self, version: &showcase::OfferVersion) -> Result<(), AppError>;
+    /// Keeps what the automatic inspection found in a version.
+    async fn showcase_inspected(
+        &mut self,
+        offer: Uuid,
+        version: i32,
+        found: &showcase::Inspection,
+    ) -> Result<(), AppError>;
     /// A version of an offer, whatever became of it.
     async fn showcase_version(
         &mut self,

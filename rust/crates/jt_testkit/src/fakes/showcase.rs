@@ -3,8 +3,8 @@
 use async_trait::async_trait;
 use jt_app::error::AppError;
 use jt_app::ports::showcase::{
-    Offer, OfferVersion, Order, OrderState, PayoutAccount, Quote, QuoteState, SellerCheck,
-    ShowcaseRepo, Stop, Taking, Use, VersionState,
+    Inspection, Offer, OfferVersion, Order, OrderState, PayoutAccount, Quote, QuoteState,
+    SellerCheck, ShowcaseRepo, Stop, Taking, Use, VersionState,
 };
 use jt_tenancy::WorkspaceId;
 use std::cmp::Reverse;
@@ -121,6 +121,12 @@ impl MemShowcase {
         [self.pending(), self.on_show()].concat()
     }
 
+    pub(super) fn inspected(&mut self, offer: Uuid, version: i32, found: &Inspection) {
+        let all = self.versions.iter_mut();
+        for v in all.filter(|v| (v.offer_id, v.version) == (offer, version)) {
+            v.inspection = Some(found.clone());
+        }
+    }
     pub(super) fn decide(&mut self, v: &OfferVersion) {
         for old in &mut self.versions {
             if old.offer_id == v.offer_id && old.version == v.version {

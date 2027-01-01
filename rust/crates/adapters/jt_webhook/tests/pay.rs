@@ -50,7 +50,7 @@ async fn an_order_is_paid_from_its_page_to_the_companys_notice() {
 
     let page = show(&app, path).await;
     for part in [
-        "Kargo takibi",
+        "Parcel tracking",
         "TRY 1,000.00",
         "Acme Ltd",
         "Konya",

@@ -196,6 +196,18 @@ impl PlatformRepos for MemPlatform {
             Ok(())
         })
     }
+    async fn showcase_inspected(
+        &mut self,
+        offer: uuid::Uuid,
+        version: i32,
+        found: &jt_app::ports::showcase::Inspection,
+    ) -> Result<(), AppError> {
+        let found = found.clone();
+        self.call(|t| {
+            t.tx.write(move |s| s.showcase.inspected(offer, version, &found));
+            Ok(())
+        })
+    }
     async fn showcase_version(
         &mut self,
         offer: uuid::Uuid,

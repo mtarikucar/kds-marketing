@@ -1843,8 +1843,7 @@ pub async fn run_knowledge_settle(deps: &Deps, now: OffsetDateTime) -> JobReport
     finish(job, report)
 }
 
-/// Moves the showcase's paid modules on ([`super::showcase_sales::tick`]). `changed` counts the
-/// trials ended, the modules put in place and the shares sent.
+/// Moves paid modules on ([`super::showcase_sales::tick`]), then [`super::showcase_offer::catch_up`].
 pub async fn run_showcase_sales(deps: &Deps, now: OffsetDateTime) -> JobReport {
     let job = Job::ShowcaseSales;
     let mut report = JobReport::default();
@@ -1864,6 +1863,7 @@ pub async fn run_showcase_sales(deps: &Deps, now: OffsetDateTime) -> JobReport {
             );
         }
     }
+    super::showcase_offer::catch_up(deps, now, &mut report).await;
     finish(job, report)
 }
 
