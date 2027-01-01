@@ -37,3 +37,15 @@ export function isOwnerOrManager(me: MeOut | undefined): boolean {
   const role = currentMembership(me)?.role_key;
   return role === 'owner' || role === 'manager';
 }
+
+/** The person's businesses; a copy of a module this tab stands in is part of one, not one more. */
+export function businesses(me: MeOut): MembershipView[] {
+  return me.memberships.filter((m) => !m.copy_of);
+}
+
+/** The business this tab is in, also while it stands in a copy of one of its modules. */
+export function homeMembership(me: MeOut | undefined): MembershipView | undefined {
+  const here = currentMembership(me);
+  // A copy is stood in with the membership held in the business.
+  return here?.copy_of ? me?.memberships.find((m) => !m.copy_of && m.membership_id === here.membership_id) : here;
+}

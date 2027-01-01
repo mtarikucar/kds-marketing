@@ -84,6 +84,8 @@ export interface MembershipView {
   workspace_status: WorkspaceStatus;
   role_key: string;
   permissions: Permission[];
+  /** Set while this tab stands in a copy of a module: the module. */
+  copy_of?: string;
 }
 
 /** `jt_app::usecases::auth::MeOut`. */

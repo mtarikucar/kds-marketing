@@ -90,6 +90,15 @@ export async function switchWorkspace(workspaceId: string): Promise<MeOut> {
   return inThisTab(await request<MeOut>('POST', '/api/auth/switch-workspace', { body: { workspace_id: workspaceId } }));
 }
 
+/**
+ * Moves this tab alone into `workspaceId`, a copy of a module or the business it is part of. One
+ * taken away meanwhile leaves the tab where the session is.
+ */
+export function standIn(workspaceId: string): Promise<MeOut> {
+  setTabWorkspace(workspaceId);
+  return me();
+}
+
 export interface ForgotPasswordInput {
   email: string;
 }

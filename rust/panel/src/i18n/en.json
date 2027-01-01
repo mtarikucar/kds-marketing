@@ -6538,6 +6538,28 @@
   "setup": {
     "back": "Back"
   },
+  "copies": {
+    "label": "Copies of {{name}}",
+    "main": "Main",
+    "add": "Add another",
+    "manage": "Add or change…",
+    "all": "All of them…",
+    "apart": "Each has its own records, customers, accounts and rules.",
+    "name": "Name",
+    "newName": "Add another, named",
+    "create": "Add",
+    "save": "Save",
+    "open": "Open",
+    "openOne": "Open {{name}}",
+    "rename": "Rename",
+    "renameOne": "Rename {{name}}",
+    "remove": "Take away",
+    "removeOne": "Take away {{name}}",
+    "removeText": "Everything in it stops, planned posts too. You can put it back for 30 days.",
+    "restore": "Put back",
+    "keptUntil": "Taken away. Can be put back until {{date}}",
+    "more": "Show more"
+  },
   "place": {
     "nothing": "Nothing waiting for you",
     "waits": "{{what}} waiting for you",
