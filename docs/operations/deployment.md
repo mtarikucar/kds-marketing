@@ -507,6 +507,26 @@ shows as text with no file; their kept bytes go with the file store's daily swee
 keeps, a day later at most. The other images and the documents of WhatsApp customers stay as they
 were.
 
+### Release note: held modules 0109 (going back to the release before it)
+
+`0109_module_holds` adds one table, the modules the showcase's reviewer keeps at an earlier version.
+The release before refuses a database holding the migration (`VersionMissing`).
+
+To go back, after step 5's fence and recovery set, as the schema owner from a checkout of this
+release, in one transaction:
+
+```sql
+begin;
+\i rust/migrations/0109_module_holds.down.sql
+delete from _sqlx_migrations where version = 109;
+commit;
+```
+
+Then switch `current` to the release before and start it once; its migrator sees 108 applied. What is
+lost: which modules were held back and why, and, as the release before rewrites a business's module
+list, the version a business itself chose to stay at: it is at the newest after coming forward. Before going back at all, hold the one module that
+causes trouble at its earlier version (`modules.version_hold`): the others stay as they are.
+
 ### Release note: kept modules 0108 (going back to the release before it)
 
 `0108_module_snapshots` adds one table, the modules as they stood at a moment. The release before

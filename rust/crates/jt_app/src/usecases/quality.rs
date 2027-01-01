@@ -365,8 +365,16 @@ const QUESTIONS: &[Question] = &[
     Question {
         id: "deployability",
         asks: "Can it be released and taken back alone?",
-        base: missing("All of Jeeta's modules go out together, in one program."),
-        but: &[],
+        base: partly(
+            "A change to what it does can be a version of its own, taken back here alone, but none is yet. The program goes out whole.",
+        ),
+        but: &[(
+            &[CONTENT],
+            met(
+                "Its version 2 can be taken back alone, in one business or everywhere. What changed before that cannot.",
+                "rust/crates/jt_app/tests/content_areas.rs#the_studio_goes_back_to_the_version_before_alone",
+            ),
+        )],
         made: made(
             met(
                 "Each version arrives alone and can be undone alone.",

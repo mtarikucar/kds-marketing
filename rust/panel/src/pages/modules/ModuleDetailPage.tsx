@@ -24,6 +24,7 @@ import { ActivationNotice } from './ActivationNotice';
 import { useModuleCopy } from './copy';
 import { ModuleIdentity, useTeam } from './ModuleIdentity';
 import { ModuleSnapshots } from './ModuleSnapshots';
+import { ModuleVersions } from './ModuleVersions';
 import { TourHere } from '@/tour/TourProvider';
 import { ModulePlace, ModuleRecords } from '@/pages/flow/ModuleRecords';
 import { ModuleSeat } from '@/pages/flow/ModuleSeat';
@@ -176,13 +177,14 @@ function InstalledModule({ module }: { module: WorkspaceModule }) {
     <PageHeader tour="module-head" up={{ name: copy('map'), to: '/' }} title={module.blueprint.name} description={module.blueprint.description} actions={native ? <Button asChild><Link to={nativePath}>{copy('builtInOpen')}<ArrowRight className="h-4 w-4" aria-hidden="true" /></Link></Button> : !module.blueprint.builtin && canManage && <Button asChild variant="outline"><Link to={`/showcase?tab=own&module=${encodeURIComponent(module.blueprint.id)}`}><Store className="h-4 w-4" aria-hidden="true" />{t('showcase.sellThis')}</Link></Button>} />
     {!workspaceActive && <ActivationNotice />}
     <OwnAlerts alerts={own.alerts} />
-    <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-muted-foreground"><span>{module.required ? copy('required') : copy('optional')}</span><span>{module.config.agent_ids.length} {copy('agentCount')}</span><span>{module.config.capability_ids.length} {copy('capabilityCount')}</span><span>v{module.blueprint.version}</span></div>
+    <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-muted-foreground"><span>{module.required ? copy('required') : copy('optional')}</span><span>{module.config.agent_ids.length} {copy('agentCount')}</span><span>{module.config.capability_ids.length} {copy('capabilityCount')}</span>{!module.blueprint.builtin && <span>v{module.blueprint.version}</span>}</div>
     <div role="group" aria-label={copy('chooseTab')} className="flex gap-5 strip border-b border-border">{own.screens.map(s => <button type="button" key={viewOf(s)} aria-pressed={s === shown} onClick={() => leaveThen(() => setTab(viewOf(s)))} className={lineTab(s === shown)}>{s.title}</button>)}{(['summary', 'flow', 'setup'] as const).map(value => <button type="button" key={value} aria-pressed={tab === value} onClick={() => leaveThen(() => setTab(value))} className={lineTab(tab === value)}>{value === 'flow' ? flowCopy('tab') : copy(value)}</button>)}</div>
     {shown ? <OwnScreen key={viewOf(shown)} module={shown.module} name={shown.name} /> : tab === 'summary' ? <div className="grid min-w-0 gap-8 lg:grid-cols-[minmax(0,1fr)_280px]">
       <div className="flex min-w-0 flex-col gap-6 [overflow-wrap:anywhere]">
         <ModuleIdentity config={module.config} />
         {module.config.brief && <section><h2 className="mb-3 text-base font-medium">{copy('storedInstructions')}</h2><p className="whitespace-pre-wrap break-words text-sm leading-6 text-muted-foreground">{module.config.brief}</p></section>}
         <section data-tour="module-steps"><h2 className="mb-4 text-base font-medium">{copy('steps')}</h2>{module.blueprint.workflow.length ? <Steps steps={module.blueprint.workflow} /> : <p className="text-sm text-muted-foreground">{copy('emptyWorkflow')}</p>}</section>
+        {workspaceActive && module.blueprint.builtin && <ModuleVersions module={module.blueprint.id} />}
         {workspaceActive && <ModuleSnapshots module={module.blueprint.id} builtin={module.blueprint.builtin} />}
         <ModuleQuality module={module.blueprint.id} />
         <Button variant="outline" size="sm" className="self-start" onClick={() => setTab('setup')}><SlidersHorizontal className="h-4 w-4" aria-hidden="true" />{copy('configure')}</Button>

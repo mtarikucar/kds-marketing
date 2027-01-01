@@ -609,6 +609,19 @@ impl PlatformRepos for PgPlatformRepos {
     async fn showcase_unstop(&mut self, offer: uuid::Uuid, version: i32) -> Result<(), AppError> {
         crate::repos::showcase::unstop(self.tx.conn(), offer, version).await
     }
+    async fn module_holds(&mut self) -> Result<Vec<jt_app::ports::ModuleHold>, AppError> {
+        crate::repos::workspaces::module_holds(self.tx.conn(), None).await
+    }
+    async fn module_hold(&mut self, hold: &jt_app::ports::ModuleHold) -> Result<(), AppError> {
+        crate::repos::workspaces::hold_module(self.tx.conn(), hold).await
+    }
+    async fn module_unhold(
+        &mut self,
+        module: &str,
+        ws: Option<WorkspaceId>,
+    ) -> Result<(), AppError> {
+        crate::repos::workspaces::unhold_module(self.tx.conn(), module, ws).await
+    }
     async fn showcase_seller(
         &mut self,
         ws: WorkspaceId,

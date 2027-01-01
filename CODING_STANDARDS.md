@@ -42,4 +42,7 @@ crate boundaries, tenant scoping, HTTP/MCP parity and banned dependencies are al
 - **One behaviour per pull request.** Unrelated repairs get their own.
 - **A change customers notice brings a release note**, `rust/panel/release-notes/<short-name>.json`
   (format in `rust/panel/README.md`), without a version number.
+- **A change to what one of Jeeta's modules does is a new version of it** when a business could want
+  the old way back: a line in `usecases/releases.rs`, and the code asks `releases::on`. The old way
+  stays at least 30 days. A repair, new text and a new screen are not versions.
 - **Never push a `v*.*.*` tag**: it starts the retired system's deploy.

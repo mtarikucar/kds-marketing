@@ -11,6 +11,7 @@ use crate::{
     usecases::{
         Deps, board, hash_token,
         knowledge::read::Live,
+        modules, releases,
         studio::{files, library, materials, projects, work},
     },
 };
@@ -733,7 +734,8 @@ fn next_revision(p: &ProductionProject) -> Result<u32, AppError> {
 /// `details: {"reason":"package_refused","versions":[{"index","findings"}]}`, counts in
 /// `refused`, and is kept as the area's `refusal` for the person who may have to look. An
 /// accepted package ends the claim; it also answers a redo the agent saw when it took the area,
-/// and leaves a later one standing. Replayed by `request_key`, refusals included.
+/// and leaves a later one standing. Replayed by `request_key`, refusals included, as they were said
+/// then. Everything to put right is in one answer since the module's version 2 (`releases`).
 pub async fn area_deliver(d: &Deps, ctx: &Ctx, i: DeliverInput) -> Result<AreaOut, AppError> {
     ctx.require(Permission::ContentWork)?;
     let by = areas::agent(ctx)?;
@@ -833,6 +835,9 @@ pub async fn area_deliver(d: &Deps, ctx: &Ctx, i: DeliverInput) -> Result<AreaOu
     problems.extend(word_problems(r.as_mut(), ctx, &asked, &versions, by_person).await?);
     let held = held_versions(d, r.as_mut(), ctx, frame.id, &loaded, &versions, &assigned).await?;
     let unsaid = ai_unsaid(r.as_mut(), &versions).await?;
+    let passes = problems.is_empty() && held.is_empty() && unsaid.is_empty();
+    let all_at_once = passes || releases::on(r.as_mut(), modules::CONTENT, 2).await?;
+    let say = |e: AppError| if all_at_once { e } else { e.first_alone() };
     if !problems.is_empty() {
         problems.extend(unsaid.iter().cloned());
         // Not counted as a refused delivery: what the package itself is held for is told with the
@@ -840,7 +845,7 @@ pub async fn area_deliver(d: &Deps, ctx: &Ctx, i: DeliverInput) -> Result<AreaOu
         if !held.is_empty() {
             problems.push(refusal(json!({"reason":"package_refused","versions":held})));
         }
-        AppError::all_of(problems)?;
+        AppError::all_of(problems).map_err(say)?;
     } else if !held.is_empty() {
         p.refused = p.refused.saturating_add(1);
         p.refusal = Some(RefusedDelivery {
@@ -853,7 +858,7 @@ pub async fn area_deliver(d: &Deps, ctx: &Ctx, i: DeliverInput) -> Result<AreaOu
         });
         projects::save(r.as_mut(), ctx, p, "content.package.refused").await?;
         let mut details = json!({"reason":"package_refused","versions":held});
-        if !unsaid.is_empty() {
+        if all_at_once && !unsaid.is_empty() {
             let mut all = vec![refusal(details.clone())];
             all.extend(unsaid);
             details["problems"] = json!(all);
@@ -869,7 +874,7 @@ pub async fn area_deliver(d: &Deps, ctx: &Ctx, i: DeliverInput) -> Result<AreaOu
         r.commit().await?;
         return Err(refusal(details));
     }
-    AppError::all_of(unsaid)?;
+    AppError::all_of(unsaid).map_err(say)?;
     let package = ContentPackage {
         revision: next_revision(&p)?,
         delivered_at: projects::whole_micros(ctx.now),

@@ -4,7 +4,7 @@ use crate::registry::{ToolFuture, schema_for};
 use jt_app::{
     ctx::Ctx,
     error::AppError,
-    usecases::{Deps, copies, guide, modules, quality, records},
+    usecases::{Deps, copies, guide, modules, quality, records, releases},
 };
 use jt_capability::CapabilityId;
 use jt_tenancy::{AgentConnectionId, Permission, UserId};
@@ -91,6 +91,13 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             permissions: &[Permission::CapabilitiesManage],
             schema: schema_for::<SnapshotArgs>,
             run: snapshot_check,
+        },
+        ToolDef {
+            use_case: "modules.versions",
+            description: "The versions of one of Jeeta's own modules: what each changed (versions, newest first; version 1 is the module before them), which one is in force here (version), the lowest it can go back to, the one this business chose to stay at (chosen; null: it follows the newest) and, when Jeeta holds it back, at which one and why (held). A module goes back alone, without the others: a person decides it, the step modules.version_set with jeeta_panel_do. [risk: READ]",
+            permissions: &[Permission::WorkspaceRead],
+            schema: schema_for::<IdArgs>,
+            run: versions,
         },
         ToolDef {
             use_case: "modules.copy_remove",
@@ -450,6 +457,12 @@ fn snapshot_check<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
     Box::pin(async move {
         let SnapshotArgs { snapshot_id } = args(v)?;
         to_json(&records::snapshot_check(d, c, snapshot_id).await?)
+    })
+}
+fn versions<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let IdArgs { module_id } = args(v)?;
+        to_json(&releases::versions(d, c, &module_id).await?)
     })
 }
 fn copy_remove<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {

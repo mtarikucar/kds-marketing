@@ -61,6 +61,25 @@ describe('modular agent center', () => {
     expect(box.getByText(answer.why)).toBeInTheDocument();
   });
 
+  it('turns the latest version of a module off and on again, and not one Jeeta holds', async () => {
+    const user = userEvent.setup();
+    const at = (version: number, held: unknown = null) => ({ module_id: 'content', version, newest: 2, lowest: 1, chosen: version === 2 ? null : version, held, versions: [{ version: 2, day: '2027-01-01', name: 'Everything at once', what: 'Names every problem.' }] });
+    const answer = { 'GET /api/workspace/modules': legacyModules, 'GET /api/workspace/modules/content/version': at(2), 'PUT /api/workspace/modules/content/version': at(1) };
+    const calls = mockFetch(answers(answer));
+    const shown = renderAt('/modules/content');
+    const box = await screen.findByRole('region', { name: /^Versions/ });
+    await user.click(within(box).getByRole('button', { name: 'Turn off: Everything at once' }));
+    expect(await within(box).findByText('Version 1 in use')).toBeInTheDocument();
+    await user.click(within(box).getByRole('button', { name: 'Turn on: Everything at once' }));
+    await waitFor(() => expect(calls.filter(c => c.method === 'PUT').map(c => c.body)).toEqual([{ version: 1 }, { version: null }]));
+    shown.unmount();
+    mockFetch(answers({ ...answer, 'GET /api/workspace/modules/content/version': { ...at(1, { version: 1, why: 'Too long', at: '2027-01-01T08:00:00Z' }), chosen: null } }));
+    renderAt('/modules/content');
+    const held = await screen.findByRole('region', { name: /^Versions/ });
+    expect(within(held).getByText('Jeeta keeps it off: Too long')).toBeInTheDocument();
+    expect(within(held).queryByRole('button')).toBeNull();
+  });
+
   it('puts an earlier state of a module back after showing what it does, and offers to undo it', async () => {
     const user = userEvent.setup();
     const snapshot = (id: string, cause: string) => ({ id, module_id: 'strategy', cause, taken_at: '2027-01-01T08:00:00Z', expires_at: '2027-01-31T08:00:00Z', rows: 7 });

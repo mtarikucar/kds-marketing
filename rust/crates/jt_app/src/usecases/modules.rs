@@ -265,6 +265,10 @@ pub(crate) struct Registry {
     /// chose: the daily ones stand there ([`Registry::pinned`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pinned: Option<Vec<String>>,
+    /// The version each module stays at here (`usecases::releases`); one that is not named is at its
+    /// newest.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) versions: BTreeMap<String, u32>,
     /// On which of a module's topics a source linked to it stands (`usecases::places`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) places: Vec<super::places::Place>,

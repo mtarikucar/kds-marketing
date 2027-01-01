@@ -1040,6 +1040,14 @@ impl WorkspaceRepo for MemTenant {
                 .map(|(_, v)| v.clone()))
         })
     }
+    async fn module_holds(&mut self) -> Result<Vec<jt_app::ports::ModuleHold>, AppError> {
+        self.call(|t| {
+            let ws = t.ws;
+            let mut holds = t.state().module_holds.clone();
+            holds.retain(|h| h.for_workspace_id.is_none_or(|of| of == ws));
+            Ok(holds)
+        })
+    }
     async fn save_module_registry(&mut self, data: serde_json::Value) -> Result<(), AppError> {
         self.call(|t| {
             let ws = t.ws;

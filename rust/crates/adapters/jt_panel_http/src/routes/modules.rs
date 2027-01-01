@@ -12,6 +12,7 @@ use jt_app::usecases::guide::{self, CloseInput, GuideOut};
 use jt_app::usecases::modules::{self, InstallInput, ModulesOut, PinInput, UpdateInput};
 use jt_app::usecases::quality;
 use jt_app::usecases::records::{self, PutBackOut, ReadInput, SnapshotsOut};
+use jt_app::usecases::releases::{self, HoldInput, HoldsOut, VersionInput, VersionsOut};
 use uuid::Uuid;
 pub async fn list(
     State(s): State<AppState>,
@@ -122,6 +123,29 @@ pub async fn put_back(
     ApiPath(id): ApiPath<Uuid>,
 ) -> Result<Json<PutBackOut>, ApiError> {
     Ok(Json(records::put_back(&s.deps, &c, id).await?))
+}
+pub async fn versions(
+    State(s): State<AppState>,
+    WorkspaceCtx(c): WorkspaceCtx,
+    ApiPath(id): ApiPath<String>,
+) -> Result<Json<VersionsOut>, ApiError> {
+    Ok(Json(releases::versions(&s.deps, &c, &id).await?))
+}
+pub async fn version_set(
+    State(s): State<AppState>,
+    WorkspaceCtx(c): WorkspaceCtx,
+    ApiPath(id): ApiPath<String>,
+    ApiJson(body): ApiJson<VersionInput>,
+) -> Result<Json<VersionsOut>, ApiError> {
+    Ok(Json(releases::version_set(&s.deps, &c, &id, body).await?))
+}
+pub async fn version_hold(
+    State(s): State<AppState>,
+    WorkspaceCtx(c): WorkspaceCtx,
+    ApiPath(id): ApiPath<String>,
+    ApiJson(body): ApiJson<HoldInput>,
+) -> Result<Json<HoldsOut>, ApiError> {
+    Ok(Json(releases::version_hold(&s.deps, &c, &id, body).await?))
 }
 pub async fn records_read(
     State(s): State<AppState>,

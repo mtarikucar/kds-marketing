@@ -4,9 +4,10 @@
 use async_trait::async_trait;
 use jt_app::error::AppError;
 use jt_app::ports::setup::SetupState;
-use jt_app::ports::{GuideFacts, WorkspaceRepo, WorkspaceRow};
+use jt_app::ports::{GuideFacts, ModuleHold, WorkspaceRepo, WorkspaceRow};
 use jt_inbox::PersonId;
 use jt_tenancy::{Email, SystemRole, WorkspaceId, WorkspaceStatus};
+use sqlx::PgConnection;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -179,6 +180,68 @@ pub(crate) async fn member_count(
     .map_err(|e| map_sqlx(e, "count workspace members"))
 }
 
+/// The holds `ws` is under, or every one.
+pub(crate) async fn module_holds(
+    conn: &mut PgConnection,
+    ws: Option<WorkspaceId>,
+) -> Result<Vec<ModuleHold>, AppError> {
+    let rows: Vec<(String, Option<Uuid>, i32, String, OffsetDateTime)> = sqlx::query_as(
+        "select module_id,for_workspace_id,version,why,at from module_holds \
+         where $1::uuid is null or for_workspace_id is null or for_workspace_id=$1",
+    )
+    .bind(ws.map(|ws| ws.as_uuid()))
+    .fetch_all(conn)
+    .await
+    .map_err(|e| map_sqlx(e, "read the held modules"))?;
+    rows.into_iter()
+        .map(|(module_id, for_ws, version, why, at)| {
+            Ok(ModuleHold {
+                module_id,
+                for_workspace_id: for_ws.map(WorkspaceId),
+                version: u32::try_from(version)
+                    .map_err(|_| AppError::internal("a held module's version"))?,
+                why,
+                at,
+            })
+        })
+        .collect()
+}
+
+pub(crate) async fn hold_module(conn: &mut PgConnection, h: &ModuleHold) -> Result<(), AppError> {
+    sqlx::query(
+        "insert into module_holds (module_id,for_workspace_id,version,why,at) \
+         values ($1,$2,$3,$4,$5) \
+         on conflict (module_id,coalesce(for_workspace_id,'00000000-0000-0000-0000-000000000000')) \
+         do update set version=$3,why=$4,at=$5",
+    )
+    .bind(&h.module_id)
+    .bind(h.for_workspace_id.map(|ws| ws.as_uuid()))
+    .bind(i32::try_from(h.version).map_err(|_| AppError::internal("a held module's version"))?)
+    .bind(&h.why)
+    .bind(h.at)
+    .execute(conn)
+    .await
+    .map_err(|e| map_sqlx(e, "hold a module"))?;
+    Ok(())
+}
+
+pub(crate) async fn unhold_module(
+    conn: &mut PgConnection,
+    module: &str,
+    ws: Option<WorkspaceId>,
+) -> Result<(), AppError> {
+    // archtest: platform-wide
+    sqlx::query(
+        "delete from module_holds where module_id=$1 and for_workspace_id is not distinct from $2",
+    )
+    .bind(module)
+    .bind(ws.map(|ws| ws.as_uuid()))
+    .execute(conn)
+    .await
+    .map_err(|e| map_sqlx(e, "let a module go on"))?;
+    Ok(())
+}
+
 #[async_trait]
 impl WorkspaceRepo for PgTenantRepos {
     async fn module_registry(&mut self) -> Result<Option<serde_json::Value>, AppError> {
@@ -188,6 +251,10 @@ impl WorkspaceRepo for PgTenantRepos {
             .fetch_optional(self.tx.conn())
             .await
             .map_err(|e| map_sqlx(e, "read module registry"))
+    }
+    async fn module_holds(&mut self) -> Result<Vec<ModuleHold>, AppError> {
+        let ws = self.workspace_id();
+        module_holds(self.tx.conn(), Some(ws)).await
     }
     async fn save_module_registry(&mut self, data: serde_json::Value) -> Result<(), AppError> {
         let ws = self.workspace_id();

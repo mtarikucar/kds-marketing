@@ -139,6 +139,11 @@ Bir yerleşik **Modülün**, geri konabilen kayıtlarının bir andaki hâli. He
 koymak eksik kaydı ekler, değişeni eski hâline çevirir; hiçbir şey silmez, göndermez.
 _Avoid_: yedek (bütün veritabanınındır), paket
 
+**Modül sürümü** (`module version`):
+Bir yerleşik **Modülün** yaptığı işteki tek değişiklik: 1, 2, 3… **Modül**, öbürleri ve program yerinde dururken önceki
+sürümüne döner ve yeniden ilerler; bunu işletme kendisi için, onaycı her yer ya da bir işletme için yapar.
+_Avoid_: Jeeta sürümü (bütün programın numarası), anlık görüntü (**Modülün** kayıtları)
+
 **Sabitlenen modül** (`pinned module`):
 Menüde herkes için duran **Modül**. Kalanı "Tümü"nün içindedir; sabitlemek **Modülün** yaptığı işi değiştirmez.
 _Avoid_: favori, kısayol

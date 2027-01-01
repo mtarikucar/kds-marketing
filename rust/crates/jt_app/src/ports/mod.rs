@@ -903,6 +903,18 @@ impl GuideFacts {
     pub const ENOUGH: u32 = 3;
 }
 
+/// One of Jeeta's modules kept from being at a newer version than `version`, everywhere or in one
+/// business (`usecases::releases`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModuleHold {
+    pub module_id: String,
+    pub for_workspace_id: Option<WorkspaceId>,
+    pub version: u32,
+    /// What the businesses it holds read.
+    pub why: String,
+    pub at: OffsetDateTime,
+}
+
 /// The workspace's own row.
 #[async_trait]
 pub trait WorkspaceRepo: Send + Sync {
@@ -910,6 +922,9 @@ pub trait WorkspaceRepo: Send + Sync {
     async fn module_registry(&mut self) -> Result<Option<serde_json::Value>, AppError>;
     /// Caller holds the workspace lock for read/modify/write.
     async fn save_module_registry(&mut self, data: serde_json::Value) -> Result<(), AppError>;
+    /// What the showcase's reviewer holds modules at here (`usecases::releases`): for everywhere
+    /// and for this business.
+    async fn module_holds(&mut self) -> Result<Vec<ModuleHold>, AppError>;
     /// What the workspace's records say about its modules' first steps (`usecases::guide`). A
     /// store that keeps no records answers none.
     async fn guide_facts(&mut self) -> Result<GuideFacts, AppError> {
@@ -2271,6 +2286,16 @@ pub trait PlatformRepos: Send + Sync {
     async fn showcase_stop(&mut self, stop: &showcase::Stop) -> Result<(), AppError>;
     /// Lets a stopped version run again.
     async fn showcase_unstop(&mut self, offer: Uuid, version: i32) -> Result<(), AppError>;
+    /// Every hold, of every business.
+    async fn module_holds(&mut self) -> Result<Vec<ModuleHold>, AppError>;
+    /// Holds a module, or says again at which version and why.
+    async fn module_hold(&mut self, hold: &ModuleHold) -> Result<(), AppError>;
+    /// Lets a module go on: everywhere (`None`) or in one business.
+    async fn module_unhold(
+        &mut self,
+        module: &str,
+        ws: Option<WorkspaceId>,
+    ) -> Result<(), AppError>;
     /// Who owns `ws`, and what the reviewer checked of it.
     async fn showcase_seller(&mut self, ws: WorkspaceId) -> Result<showcase::Seller, AppError>;
     /// Notes the reviewer's check of `ws`, or takes it back.

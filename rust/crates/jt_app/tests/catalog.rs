@@ -485,6 +485,9 @@ fn catalog_is_the_release_table() {
         ("modules.snapshots", Some("jeeta_modules_snapshots"), Some(("GET", "/api/workspace/modules/{module_id}/snapshots")), false, Risk::Read),
         ("modules.snapshot_take", Some("jeeta_modules_snapshot_take"), Some(("POST", "/api/workspace/modules/{module_id}/snapshots")), false, Risk::Write),
         ("modules.snapshot_check", Some("jeeta_modules_snapshot_check"), Some(("GET", "/api/workspace/snapshots/{snapshot_id}")), false, Risk::Read),
+        ("modules.versions", Some("jeeta_modules_versions"), Some(("GET", "/api/workspace/modules/{module_id}/version")), false, Risk::Read),
+        ("modules.version_set", None, Some(("PUT", "/api/workspace/modules/{module_id}/version")), true, Risk::Write),
+        ("modules.version_hold", None, Some(("PUT", "/api/workspace/modules/{module_id}/hold")), true, Risk::Write),
         ("modules.put_back", None, Some(("PUT", "/api/workspace/snapshots/{snapshot_id}")), true, Risk::Write),
         ("modules.records_read", None, Some(("GET", "/api/workspace/modules/{module_id}/records")), true, Risk::Read),
         ("modules.copy_remove", Some("jeeta_modules_copy_remove"), Some(("DELETE", "/api/workspace/copies/{copy_id}")), false, Risk::Write),
@@ -798,7 +801,7 @@ fn catalog_is_the_release_table() {
         ("panel.do", Some("jeeta_panel_do"), None, false, Risk::Destructive),
     ];
     assert_eq!(rows, expected);
-    assert_eq!(CATALOG.len(), 571);
+    assert_eq!(CATALOG.len(), 574);
     for uc in CATALOG {
         assert_eq!(uc.gate, if ["ads.campaign_update", "ads.campaign_propose", "ads.campaign_approve", "ads.plan_submit", "ads.campaign_move", "ads.campaign_resume"].contains(&uc.id) || uc.id == "content.area_deliver" || uc.id == "content.delivery_accept" || uc.id == "content.own_make" || uc.id == "social.version_schedule" || uc.id == "social.post_plan" || uc.id == "social.time_check" || uc.id == "social.post_check" || uc.id == "inbox.send" || (uc.id.starts_with("studio.") && !["studio.brake", "studio.ledger", "studio.ledger_export", "studio.posting_policy_set"].contains(&uc.id) && !STUDIO_LIBRARY.contains(&uc.id)) || (uc.id.starts_with("calls.") && !["calls.policy_get", "calls.end", "calls.transfer"].contains(&uc.id) && !uc.id.starts_with("calls.bridge.") && !uc.id.starts_with("calls.line_")) || (uc.id.starts_with("prospects.") && !jt_app::catalog::OBJECTION_USE_CASES.contains(&uc.id)) || uc.id.starts_with("research.") || uc.id.starts_with("distribution.") || (uc.id.starts_with("outreach.") && !["outreach.campaigns_control", "outreach.enrollments_stop"].contains(&uc.id)) { GateMode::Gated } else { GateMode::Exempt }, "{}", uc.id);
     }

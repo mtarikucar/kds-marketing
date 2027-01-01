@@ -226,6 +226,32 @@ impl PlatformRepos for MemPlatform {
             Ok(())
         })
     }
+    async fn module_holds(&mut self) -> Result<Vec<jt_app::ports::ModuleHold>, AppError> {
+        Ok(self.state().module_holds.clone())
+    }
+    async fn module_hold(&mut self, hold: &jt_app::ports::ModuleHold) -> Result<(), AppError> {
+        self.module_unhold(&hold.module_id, hold.for_workspace_id)
+            .await?;
+        let hold = hold.clone();
+        self.call(|t| {
+            t.tx.write(move |s| s.module_holds.push(hold.clone()));
+            Ok(())
+        })
+    }
+    async fn module_unhold(
+        &mut self,
+        module: &str,
+        ws: Option<WorkspaceId>,
+    ) -> Result<(), AppError> {
+        let module = module.to_owned();
+        self.call(|t| {
+            t.tx.write(move |s| {
+                s.module_holds
+                    .retain(|h| (&h.module_id, h.for_workspace_id) != (&module, ws));
+            });
+            Ok(())
+        })
+    }
     async fn showcase_seller(
         &mut self,
         ws: WorkspaceId,
