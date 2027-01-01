@@ -9,9 +9,9 @@
 //!   row that went on or was decided on since (a work an agent holds, an idea somebody turned
 //!   down) is left and said, so that no finished or refused work starts again.
 //! - What a snapshot holds is never more than what can be put back, so no message and no person is
-//!   copied into one. Keys and the like leave in no way ([`without_secrets`]).
+//!   copied into one. Keys and the like leave in no way (`secret`).
 //!
-//! [`check`] and [`put_back`] are the same code; the check lets go of the transaction at the end.
+//! [`snapshot_check`] and [`put_back`] are the same code; the check lets go of the transaction at the end.
 //!
 //! The modules a business wrote itself or took from the store keep their records in a file of
 //! their own ([`crate::ports::own_code`]): they are read out here too, and only Jeeta's own modules
