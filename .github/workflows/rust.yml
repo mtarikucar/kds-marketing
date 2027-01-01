@@ -532,7 +532,7 @@ jobs:
             exit 1
           fi
           grep '^PASS [a-z_]*$' "$private_log" > restore-drill-report.txt
-          test "$(wc -l < restore-drill-report.txt)" -eq 10
+          test "$(wc -l < restore-drill-report.txt)" -eq 11
           cat restore-drill-report.txt
       - uses: actions/upload-artifact@v4
         with:
