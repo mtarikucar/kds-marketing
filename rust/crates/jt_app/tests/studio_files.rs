@@ -1,4 +1,5 @@
-use jt_app::usecases::studio::files::validate_upload;
+use jt_app::usecases::materials;
+use jt_app::usecases::materials::files::validate_upload;
 use jt_studio::MediaUpload;
 #[test]
 fn media_mime_and_25mb_200mb_boundaries() {
@@ -26,7 +27,7 @@ fn media_mime_and_25mb_200mb_boundaries() {
 /// D17).
 #[test]
 fn a_pdf_is_stored_up_to_20mb_and_is_no_medium() {
-    use jt_app::usecases::studio::files::{PDF, PDF_LIMIT, is_media, limit, media_limit};
+    use jt_app::usecases::materials::files::{PDF, PDF_LIMIT, is_media, limit, media_limit};
     let mut bytes = vec![0; PDF_LIMIT as usize];
     bytes[..5].copy_from_slice(b"%PDF-");
     let mut u = MediaUpload {
@@ -59,9 +60,9 @@ fn a_pdf_is_stored_up_to_20mb_and_is_no_medium() {
 mod support;
 use jt_app::{
     ports::{UnitOfWork, files::FileStore, studio::*},
-    usecases::studio::{
-        files::{FileStreamInput, StreamOut, cleanup_files, file_stream, file_upload},
-        pieces::piece_submit,
+    usecases::{
+        content::pieces::piece_submit,
+        materials::files::{FileStreamInput, StreamOut, cleanup_files, file_stream, file_upload},
     },
 };
 use jt_testkit::fakes::{FIXED_NOW, FixedClock, files::MemoryFiles};
@@ -501,7 +502,7 @@ impl FileStore for Recording {
 #[tokio::test]
 async fn a_tiktok_video_goes_by_signed_url_only_behind_the_switch() {
     use base64::{Engine, engine::general_purpose::STANDARD};
-    use jt_app::usecases::studio::files::{
+    use jt_app::usecases::materials::files::{
         PROVIDER_URL_LIFETIME, TIKTOK_PULL_WINDOW, resolve_typed_media, resolve_uploads,
     };
     let mut w = support::world().await;
@@ -555,7 +556,7 @@ async fn a_tiktok_video_goes_by_signed_url_only_behind_the_switch() {
 /// held whole.
 #[test]
 fn a_quicktime_video_is_stored_up_to_200mb_and_is_a_source_only() {
-    use jt_app::usecases::studio::files::{
+    use jt_app::usecases::materials::files::{
         QUICKTIME, VIDEO_LIMIT, is_media, limit, media_limit, source_only, validate_head,
     };
     let check = |bytes: Vec<u8>, mime: &str| {
@@ -659,7 +660,7 @@ fn finished(out: StreamOut) -> jt_app::ports::files::StoredFile {
 /// key answers the file stored the first time without reading its body again.
 #[tokio::test]
 async fn a_persons_stream_is_stored_checked_and_replayed_by_its_key() {
-    use jt_app::usecases::studio::files::QUICKTIME;
+    use jt_app::usecases::materials::files::QUICKTIME;
     let mut w = support::world().await;
     let files = Arc::new(MemoryFiles::default());
     w.d.files = files.clone();
@@ -748,7 +749,7 @@ async fn a_persons_stream_is_stored_checked_and_replayed_by_its_key() {
 #[tokio::test]
 async fn a_stream_is_refused_for_its_type_name_and_size() {
     use jt_app::error::ErrorCode;
-    use jt_app::usecases::studio::files::{IMAGE_LIMIT, VIDEO_LIMIT};
+    use jt_app::usecases::materials::files::{IMAGE_LIMIT, VIDEO_LIMIT};
     let mut w = support::world().await;
     let files = Arc::new(MemoryFiles::default());
     w.d.files = files.clone();
@@ -873,7 +874,7 @@ async fn a_stream_is_a_persons_with_materials_work() {
 /// refused by name, before its file is read (design 2026-11-29 §5.6.6).
 #[tokio::test]
 async fn a_piece_never_shows_a_quicktime_video() {
-    use jt_app::usecases::studio::files::QUICKTIME;
+    use jt_app::usecases::materials::files::QUICKTIME;
     let mut w = support::world().await;
     w.d.files = Arc::new(MemoryFiles::default());
     let mov = file_stream(
@@ -918,11 +919,7 @@ fn movie(n: usize) -> Vec<u8> {
 fn part(key: &str, total: u64, start: u64, end: u64) -> FileStreamInput {
     FileStreamInput {
         content_range: Some(format!("bytes {start}-{end}/{total}")),
-        ..stream_input(
-            key,
-            "IMG_0002.MOV",
-            jt_app::usecases::studio::files::QUICKTIME,
-        )
+        ..stream_input(key, "IMG_0002.MOV", materials::files::QUICKTIME)
     }
 }
 
@@ -930,16 +927,12 @@ fn part(key: &str, total: u64, start: u64, end: u64) -> FileStreamInput {
 fn ask(key: &str, total: u64) -> FileStreamInput {
     FileStreamInput {
         content_range: Some(format!("bytes */{total}")),
-        ..stream_input(
-            key,
-            "IMG_0002.MOV",
-            jt_app::usecases::studio::files::QUICKTIME,
-        )
+        ..stream_input(key, "IMG_0002.MOV", materials::files::QUICKTIME)
     }
 }
 
 fn received(received: u64, total: u64) -> StreamOut {
-    StreamOut::Received(jt_app::usecases::studio::files::Received { received, total })
+    StreamOut::Received(materials::files::Received { received, total })
 }
 
 /// A world whose files are kept in memory, and the store.
@@ -982,7 +975,7 @@ fn refusal(e: &jt_app::error::AppError) -> (jt_app::error::ErrorCode, String, Op
 /// answers that file, whatever part or question comes, and reads nothing.
 #[tokio::test]
 async fn a_file_is_sent_in_two_or_three_parts() {
-    use jt_app::usecases::studio::files::QUICKTIME;
+    use jt_app::usecases::materials::files::QUICKTIME;
     let (w, files) = parts_world().await;
     let bytes = movie(1000);
     let first = file_stream(
@@ -1177,7 +1170,7 @@ async fn a_part_continues_exactly_where_the_held_bytes_end() {
 #[tokio::test]
 async fn a_part_is_bounded_before_and_while_it_is_read() {
     use jt_app::error::ErrorCode::{Conflict, Validation};
-    use jt_app::usecases::studio::files::{IMAGE_LIMIT, PART_LIMIT, VIDEO_LIMIT};
+    use jt_app::usecases::materials::files::{IMAGE_LIMIT, PART_LIMIT, VIDEO_LIMIT};
     let (w, files) = parts_world().await;
     let fields = |e: &jt_app::error::AppError| {
         (
@@ -1348,7 +1341,7 @@ async fn a_part_is_bounded_before_and_while_it_is_read() {
 /// workspaces.
 #[tokio::test]
 async fn an_upload_is_its_persons_under_its_key() {
-    use jt_app::usecases::studio::files::upload_id;
+    use jt_app::usecases::materials::files::upload_id;
     let (w, _) = parts_world().await;
     let bytes = movie(1000);
     file_stream(
@@ -1411,7 +1404,7 @@ async fn an_upload_is_its_persons_under_its_key() {
 /// for in a day goes, at the next first part or at the file cleanup job, and no longer counts.
 #[tokio::test]
 async fn open_uploads_are_capped_and_stale_ones_go() {
-    use jt_app::usecases::studio::files::{
+    use jt_app::usecases::materials::files::{
         MAX_OPEN_UPLOADS_PER_PERSON, MAX_OPEN_UPLOADS_PER_WORKSPACE,
     };
     let (mut w, files) = parts_world().await;
@@ -1590,7 +1583,7 @@ async fn the_caps_hold_under_first_parts_at_once() {
 #[tokio::test]
 async fn a_complete_upload_is_finished_by_its_next_request() {
     use jt_app::ports::files::StagedUpload;
-    use jt_app::usecases::studio::files::{QUICKTIME, promoted_id, upload_id};
+    use jt_app::usecases::materials::files::{QUICKTIME, promoted_id, upload_id};
     let (w, files) = parts_world().await;
     let bytes = movie(1000);
     for (key, input) in [
@@ -1633,7 +1626,7 @@ async fn a_complete_upload_is_finished_by_its_next_request() {
 /// adopts it without reading a byte: the same file, recorded once.
 #[tokio::test]
 async fn a_promoted_file_whose_record_failed_is_adopted_on_retry() {
-    use jt_app::usecases::studio::files::{promoted_id, upload_id};
+    use jt_app::usecases::materials::files::{promoted_id, upload_id};
     let (w, files) = parts_world().await;
     let bytes = movie(1000);
     file_stream(
@@ -1685,7 +1678,7 @@ async fn a_promoted_file_whose_record_failed_is_adopted_on_retry() {
 #[tokio::test]
 async fn a_part_being_written_is_busy_from_its_start() {
     use jt_app::error::ErrorCode::Conflict;
-    use jt_app::usecases::studio::files::file_stream_abort;
+    use jt_app::usecases::materials::files::file_stream_abort;
     let (w, files) = parts_world().await;
     let bytes = movie(1000);
     file_stream(
@@ -1795,7 +1788,7 @@ async fn first_parts_of_one_key_at_once_never_mix() {
 /// theirs alone, and a file the key finished stays.
 #[tokio::test]
 async fn an_upload_given_up_goes() {
-    use jt_app::usecases::studio::files::{AbortOut, file_stream_abort};
+    use jt_app::usecases::materials::files::{AbortOut, file_stream_abort};
     let (w, files) = parts_world().await;
     let bytes = movie(1000);
     let begin = |key: String| {
@@ -1959,7 +1952,7 @@ impl jt_app::ports::files::ByteSource for Steady {
 /// (with a word to send smaller parts). Nothing of a refused one is kept.
 #[tokio::test(start_paused = true)]
 async fn a_streamed_request_is_bounded_in_time() {
-    use jt_app::usecases::studio::files::{
+    use jt_app::usecases::materials::files::{
         STREAM_DEADLINE, STREAM_IDLE, STREAM_RATE_FLOOR, STREAM_RATE_GRACE,
     };
     let (w, files) = parts_world().await;
@@ -2086,7 +2079,7 @@ async fn a_streamed_request_is_bounded_in_time() {
 #[tokio::test]
 async fn an_mp4_whose_major_brand_is_quicktimes_is_refused_coming_in() {
     use base64::{Engine, engine::general_purpose::STANDARD};
-    use jt_app::usecases::studio::files::QUICKTIME;
+    use jt_app::usecases::materials::files::QUICKTIME;
     let (w, files) = parts_world().await;
     let mut mov = ftyp(b"qt  ", &[*b"isom", *b"qt  "]);
     mov.resize(5000, 7);
@@ -2247,7 +2240,7 @@ async fn a_finished_upload_answers_only_its_person() {
 /// same.
 #[tokio::test]
 async fn a_staged_upload_never_stops_the_cleanup() {
-    use jt_app::usecases::studio::files::upload_id;
+    use jt_app::usecases::materials::files::upload_id;
     let (mut w, f, files) = uploaded_in().await;
     publish(&w, FIXED_NOW, "first").await;
     let bytes = movie(1000);
@@ -2277,7 +2270,7 @@ async fn a_staged_upload_never_stops_the_cleanup() {
 #[tokio::test]
 async fn a_promoted_file_is_adopted_only_as_the_file_it_is() {
     use jt_app::error::ErrorCode::Conflict;
-    use jt_app::usecases::studio::files::{promoted_id, upload_id};
+    use jt_app::usecases::materials::files::{promoted_id, upload_id};
     let (w, files) = parts_world().await;
     let bytes = movie(1000);
     file_stream(

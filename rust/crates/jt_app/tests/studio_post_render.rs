@@ -8,10 +8,14 @@ mod acceptance;
 use acceptance::{publishing_world, world::World};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use image::{ImageBuffer, Rgb, RgbImage};
+use jt_app::usecases::social;
 use jt_app::{
     ctx::Ctx,
     error::{AppError, ErrorCode},
-    usecases::studio::{files, library, projects, render},
+    usecases::{
+        content::{projects, render},
+        materials::{files, library},
+    },
 };
 use jt_studio::compose::{BrandTokens, COMPOSED_AI_GENERATOR, Color};
 use jt_studio::*;
@@ -1794,7 +1798,7 @@ async fn a_composition_a_later_release_made_follows_every_rule() {
     }
 
     // No trigger counts it: the planner asks for no content made of it.
-    jt_app::usecases::studio::planner::plan(&w.d, w.f.ws, w.ctx.now + time::Duration::hours(3))
+    social::planner::plan(&w.d, w.f.ws, w.ctx.now + time::Duration::hours(3))
         .await
         .unwrap();
     assert!(

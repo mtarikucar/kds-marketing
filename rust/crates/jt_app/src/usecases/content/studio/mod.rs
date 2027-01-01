@@ -48,10 +48,7 @@ use crate::{
         studio_edits::{EditLogRow, EditRecord},
         studio_runs::{MAX_RUN_PAGE, RunRow},
     },
-    usecases::{
-        Deps, ledger_entry,
-        studio::{library, projects},
-    },
+    usecases::{Deps, content::projects, ledger_entry, materials::library},
 };
 
 use nodes::Pipeline;

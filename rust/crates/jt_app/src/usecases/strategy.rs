@@ -58,11 +58,11 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 use uuid::Uuid;
 
-use super::studio::owner_request;
 use super::{Deps, acting_user, invalid, keyset_cursor, ledger_entry};
 use crate::ctx::Ctx;
 use crate::error::{AppError, ErrorCode};
 use crate::ports::{ChannelCatalog, MAX_CONSULTATION_PAGE, StrategyArchivedHook, TenantRepos};
+use crate::usecases::content::owner_request;
 
 const NO_SUCH_VERSION: &str = "no such strategy version";
 

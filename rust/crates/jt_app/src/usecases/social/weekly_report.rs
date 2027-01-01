@@ -24,6 +24,7 @@ use jt_tenancy::WorkspaceId;
 use time::{Date, Duration, OffsetDateTime, Weekday};
 
 use super::posts as post_rules;
+use super::watch;
 use crate::error::AppError;
 use crate::ports::connectors::{ACCOUNT_MAIL_SCOPE, MailMessage};
 use crate::ports::studio::SlotQuery;
@@ -31,7 +32,6 @@ use crate::ports::{CapabilityFilter, TenantRepos};
 use crate::usecases::content::posts::{first_line, platform_name};
 use crate::usecases::inbox::notices::{SEND_TIMEOUT, recipients};
 use crate::usecases::results::facts::{self, Week};
-use crate::usecases::social::watch;
 use crate::usecases::{Deps, modules, plural};
 
 /// The local hour of Monday it goes out from.
@@ -211,7 +211,7 @@ pub(crate) async fn mail_post_taken_back(
 }
 
 /// Tells the same people that a post Jeeta published is no longer on its account
-/// (`social::watch`): they may have taken it down, or the platform did.
+/// (`super::watch`): they may have taken it down, or the platform did.
 pub(crate) async fn mail_published_removed(
     d: &Deps,
     ws: WorkspaceId,

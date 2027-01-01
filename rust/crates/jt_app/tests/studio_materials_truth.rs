@@ -10,12 +10,11 @@ use jt_app::{
     error::{AppError, ErrorCode},
     ports::UnitOfWork,
     usecases::{
+        content::pieces::{PieceInput, piece_submit},
         inbox::people,
-        studio::{
-            materials::{MaterialCheckReleaseInput, material_check_release},
-            pieces::{PieceInput, piece_submit},
-            publish, work,
-        },
+        materials::gate::{MaterialCheckReleaseInput, material_check_release},
+        social::publish,
+        studio::work,
     },
 };
 use jt_ledger::Actor;

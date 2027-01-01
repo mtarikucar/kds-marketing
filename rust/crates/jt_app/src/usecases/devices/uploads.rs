@@ -1,6 +1,6 @@
 //! The upload turns: how many uploads a workspace stores at once, in pools of their own. A device
 //! bridge's (`bridge::files`) screenshots and pulled files, and a person's streamed files and
-//! parts (`studio::files::file_stream`): a workspace's slow pulls never hold up another
+//! parts (`materials::files::file_stream`): a workspace's slow pulls never hold up another
 //! workspace's uploads, nor its own screenshots, and a person's large videos never hold up a
 //! bridge. An upload that gets no turn within [`UploadLimits::turn_wait`] is answered at once with
 //! a status the client tries again (`503`), not held; a body that sends nothing for

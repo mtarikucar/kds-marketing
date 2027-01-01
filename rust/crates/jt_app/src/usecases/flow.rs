@@ -35,6 +35,7 @@
 //! need `flow.work` and an installed module, and an agent only for a module it is assigned to
 //! (or one with no agents assigned).
 
+use crate::usecases::social;
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
@@ -1506,7 +1507,7 @@ async fn put_down(
     }
     let request_key = input.request_key.trim().to_owned();
     let row = FlowRecordRow {
-        id: super::studio::planner::stable_id(
+        id: social::planner::stable_id(
             ctx.workspace_id,
             &format!("flow.record:{producer}:{request_key}"),
         ),
@@ -2230,7 +2231,7 @@ pub(crate) async fn put_record(
         json!({})
     };
     let row = FlowRecordRow {
-        id: super::studio::planner::stable_id(
+        id: social::planner::stable_id(
             ctx.workspace_id,
             &format!("flow.record:{producer}:{request_key}"),
         ),

@@ -15,7 +15,8 @@ use crate::{
         Deps,
         connector::{adapter_public, open_credential},
         content::delivery::subject_of,
-        studio::{chain, files, materials},
+        materials::{files, gate},
+        studio::chain,
     },
 };
 use jt_capability::{Capability, CapabilityId, StoredStatus};
@@ -1131,14 +1132,14 @@ pub(crate) async fn ad_findings(
     };
     let truth = if !shown.is_empty() {
         let subject = subject_of(&shown);
-        let (hard, truth) = materials::check_content(r, &shown, &subject, &said, now).await?;
+        let (hard, truth) = gate::check_content(r, &shown, &subject, &said, now).await?;
         findings.extend(hard.into_iter().map(|f| {
             json!({"field": format!("{at}.material_ids"), "kind": "material",
                    "reason": f.code, "material_id": f.material_id})
         }));
         truth
     } else if !rules.image || ad.format == AdFormat::ExistingPost {
-        materials::check_texts(r, &said, now).await?
+        gate::check_texts(r, &said, now).await?
     } else {
         Vec::new()
     };

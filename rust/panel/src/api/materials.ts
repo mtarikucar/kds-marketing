@@ -3,7 +3,7 @@ import { request, seg } from './client';
 // The materials library of Growth Studio ("Materyaller", spec 2026-11-03 §4, §5.2): olays,
 // materials and their tags, the calendar, the materials policy and the çekim listesi. Shapes are
 // the serde forms of `jt_studio` (olay, material, calendar, shoot, eligibility, selection) and of
-// `jt_app::usecases::studio::library`. Calendar days are `YYYY-MM-DD`; instants RFC 3339.
+// `jt_app::usecases::materials::library`. Calendar days are `YYYY-MM-DD`; instants RFC 3339.
 
 /** `jt_studio::OlayKind`, every variant. */
 export const OLAY_KINDS = ['workshop', 'order', 'season', 'special_day', 'product_shoot', 'other'] as const;

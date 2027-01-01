@@ -1,4 +1,4 @@
-//! The shoot page (`jt_app::usecases::studio::shoot_page`), `/api/shoot/{token}`: for whoever
+//! The shoot page (`materials::shoot_page`), `/api/shoot/{token}`: for whoever
 //! holds the link (`/api/studio/shoot-link` opens it), and it reads no session. Every answer is `Cache-Control: no-store`.
 
 use axum::Json;
@@ -6,8 +6,8 @@ use axum::extract::State;
 use axum::http::{HeaderMap, HeaderValue, header};
 use axum::response::{IntoResponse, Response};
 use jt_app::ports::materials::ShootRequestId;
-use jt_app::usecases::studio::files::StreamOut;
-use jt_app::usecases::studio::shoot_page::{self, ShootPageSendInput};
+use jt_app::usecases::materials::files::StreamOut;
+use jt_app::usecases::materials::shoot_page::{self, ShootPageSendInput};
 
 use serde_json::json;
 

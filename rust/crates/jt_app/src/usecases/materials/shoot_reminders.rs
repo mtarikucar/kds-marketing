@@ -16,11 +16,11 @@ use jt_tenancy::WorkspaceId;
 use time::{Date, OffsetDateTime};
 
 use super::library::{ShootRow, to_film};
-use super::posts as post_rules;
-use super::weekly_report::mail_all;
 use crate::error::AppError;
 use crate::usecases::content::posts::first_line;
 use crate::usecases::inbox::notices::recipients;
+use crate::usecases::social::posts as post_rules;
+use crate::usecases::social::weekly_report::mail_all;
 use crate::usecases::{Deps, modules};
 
 /// The local hours reminders go out between.

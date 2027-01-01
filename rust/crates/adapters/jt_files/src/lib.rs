@@ -23,12 +23,14 @@ use jt_app::{
             StagedUpload, StoredFile, StreamedFile, StreamedPart, stage_conflict,
         },
     },
-    usecases::files::{
-        DEVICE_FILE_LIMIT, HEAD_BYTES, OCTET_STREAM, STORED_LIMIT, filename_ok, stored_limit,
-        streams, validate_stored, validate_stored_head,
+    usecases::{
+        files::{
+            DEVICE_FILE_LIMIT, HEAD_BYTES, OCTET_STREAM, STORED_LIMIT, filename_ok, stored_limit,
+            streams, validate_stored, validate_stored_head,
+        },
+        inbox::media::SENT_TYPES,
+        materials::files::invalid,
     },
-    usecases::inbox::media::SENT_TYPES,
-    usecases::studio::files::invalid,
 };
 use jt_studio::FileId;
 use jt_tenancy::WorkspaceId;

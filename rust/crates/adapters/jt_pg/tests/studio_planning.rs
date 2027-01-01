@@ -1,4 +1,5 @@
-use jt_app::{ctx::Ctx, ports::UnitOfWork, usecases::studio::trends};
+use jt_app::usecases::social;
+use jt_app::{ctx::Ctx, ports::UnitOfWork, usecases::social::trends};
 use jt_pg::PgUnitOfWork;
 use jt_tenancy::SystemRole;
 use jt_testkit::{
@@ -118,18 +119,8 @@ async fn pending_and_planning_read_all_stored_positions() {
         .unwrap();
     // The first run retires the weekly quotas' ready slot, once (spec 2026-11-03 D34); the
     // fixture's hypothesis has no organic cadence, so no trigger asks for anything.
-    assert_eq!(
-        jt_app::usecases::studio::planner::plan(&d, f.ws, FIXED_NOW)
-            .await
-            .unwrap(),
-        1
-    );
-    assert_eq!(
-        jt_app::usecases::studio::planner::plan(&d, f.ws, FIXED_NOW)
-            .await
-            .unwrap(),
-        0
-    );
+    assert_eq!(social::planner::plan(&d, f.ws, FIXED_NOW).await.unwrap(), 1);
+    assert_eq!(social::planner::plan(&d, f.ws, FIXED_NOW).await.unwrap(), 0);
     let out = jt_app::usecases::studio::work::pending(&d, &ctx)
         .await
         .unwrap();
@@ -140,7 +131,10 @@ async fn pending_and_planning_read_all_stored_positions() {
 /// kept as the brand's, and erased like any material.
 #[tokio::test]
 async fn the_businesss_own_logo_is_set_and_erased() {
-    use jt_app::usecases::studio::{files, library, render};
+    use jt_app::usecases::{
+        content::render,
+        materials::{files, library},
+    };
     let db = TestDb::new().await;
     let uow = Arc::new(PgUnitOfWork::new(db.pool.clone()));
     let f = ready(uow.as_ref()).await;

@@ -4,6 +4,7 @@
 //! module the same triggers ask for posts as before (`studio_posts`).
 #[path = "support/studio.rs"]
 mod support;
+use jt_app::usecases::{content, social};
 use jt_app::{
     ports::{
         UnitOfWork,
@@ -12,8 +13,11 @@ use jt_app::{
         production_projects::*,
     },
     usecases::{
-        ideas, modules,
-        studio::{library, planner, work as studio_work},
+        ideas,
+        materials::library,
+        modules,
+        social::planner,
+        studio::work as studio_work,
         work::{self, WorkKind},
     },
 };
@@ -272,7 +276,7 @@ async fn without_the_social_module_materials_still_open_areas_and_no_channel_is_
 
 /// A content a person opened, with `materials` as its sources.
 async fn content_of(w: &World, key: &str, materials: &[&Material]) -> ProductionProject {
-    jt_app::usecases::studio::projects::project_create(
+    content::projects::project_create(
         &w.d,
         &w.ctx,
         serde_json::from_value(json!({"request_key":key,"brief":"Haftanın paylaşımı",
@@ -286,7 +290,7 @@ async fn content_of(w: &World, key: &str, materials: &[&Material]) -> Production
 /// Adds `materials` to area `p`'s sources, as an agent does with `studio.project_materials`.
 async fn attach(w: &World, p: &ProductionProject, materials: &[&Material]) -> ProductionProject {
     let a = agent_at(w, w.ctx.now);
-    jt_app::usecases::studio::projects::project_materials(
+    content::projects::project_materials(
         &w.d,
         &a,
         serde_json::from_value(json!({"project_id":p.id,"expected_revision":p.revision,
@@ -378,7 +382,7 @@ async fn a_mixed_batch_asks_for_its_new_images_and_an_archived_content_keeps_its
     let fresh = material(&w, &o, minutes(1)).await;
     content_of(&w, "holder", &[&used]).await;
     let closed = content_of(&w, "closed", &[&archived]).await;
-    jt_app::usecases::studio::projects::project_update(
+    content::projects::project_update(
         &w.d,
         &w.ctx,
         serde_json::from_value(
@@ -389,7 +393,7 @@ async fn a_mixed_batch_asks_for_its_new_images_and_an_archived_content_keeps_its
     .await
     .unwrap();
     let left = content_of(&w, "left", &[&removed]).await;
-    jt_app::usecases::studio::projects::project_materials(
+    content::projects::project_materials(
         &w.d,
         &w.ctx,
         serde_json::from_value(
@@ -579,7 +583,7 @@ async fn a_channel_the_plan_reaches_soon_is_not_quiet() {
 /// is closed, replaced, or its opener loses the role.
 #[tokio::test]
 async fn anyone_with_the_link_sends_a_shoot_from_their_phone() {
-    use jt_app::usecases::studio::{
+    use jt_app::usecases::materials::{
         files::{FileStreamInput, QUICKTIME, StreamOut},
         shoot_page::*,
     };
@@ -752,7 +756,7 @@ async fn anyone_with_the_link_sends_a_shoot_from_their_phone() {
 /// no idea uses can carry.
 #[tokio::test]
 async fn good_files_nobody_uses_are_kept_as_spare_ideas() {
-    use jt_app::usecases::studio::outlook::PlanJob;
+    use jt_app::usecases::social::outlook::PlanJob;
     let w = content_world().await;
     let olay = workshop(&w).await;
     let agent = agent_at(&w, FIXED_NOW);
@@ -807,7 +811,7 @@ async fn good_files_nobody_uses_are_kept_as_spare_ideas() {
 /// that is ready to be made; the later day has time for a shoot.
 #[tokio::test]
 async fn a_near_day_without_a_photo_takes_a_later_idea_that_is_ready() {
-    use jt_app::usecases::studio::outlook::PlanJob;
+    use jt_app::usecases::social::outlook::PlanJob;
     let w = content_world().await;
     let olay = workshop(&w).await;
     let agent = agent_at(&w, FIXED_NOW);
@@ -847,10 +851,7 @@ async fn a_near_day_without_a_photo_takes_a_later_idea_that_is_ready() {
 }
 
 /// The pieces of the plan an agent is offered.
-async fn plan_jobs(
-    w: &World,
-    ctx: &jt_app::ctx::Ctx,
-) -> Vec<jt_app::usecases::studio::outlook::PlanJob> {
+async fn plan_jobs(w: &World, ctx: &jt_app::ctx::Ctx) -> Vec<social::outlook::PlanJob> {
     use jt_app::usecases::work::{self, WorkKind};
     work::pending(&w.d, ctx)
         .await
@@ -908,7 +909,7 @@ async fn an_agent_asks_for_three_shoots_a_week_at_most() {
 /// offered the nearest empty days, and which idea's shoot did not come in time, until all is right.
 #[tokio::test]
 async fn an_agent_is_asked_to_fill_the_weeks_ahead_and_to_move_what_was_not_shot() {
-    use jt_app::usecases::studio::outlook::PlanJob;
+    use jt_app::usecases::social::outlook::PlanJob;
     let w = content_world().await;
     let today = istanbul_day(FIXED_NOW);
     let agent = agent_at(&w, FIXED_NOW);
@@ -1026,7 +1027,7 @@ fn filled_theme(filled: &[time::Date], day: time::Date) -> Option<&'static str> 
 async fn the_week_is_reported_once_on_monday_morning_and_not_when_turned_off() {
     use jt_app::{
         ports::connectors::{ACCOUNT_MAIL_SCOPE, AccountMailbox, SendReceipt},
-        usecases::studio::weekly_report,
+        usecases::social::weekly_report,
     };
     use jt_connector::{ConnectorError, MailTls, Provider};
     use jt_testkit::fakes::{ConnectorCall, FakeAppConfig, ScriptedConnector, ScriptedRegistry};
@@ -1110,7 +1111,7 @@ async fn the_week_is_reported_once_on_monday_morning_and_not_when_turned_off() {
 async fn who_films_is_reminded_a_week_and_two_days_before() {
     use jt_app::{
         ports::connectors::{AccountMailbox, SendReceipt},
-        usecases::studio::{library, shoot_reminders::remind},
+        usecases::materials::{library, shoot_reminders::remind},
     };
     use jt_connector::{MailTls, Provider};
     use jt_testkit::fakes::{ConnectorCall, FakeAppConfig, ScriptedConnector, ScriptedRegistry};

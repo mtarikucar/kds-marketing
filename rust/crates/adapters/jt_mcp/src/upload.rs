@@ -1,5 +1,5 @@
 //! An agent's upload link on the MCP endpoint's origin: `PUT /mcp/upload/<token>`
-//! (`usecases::studio::upload_links`). No bearer: the token in the path is the capability, and the
+//! (`usecases::materials::upload_links`). No bearer: the token in the path is the capability, and the
 //! key that asked for the link is resolved again by the use case. The request's whole body is the
 //! file, read as a stream and bounded by the use case; the answer is `200` with the stored file,
 //! as `jeeta_studio_file_upload` answers it, or the structured error with its HTTP status.
@@ -13,8 +13,8 @@ use axum::routing::put;
 use futures_util::StreamExt;
 use jt_app::error::AppError;
 use jt_app::ports::files::ByteSource;
+use jt_app::usecases::materials::upload_links::{UPLOAD_ROUTE, upload_link_put};
 use jt_app::usecases::modules::MATERIALS;
-use jt_app::usecases::studio::upload_links::{UPLOAD_ROUTE, upload_link_put};
 use serde_json::json;
 
 use crate::McpState;

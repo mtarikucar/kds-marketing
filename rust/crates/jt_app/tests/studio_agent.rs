@@ -11,9 +11,10 @@ use jt_app::{
     error::{AppError, ErrorCode},
     ports::{AgentConnectionRow, UnitOfWork, files::StoredFile, production_projects::*},
     usecases::{
-        content::{self, studio},
-        copies, modules,
-        studio::{files, library, projects},
+        content::{self, projects, studio},
+        copies,
+        materials::{files, library},
+        modules,
         work::{self, WorkKind},
     },
 };
@@ -3138,7 +3139,7 @@ async fn share(w: &World, id: jt_studio::MaterialId) {
             .unwrap()
             .unwrap()
     };
-    jt_app::usecases::studio::library::material_permission(
+    jt_app::usecases::materials::library::material_permission(
         &w.d,
         &w.ctx,
         input(json!({"material_id": id, "expected_revision": m.revision,
@@ -3726,7 +3727,7 @@ async fn reachable_agent(w: &World) -> (jt_tenancy::ApiKeyId, Ctx) {
 /// The materials agent `a` completes its analysis of material `id`, `depicts` found: with none
 /// the person-upload rule shares it.
 async fn analyse(w: &World, a: &Ctx, id: jt_studio::MaterialId, depicts: &[&str]) {
-    use jt_app::usecases::studio::library;
+    use jt_app::usecases::materials::library;
     let m = {
         let mut t = w.uow.tenant(w.f.ws).await.unwrap();
         t.studio_materials()

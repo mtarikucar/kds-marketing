@@ -1,11 +1,13 @@
 //! Scheduling a project output uses the existing posting engine in the same transaction.
 //! A target date alone is a draft; only a canonical PlannedPost/Slot makes it scheduled.
-use super::{
-    files::{decode, encode, key},
-    planner::stable_id,
-    posts::{PackageProposalInput, PostOut, ProposedPost, posts_propose_locked},
-    projects,
-    work::gated,
+use crate::usecases::{
+    content::projects,
+    materials::files::{decode, encode, key},
+    social::{
+        planner::stable_id,
+        posts::{PackageProposalInput, PostOut, ProposedPost, posts_propose_locked},
+    },
+    studio::work::gated,
 };
 use crate::{
     ctx::Ctx,
@@ -95,7 +97,9 @@ pub async fn project_schedule(
         .ok_or_else(|| AppError::not_found("project output"))?;
     let output = &project.outputs[index];
     if output.slot_id.is_some() {
-        return Err(super::chain::refuse("project_output_already_scheduled"));
+        return Err(crate::usecases::studio::chain::refuse(
+            "project_output_already_scheduled",
+        ));
     }
     let capability_id = output
         .capability_id
@@ -115,7 +119,9 @@ pub async fn project_schedule(
                 .await?
                 .ok_or_else(|| AppError::not_found("material"))?;
             if current.erased_at.is_some() || current.revision != source.revision {
-                return Err(super::chain::refuse("project_source_changed"));
+                return Err(crate::usecases::studio::chain::refuse(
+                    "project_source_changed",
+                ));
             }
         }
     }
@@ -151,7 +157,9 @@ pub async fn project_schedule(
         .insert_package_request(request.clone())
         .await?
     {
-        return Err(super::chain::refuse("project_schedule_already_exists"));
+        return Err(crate::usecases::studio::chain::refuse(
+            "project_schedule_already_exists",
+        ));
     }
     let proposed = posts_propose_locked(
         d,

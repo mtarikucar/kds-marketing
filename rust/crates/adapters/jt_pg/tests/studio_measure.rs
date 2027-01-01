@@ -1,6 +1,7 @@
+use jt_app::usecases::results;
 use jt_app::{
     ports::{UnitOfWork, studio::*},
-    usecases::studio::measure::record,
+    usecases::results::measure::record,
 };
 use jt_pg::PgUnitOfWork;
 use jt_testkit::{
@@ -99,18 +100,8 @@ async fn measurement_correction_learning_and_retirement_are_atomic_in_postgres()
         .await
         .unwrap();
     r.commit().await.unwrap();
-    assert_eq!(
-        jt_app::usecases::studio::measure::measure_due(&d, f.ws)
-            .await
-            .unwrap(),
-        3
-    );
-    assert_eq!(
-        jt_app::usecases::studio::measure::measure_due(&d, f.ws)
-            .await
-            .unwrap(),
-        0
-    );
+    assert_eq!(results::measure::measure_due(&d, f.ws).await.unwrap(), 3);
+    assert_eq!(results::measure::measure_due(&d, f.ws).await.unwrap(), 0);
     let mut r = uow.tenant(f.ws).await.unwrap();
     let failed = r.studio().list_measurements().await.unwrap();
     assert!(failed.iter().all(|m| {

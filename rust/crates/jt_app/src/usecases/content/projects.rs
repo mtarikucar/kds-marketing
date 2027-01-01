@@ -1,5 +1,6 @@
 //! Durable production workspaces; target dates are drafts until linked to canonical post slots.
-use super::library;
+use crate::usecases::materials::library;
+use crate::usecases::social;
 use crate::{
     ctx::Ctx,
     error::AppError,
@@ -11,7 +12,7 @@ use crate::{
     },
     usecases::{
         Deps, hash_token, ledger_entry,
-        studio::files::{decode, encode, key},
+        materials::files::{decode, encode, key},
     },
 };
 use jt_capability::CapabilityId;
@@ -216,7 +217,7 @@ fn write(ctx: &Ctx) -> Result<(), AppError> {
 /// A tenant bundle of an active workspace for a use case whose own permission check has run.
 async fn open_checked(d: &Deps, ctx: &Ctx) -> Result<Box<dyn TenantRepos>, AppError> {
     let mut r = d.uow.tenant(ctx.workspace_id).await?;
-    super::chain::active(r.as_mut()).await?;
+    crate::usecases::studio::chain::active(r.as_mut()).await?;
     Ok(r)
 }
 pub(crate) async fn load(
@@ -827,7 +828,7 @@ pub async fn project_update(
     // Brought back: what its files missed while it was archived (a share, a deletion, an
     // erasure) is caught up, so it waits only for what still waits (§3.4.4).
     if was_archived && !p.archived {
-        crate::usecases::content::pending::prune(r.as_mut(), &mut p).await?;
+        super::pending::prune(r.as_mut(), &mut p).await?;
     }
     let p = save(r.as_mut(), ctx, p, "studio.project.updated").await?;
     if was_archived && !p.archived && p.needs_agent(ctx.now) {
@@ -912,7 +913,7 @@ pub async fn project_materials(
     }
     // Sources added or taken away may change an inferred kind: the studio keeps no record at a
     // node the production no longer draws (design 2026-11-29 §7.5).
-    crate::usecases::content::studio::settle_records(r.as_mut(), &mut p, ctx.now).await?;
+    super::studio::settle_records(r.as_mut(), &mut p, ctx.now).await?;
     let p = save(r.as_mut(), ctx, p, "studio.project.materials_changed").await?;
     if emptied && p.needs_agent(ctx.now) {
         let capture = p.requests.iter().any(|q| {
@@ -1030,7 +1031,7 @@ pub async fn project_request_update(
     p.requests[index].status = i.status;
     p.requests[index].material_ids = i.material_ids;
     p.requests[index].resolved_at = (i.status != RequestStatus::Open).then_some(ctx.now);
-    crate::usecases::content::studio::settle_records(r.as_mut(), &mut p, ctx.now).await?;
+    super::studio::settle_records(r.as_mut(), &mut p, ctx.now).await?;
     let p = save(r.as_mut(), ctx, p, "studio.project.request_updated").await?;
     // The last capture answered gives the area back to the agent.
     if i.status == RequestStatus::Done && p.needs_agent(ctx.now) {
@@ -1094,7 +1095,9 @@ pub async fn project_production(
             .iter()
             .any(|s| s.material_id == id && s.revision != m.revision)
         {
-            return Err(super::chain::refuse("project_source_changed"));
+            return Err(crate::usecases::studio::chain::refuse(
+                "project_source_changed",
+            ));
         }
         sources.push(crate::ports::material_productions::ProductionSource {
             material_id: id,
@@ -1269,8 +1272,8 @@ pub(crate) async fn validate_account(
         .find(id)
         .await?
         .ok_or_else(|| invalid("capability_ids", "unknown account"))?;
-    if !super::chain::ORGANIC_KINDS.contains(&c.kind_key.as_str())
-        || !super::posts::postable(d, &c, ctx.now)
+    if !crate::usecases::studio::chain::ORGANIC_KINDS.contains(&c.kind_key.as_str())
+        || !social::posts::postable(d, &c, ctx.now)
     {
         return Err(invalid(
             "capability_ids",

@@ -12,6 +12,7 @@ use jt_app::usecases::{
         compose::{FilesAddOut, PostDismissOut, PostRequestOut, VersionCancelOut},
         own::OwnMakeInput,
         posts::{PostDetail, PostsOut, PostsQuery},
+        projects::{ProjectDetail, ProjectQuery},
         studio::{
             self, StudioOut,
             edit::CommandOut,
@@ -21,10 +22,7 @@ use jt_app::usecases::{
         },
         views::{AreasOut, OlayViewOut, QueueOut, TreeOut},
     },
-    studio::{
-        projects::{ProjectDetail, ProjectQuery},
-        work::EmptyInput,
-    },
+    studio::work::EmptyInput,
 };
 use serde_json::Value;
 use uuid::Uuid;

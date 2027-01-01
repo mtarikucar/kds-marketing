@@ -7,7 +7,7 @@ use crate::{
     ports::materials::{ShootReason, ShootRequest, ShootRequestId, ShootStatus},
     usecases::{
         Deps, ledger_entry,
-        studio::files::{decode, encode, key},
+        materials::files::{decode, encode, key},
     },
 };
 use jt_studio::{IDEA_SHOOT_DAYS, IdeaStatus, ShootPerson, istanbul_day};

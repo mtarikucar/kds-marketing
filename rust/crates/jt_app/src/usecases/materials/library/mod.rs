@@ -36,7 +36,7 @@ pub use rights::{MaterialRightsInput, material_rights};
 pub(crate) use rights::{keep_given_rights, mail_ending};
 pub use shoots::*;
 
-use super::chain::active;
+use crate::usecases::studio::chain::active;
 use crate::{
     ctx::Ctx,
     error::{AppError, ErrorCode},
@@ -78,7 +78,7 @@ pub(crate) fn person(ctx: &Ctx) -> Option<UserId> {
 
 /// The owner or manager deciding in person (D4), when the caller is one.
 pub(crate) fn decider(ctx: &Ctx) -> Option<UserId> {
-    super::control::human_approver(ctx).ok()
+    crate::usecases::studio::control::human_approver(ctx).ok()
 }
 
 /// `VALIDATION` naming the field a library rule refused.

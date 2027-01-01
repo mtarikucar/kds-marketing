@@ -27,9 +27,9 @@ const OFFICE = [
   ['application/vnd.ms-powerpoint', 'PPT'],
 ] as const;
 
-/** The most bytes the store takes of a PDF upload (`studio::files::PDF_LIMIT`). */
+/** The most bytes the store takes of a PDF upload (`materials::files::PDF_LIMIT`). */
 const PDF_MAX = 20_000_000;
-/** The most bytes the store takes of an image upload (`studio::files::IMAGE_LIMIT`). */
+/** The most bytes the store takes of an image upload (`materials::files::IMAGE_LIMIT`). */
 const IMAGE_UPLOAD_MAX = 25_000_000;
 
 function documents(max: number, caption: boolean): Accepted[] {

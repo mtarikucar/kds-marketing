@@ -2,10 +2,7 @@ use super::{ToolDef, args, to_json};
 use crate::registry::ToolFuture;
 use jt_app::{
     ctx::Ctx,
-    usecases::{
-        Deps,
-        studio::{project_schedule, projects},
-    },
+    usecases::{Deps, content::projects, social::project_schedule},
 };
 use schemars::Schema;
 use serde_json::Value;

@@ -4011,7 +4011,7 @@ Validation: `studio_paid` covers the application and real PostgreSQL concurrency
 
 At the Task 9 boundary the release remained at **121 MCP tools / 15 Studio operations**, **62 tables**,
 migration **0009_studio**, and **21 scheduled jobs**. Task 9 adds the internal
-`studio::attribution::attribution_for_ad` projection for learned/overview callers;
+`results::attribution::attribution_for_ad` projection for learned/overview callers;
 it adds no catalog row, HTTP route, MCP tool, migration or intake job. The public
 learned/overview integration belongs to the five-region panel task (T10).
 `Deps::attribution()` reuses M2b's tenant-scoped reader over immutable

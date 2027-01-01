@@ -8,7 +8,7 @@
 //! (`material_check`) and the publisher holds the piece until an owner or manager releases those
 //! exact findings for that revision (`studio.material_check_release`). A hard finding, an
 //! eligibility refusal, is never releasable (D19).
-use super::{
+use crate::usecases::studio::{
     chain::refuse,
     control::human_approver,
     work::{SlotOut, gated, slot_in},

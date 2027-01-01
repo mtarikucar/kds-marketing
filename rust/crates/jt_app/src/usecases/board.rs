@@ -18,6 +18,7 @@
 //! rules ([`copy_ok`]); a campaign counts its ideas, their posts and the orders that came with
 //! its code ([`Progress`]).
 
+use crate::usecases::{content, materials};
 use std::collections::BTreeMap;
 
 use jt_capability::{CapabilityId, StoredStatus};
@@ -1481,7 +1482,7 @@ async fn named_ok(
         .flatten()
         .filter_map(|v| Uuid::parse_str(v.as_str()?).ok())
     {
-        crate::usecases::studio::projects::material(r, jt_studio::MaterialId(m)).await?;
+        content::projects::material(r, jt_studio::MaterialId(m)).await?;
     }
     let Some(account) = id("capability_id") else {
         return Ok(None);
@@ -1498,7 +1499,7 @@ async fn named_ok(
 /// campaign brought may always be written).
 pub async fn put(d: &Deps, ctx: &Ctx, i: PutInput) -> Result<BoardRecord, AppError> {
     ctx.require_any(READ)?;
-    let person = crate::usecases::studio::library::person(ctx).is_some();
+    let person = materials::library::person(ctx).is_some();
     let mut r = d.uow.tenant(ctx.workspace_id).await?;
     let old = match i.id {
         Some(id) => Some(
@@ -1637,7 +1638,7 @@ pub struct DecideInput {
 /// (`person_decides`); an agent closes what an agent wrote, saying why.
 pub async fn decide(d: &Deps, ctx: &Ctx, i: DecideInput) -> Result<BoardRecord, AppError> {
     ctx.require_any(READ)?;
-    let person = crate::usecases::studio::library::person(ctx).is_some();
+    let person = materials::library::person(ctx).is_some();
     let reason = i
         .reason
         .map(|s| s.trim().to_owned())
@@ -2023,7 +2024,7 @@ pub(crate) async fn needs(r: &mut dyn TenantRepos, now: OffsetDateTime) -> Resul
 }
 
 /// Which of the channels `used` hold too few posts for the next two weeks. Instagram and Facebook
-/// are left to the calendar's rhythm (`studio::outlook`).
+/// are left to the calendar's rhythm (`social::outlook`).
 async fn channel_posts(
     r: &mut dyn TenantRepos,
     used: &[&BoardRecord],

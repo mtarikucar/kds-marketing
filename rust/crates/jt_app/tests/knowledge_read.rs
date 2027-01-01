@@ -9,6 +9,7 @@ mod support;
 use jt_app::ports::UnitOfWork;
 use jt_app::usecases::agents::{self, ClientInfo};
 use jt_app::usecases::api_keys::{self, CreateKey};
+use jt_app::usecases::content::owner_request;
 use jt_app::usecases::inbox::{context, people};
 use jt_app::usecases::knowledge::cards::{CardUpdateInput, card_update};
 use jt_app::usecases::knowledge::notes::{
@@ -19,7 +20,6 @@ use jt_app::usecases::knowledge::rules::{
     GoalsInput, PostApprovalInput, RulesInput, goals_save, post_approval_set, rules_save,
 };
 use jt_app::usecases::strategy;
-use jt_app::usecases::studio::owner_request;
 use jt_app::usecases::wake::{self, ReachState, SetWake, WakeKind};
 use jt_inbox::*;
 use jt_knowledge::frame as kframe;

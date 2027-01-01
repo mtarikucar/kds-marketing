@@ -4,15 +4,19 @@
 //! area for a person.
 use super::areas::{self, AreaOut};
 use super::studio;
+use crate::usecases::{content, social};
 use crate::{
     ctx::Ctx,
     error::{AppError, ErrorCode},
     ports::{TenantRepos, production_projects::*},
     usecases::{
-        Deps, board, hash_token,
+        Deps, board,
+        content::projects,
+        hash_token,
         knowledge::read::Live,
+        materials::{files, gate, library},
         modules, releases,
-        studio::{files, library, materials, projects, work},
+        studio::work,
     },
 };
 use jt_capability::CapabilityId;
@@ -252,7 +256,7 @@ pub(super) async fn held_versions(
         let mut findings: Vec<Value> = Vec::new();
         if assigned.get(index).copied().unwrap_or(false) {
             // The owner's request, settled when the version gets its time (`owner_request::ensure`).
-        } else if crate::usecases::studio::owner_request::is(ctx.workspace_id, v.hypothesis_id) {
+        } else if content::owner_request::is(ctx.workspace_id, v.hypothesis_id) {
             // The owner's request is settled when the version gets its time, never named.
             findings.push(json!({"code":"hypothesis_reserved"}));
         } else if !hypotheses.iter().any(|h| h.id == v.hypothesis_id) {
@@ -354,7 +358,7 @@ pub(super) async fn held_versions(
         {
             texts.extend(words.iter().map(String::as_str));
         }
-        let (hard, truth) = materials::check_content(r, &shown, &subject, &texts, ctx.now).await?;
+        let (hard, truth) = gate::check_content(r, &shown, &subject, &texts, ctx.now).await?;
         findings.extend(
             hard.into_iter()
                 .map(|f| json!({"kind":"material","code":f.code,"material_id":f.material_id})),
@@ -592,7 +596,7 @@ pub(crate) const DRAFT: &str = "draft:";
 
 /// The id of the area [`take_draft`] opens for `record`.
 pub(crate) fn draft_id(ctx: &Ctx, record: Uuid) -> Uuid {
-    crate::usecases::studio::planner::stable_id(ctx.workspace_id, &draft_key(record))
+    social::planner::stable_id(ctx.workspace_id, &draft_key(record))
 }
 
 /// Whether `p` holds a draft that came to the calendar on a topic, not the studio's own work.
@@ -647,10 +651,7 @@ pub(crate) async fn take_draft(
             .list(frame.id)
             .await?
             .into_iter()
-            .find(|h| {
-                h.state.is_live()
-                    && !crate::usecases::studio::owner_request::is(ctx.workspace_id, h.id)
-            })
+            .find(|h| h.state.is_live() && !content::owner_request::is(ctx.workspace_id, h.id))
             .map(|h| h.id)
             .ok_or_else(|| {
                 AppError::conflict_with(
@@ -777,7 +778,7 @@ pub async fn area_deliver(d: &Deps, ctx: &Ctx, i: DeliverInput) -> Result<AreaOu
     let seen = areas::claim(&p, ctx, &i.claim_token)?.redo_seen.clone();
     // A topic is required on an area an agent or the system opened; on a person's area, left out,
     // the version is the owner's request (design 2026-11-19 §3.5, D11).
-    let owner = crate::usecases::studio::owner_request::id(ctx.workspace_id);
+    let owner = content::owner_request::id(ctx.workspace_id);
     let mut assigned = Vec::with_capacity(versions.len());
     for (index, v) in versions.iter().enumerate() {
         if v.hypothesis_id.is_none() && p.requested_by.is_none() {

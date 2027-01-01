@@ -18,8 +18,8 @@ use jt_app::usecases::content::{
     posts::{PostRow, PostsOut, RowKind, RowStatus, WaitCode},
 };
 use jt_app::usecases::social;
-use jt_app::usecases::studio::{library, projects, work};
 use jt_app::usecases::wake::{self, SetWake, WakeKind};
+use jt_app::usecases::{content::projects, materials::library, studio::work};
 use jt_ledger::Actor;
 use jt_studio::*;
 use jt_tenancy::{
@@ -543,10 +543,7 @@ async fn a_persons_delivery_without_a_topic_is_the_owners_request_on_every_accou
     delivered(&w, &p, "d-1", None).await;
     let p = area(&w, p.id);
     let v = &p.packages[0].versions[0];
-    assert_eq!(
-        v.hypothesis_id,
-        jt_app::usecases::studio::owner_request::id(w.f.ws)
-    );
+    assert_eq!(v.hypothesis_id, content::owner_request::id(w.f.ws));
     // The social agent is woken on the owner's behalf for its time.
     let (reasons, by) = pending(&w, social_key).expect("the social agent is woken");
     assert_eq!(reasons, [WakeReason::ContentDelivered]);
@@ -585,7 +582,7 @@ async fn a_persons_delivery_without_a_topic_is_the_owners_request_on_every_accou
     .unwrap();
     assert_eq!(
         out.publication.post.hypothesis_id,
-        jt_app::usecases::studio::owner_request::id(w.f.ws)
+        content::owner_request::id(w.f.ws)
     );
     let page = read(&w, &w.ctx, json!({})).await;
     let r = row(&page, &format!("slot:{}", out.publication.slot.id));

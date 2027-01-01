@@ -8,13 +8,18 @@
 //! without an eligible material: a package's posts are checked here at their time, and their
 //! pieces again at submission and at publish (spec D1). Ledger entries carry ids, codes and
 //! times, never captions or the owner's words.
-use super::{
-    chain::{ORGANIC_KINDS, capability_access},
-    control::human_approver,
-    files::{decode, encode, key},
-    materials::Library,
-    planner::stable_id,
-    work::gated,
+use super::planner::stable_id;
+use crate::usecases::{content, results};
+use crate::usecases::{
+    materials::{
+        files::{decode, encode, key},
+        gate::Library,
+    },
+    studio::{
+        chain::{ORGANIC_KINDS, capability_access},
+        control::human_approver,
+        work::gated,
+    },
 };
 use crate::{
     ctx::Ctx,
@@ -202,7 +207,7 @@ pub(crate) async fn open_channels(
 ) -> Result<Vec<Channel>, AppError> {
     let closing = crate::usecases::knowledge::read::closing_topics(r).await?;
     let mut hypotheses =
-        super::owner_request::without(frame.workspace_id, r.hypotheses().list(frame.id).await?);
+        content::owner_request::without(frame.workspace_id, r.hypotheses().list(frame.id).await?);
     hypotheses.retain(|h| !closing.contains(&h.id));
     // An account a person paused takes no post (design 2026-11-10 §7.6).
     let paused = r
@@ -364,7 +369,7 @@ pub(crate) async fn generic_anchor(
     at: OffsetDateTime,
 ) -> Result<Option<MaterialId>, AppError> {
     let cx = lib.context(at);
-    let blocked = super::library::blocked_derivatives(r).await?;
+    let blocked = crate::usecases::materials::library::blocked_derivatives(r).await?;
     // `materials` leaves out what was drawn or cut from others; what those showed counts too.
     let all = r.studio_materials().list_materials().await?;
     let state: BTreeMap<SlotId, &Slot> = slots.iter().map(|s| (s.id, s)).collect();
@@ -482,7 +487,7 @@ pub(crate) async fn story_refusal(
         .await?
         .ok_or_else(|| AppError::not_found("file"))?;
     let (ms, moov_first) = if is_video_mime(&f.mime) {
-        super::library::video_facts_of(d, &f).await?
+        crate::usecases::materials::library::video_facts_of(d, &f).await?
     } else {
         (None, true)
     };
@@ -545,7 +550,7 @@ pub(crate) async fn retire_posts_after(
     } else {
         RetirementReason::HypothesisRetired
     };
-    let ctx = super::measure::system_ctx(r.workspace().get().await?.id, at);
+    let ctx = results::measure::system_ctx(r.workspace().get().await?.id, at);
     for slot in unsent {
         if r.studio()
             .get_slot(*slot)
@@ -557,7 +562,7 @@ pub(crate) async fn retire_posts_after(
                 .await?;
             // A content version whose post the change took back waits for a time again, under
             // the strategy now in force (design 2026-11-19 F4): nobody redoes the content.
-            crate::usecases::social::schedule::free_version_of(r, &ctx, *slot).await?;
+            super::schedule::free_version_of(r, &ctx, *slot).await?;
         }
     }
     Ok(())
@@ -784,7 +789,7 @@ pub(crate) async fn posts_propose_locked(
         .await?
         .ok_or_else(|| AppError::not_found("package request"))?;
     if request.status != PackageStatus::Open || now >= request.expires_at() {
-        return Err(super::chain::refuse("request_not_open"));
+        return Err(crate::usecases::studio::chain::refuse("request_not_open"));
     }
     if request
         .hints
@@ -811,7 +816,7 @@ pub(crate) async fn posts_propose_locked(
             now,
             now + Duration::days(i64::from(MAX_POSTING_HORIZON_DAYS)),
         );
-    let lib = super::materials::library(r, latest).await?;
+    let lib = crate::usecases::materials::gate::library(r, latest).await?;
 
     // A source's preview proxy is never a post medium (design 2026-11-29 §5.5).
     for (index, p) in i.posts.iter().enumerate() {
@@ -946,7 +951,7 @@ pub(crate) async fn posts_propose_locked(
         e.strategy_version_id = Some(frame.id.0);
         r.ledger().append(e).await?;
         // A version made already is no idea still to be made.
-        if crate::usecases::social::schedule::area_key(&request.key).is_none() {
+        if super::schedule::area_key(&request.key).is_none() {
             super::planner::put_idea(
             r,
             ctx,
@@ -1054,7 +1059,7 @@ pub(crate) async fn open_channel(
     }
     let paused = r.studio_posts().posting_settings().await?;
     if paused.paused_capability_ids.contains(&c.id) {
-        return Ok(Err(super::chain::ACCOUNT_PAUSED));
+        return Ok(Err(crate::usecases::studio::chain::ACCOUNT_PAUSED));
     }
     Ok(Ok(c))
 }
@@ -1090,7 +1095,7 @@ async fn check_item(
     };
     // The owner's request is a content version's, planned by `social.version_schedule` for a
     // content a person asked for naming its account; no other package may name it.
-    if super::owner_request::is(frame.workspace_id, h.id)
+    if content::owner_request::is(frame.workspace_id, h.id)
         && !(request.trigger == PackageTrigger::Project
             && request.hints.hypothesis_id == Some(h.id))
     {
@@ -1163,14 +1168,17 @@ async fn check_item(
     }
     // A production's source only (a phone's QuickTime video) is never what a post shows (design
     // 2026-11-29 §5.6.6): the agent renders an MP4 from it.
-    if materials.iter().any(|m| super::files::source_only(&m.mime)) {
-        return refuse(super::files::MEDIA_NOT_POSTABLE);
+    if materials
+        .iter()
+        .any(|m| crate::usecases::materials::files::source_only(&m.mime))
+    {
+        return refuse(crate::usecases::materials::files::MEDIA_NOT_POSTABLE);
     }
     let mimes: Vec<&str> = materials.iter().map(|m| m.mime.as_str()).collect();
     if !media_types_ok(p.format, &kind, &mimes) {
         return refuse(PostRefusal::MediaType.code());
     }
-    let blocked = super::library::blocked_derivatives(r).await?;
+    let blocked = crate::usecases::materials::library::blocked_derivatives(r).await?;
     if materials.iter().any(|m| blocked.contains(&m.id)) {
         return refuse("source_permission_restricted");
     }
@@ -1343,7 +1351,7 @@ pub async fn posts_list(d: &Deps, ctx: &Ctx, q: PostsQuery) -> Result<PostsOut, 
             .ok_or_else(|| AppError::internal("a post's slot is missing"))?;
         if let Some(project_id) = keys
             .get(&p.package_request_id)
-            .and_then(|k| crate::usecases::social::schedule::area_key(k.as_str()))
+            .and_then(|k| super::schedule::area_key(k.as_str()))
         {
             contents.push(PostContent {
                 slot_id: p.slot_id,
@@ -1615,7 +1623,7 @@ pub async fn posting_policy_set(
     }
     let mut r = d.uow.tenant(ctx.workspace_id).await?;
     let frame = r.strategy().lock_execution_frame().await?;
-    super::chain::active(r.as_mut()).await?;
+    crate::usecases::studio::chain::active(r.as_mut()).await?;
     r.studio_control().lock_control().await?;
     // The paused accounts are `social.account_pause`'s: setting the policy keeps them, and
     // moves the settings' revision as every change does.

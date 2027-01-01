@@ -37,7 +37,7 @@
 //! - `StudioShootRequest` (3, for an agent the last of them: it cannot film): each open request
 //!   of the çekim listesi, for a caller with `materials.work`, with or without an approved strategy (the materials library needs none);
 //! - `IdeasPlanAhead` (3): the weeks ahead with too few planned posts, and the ideas whose shoot
-//!   did not come in time (`studio::outlook`), one item for each empty day, for an agent that may
+//!   did not come in time (`social::outlook`), one item for each empty day, for an agent that may
 //!   write ideas;
 //! - `IdeasBoard` (3): what the ideas are planned from and is missing (`usecases::board`), one item
 //!   for each piece and a few at a time, and `IdeasHookScore` (3): a planned idea whose hook another agent wrote and nobody
@@ -97,6 +97,7 @@
 //! the caller seen at its own time, so an agent that was late is not told it is overdue by the
 //! very call that ends its lateness.
 
+use crate::usecases::{materials, social};
 use jt_capability::{Capability, CapabilityId, EffectiveStatus, Reach};
 use jt_knowledge::frame::DerivePart;
 use jt_ledger::Actor;
@@ -260,8 +261,8 @@ pub enum WorkKind {
         project_id: uuid::Uuid,
     },
     /// The calendar has empty weeks ahead, or a planned idea's shoot did not come in time
-    /// (`studio::outlook`): an agent plans what is missing.
-    IdeasPlanAhead(super::studio::outlook::PlanJob),
+    /// (`social::outlook`): an agent plans what is missing.
+    IdeasPlanAhead(social::outlook::PlanJob),
     /// What the ideas are planned from and is missing (`usecases::board`), one piece of it: a
     /// trend to decide on, a campaign without ideas, one more competitor or series, the writing
     /// rules, a profile nobody looked at.
@@ -1120,7 +1121,7 @@ async fn pending_as_seen(
     {
         use crate::ports::production_projects::{AreaState, RequestStatus};
         let agent = ctx.agent_connection_id.is_some();
-        let person = super::studio::library::person(ctx).is_some();
+        let person = materials::library::person(ctx).is_some();
         let work = ctx.permissions.contains(&Permission::ContentWork);
         let manage = ctx.permissions.contains(&Permission::ContentManage);
         // What the studio's summaries share, read once for every area offered (§14.1), and only
@@ -1379,8 +1380,8 @@ async fn pending_as_seen(
         && status_exemption("ideas.propose").allows(status)
         && let Some(frame) = &frame
     {
-        let ahead = super::studio::outlook::read(deps, repos.as_mut(), frame, ctx.now).await?;
-        for job in super::studio::outlook::jobs(jt_studio::istanbul_day(ctx.now), ahead) {
+        let ahead = social::outlook::read(deps, repos.as_mut(), frame, ctx.now).await?;
+        for job in social::outlook::jobs(jt_studio::istanbul_day(ctx.now), ahead) {
             waiting.push(WorkItem {
                 hint: plan_hint(&job),
                 kind: WorkKind::IdeasPlanAhead(job),
@@ -2748,8 +2749,8 @@ const HOOK_HINT: &str = "Another agent wrote this idea; judge its opening before
     you gets a low score and a better one from you.";
 
 /// What an agent needs to do one piece of the plan.
-fn plan_hint(job: &super::studio::outlook::PlanJob) -> String {
-    use super::studio::outlook::PlanJob;
+fn plan_hint(job: &social::outlook::PlanJob) -> String {
+    use crate::usecases::social::outlook::PlanJob;
     let (what, idea) = match job {
         PlanJob::Move { .. } => (PLAN_MOVE_HINT, ""),
         PlanJob::Day(d) if d.soon => (PLAN_SOON_HINT, PLAN_IDEA_HINT),

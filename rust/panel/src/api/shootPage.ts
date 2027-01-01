@@ -2,7 +2,7 @@ import { request } from './client';
 import type { PostFormat } from './posts';
 import type { Rfc3339, Uuid } from './types';
 
-// The shoot page (`usecases::studio::shoot_page`): the owner's one link, and the page it opens for
+// The shoot page (`usecases::materials::shoot_page`): the owner's one link, and the page it opens for
 // whoever films, with no account. A 401 never happens on the page's own calls.
 
 /** The open link; both `null` while none is. */

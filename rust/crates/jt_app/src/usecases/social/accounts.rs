@@ -3,6 +3,7 @@
 //! person's pause of one account; and the daily read of the accounts' own numbers.
 //!
 //! A number a platform does not give is `None` everywhere here, never zero.
+use crate::usecases::social;
 use crate::{
     ctx::Ctx,
     error::AppError,
@@ -15,12 +16,13 @@ use crate::{
         Deps,
         connector::{adapter_public, open_credential},
         copies::{self, ScopeInput},
-        ledger_entry, modules,
+        ledger_entry,
+        materials::gate,
+        modules,
+        social::posts::{local_day, zone_or_default},
         studio::{
             chain::{self, ORGANIC_KINDS},
             control::human_approver,
-            materials,
-            posts::{local_day, zone_or_default},
         },
     },
 };
@@ -299,7 +301,7 @@ pub async fn accounts_list(
     chain::active(r.as_mut()).await?;
     let settings = r.studio_posts().posting_settings().await?;
     let latest = r.studio_posts().latest_account_days().await?;
-    let queue = crate::usecases::studio::posts::unsent(r.as_mut()).await?;
+    let queue = social::posts::unsent(r.as_mut()).await?;
     let ready = super::ready::Reader::load(r.as_mut()).await?;
     let scope = copies::Scope::read(r.as_mut(), i.module_id.as_deref()).await?;
     let mut out = Vec::new();
@@ -343,7 +345,7 @@ pub async fn account_get(d: &Deps, ctx: &Ctx, q: AccountQuery) -> Result<Account
         .find(|c| c.id == q.capability_id)
         .ok_or_else(|| AppError::not_found("social account"))?;
     let latest = r.studio_posts().latest_account_days().await?;
-    let queue = crate::usecases::studio::posts::unsent(r.as_mut()).await?;
+    let queue = social::posts::unsent(r.as_mut()).await?;
     let days = r
         .studio_posts()
         .account_days(c.id, from, until)
@@ -390,7 +392,7 @@ pub async fn account_get(d: &Deps, ctx: &Ctx, q: AccountQuery) -> Result<Account
             None => true,
             Some(piece) => {
                 stopped
-                    || materials::material_check(r.as_mut(), s.id, piece, ctx.now.max(p.publish_at))
+                    || gate::material_check(r.as_mut(), s.id, piece, ctx.now.max(p.publish_at))
                         .await?
                         .is_some_and(|check| check.holds)
             }

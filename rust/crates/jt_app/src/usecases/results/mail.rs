@@ -19,7 +19,7 @@ use crate::ports::results::{NoticeRow, ReviewRow};
 use crate::usecases::Deps;
 use crate::usecases::ads::report::AdSums;
 use crate::usecases::inbox::notices::recipients;
-use crate::usecases::studio::{posts as post_rules, weekly_report::mail_all};
+use crate::usecases::social::{posts as post_rules, weekly_report::mail_all};
 
 /// The local hours an email may go out in.
 const FROM_HOUR: i64 = 8;

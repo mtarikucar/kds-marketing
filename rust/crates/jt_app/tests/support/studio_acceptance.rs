@@ -9,11 +9,12 @@ use jt_app::{
         studio::ApprovalTarget,
     },
     usecases::{
+        content::pieces,
         jobs::Job,
-        studio::{
-            chain::{ExecutionInput, dispatch_execution},
-            files, measure, pieces, publish,
-        },
+        materials::files,
+        results::measure,
+        social::publish,
+        studio::chain::{ExecutionInput, dispatch_execution},
     },
 };
 use jt_connector::Provider;

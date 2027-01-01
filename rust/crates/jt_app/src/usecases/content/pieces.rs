@@ -1,7 +1,8 @@
 //! Revision-bound, atomic agent content submission.
-use super::{
-    files::{self, decode, encode},
-    work::{SlotOut, gated, slot_in},
+use crate::usecases::social;
+use crate::usecases::{
+    materials::files::{self, decode, encode},
+    studio::work::{SlotOut, gated, slot_in},
 };
 use crate::{
     ctx::Ctx,
@@ -306,13 +307,13 @@ async fn validate(
             arm: &arm,
             target: &c,
             target_group_ids: &groups,
-            supported_kinds: super::chain::ORGANIC_KINDS,
+            supported_kinds: crate::usecases::studio::chain::ORGANIC_KINDS,
             lane: jt_strategy::LaneKind::Organic,
         },
     )
     .map_err(|_| AppError::conflict("invalid content chain"))?;
     // Every medium is a material (spec 2026-11-03 D2), and the piece names its subject.
-    super::materials::only_files(&super::materials::media(
+    crate::usecases::materials::gate::only_files(&crate::usecases::materials::gate::media(
         &i.media,
         i.adaptations.values().map(|a| a.media.as_slice()),
     ))?;
@@ -348,8 +349,9 @@ async fn validate(
             .as_deref()
             .and_then(|a| i.adaptations.get(a))
             .map_or(i.media.as_slice(), |a| a.media.as_slice());
-        let files = super::materials::only_files(&shown.iter().collect::<Vec<_>>())?;
-        let materials = super::materials::materials_of(r, &files).await?;
+        let files =
+            crate::usecases::materials::gate::only_files(&shown.iter().collect::<Vec<_>>())?;
+        let materials = crate::usecases::materials::gate::materials_of(r, &files).await?;
         let refused = |reason: &str, message: &str| {
             AppError::validation(
                 message.to_owned(),
@@ -413,9 +415,13 @@ async fn replayed(
     if out.material_check.is_none()
         && let Some(p) = &out.piece
     {
-        out.material_check =
-            super::materials::material_check(r, out.slot.id, p, now.max(out.slot.scheduled_at))
-                .await?;
+        out.material_check = crate::usecases::materials::gate::material_check(
+            r,
+            out.slot.id,
+            p,
+            now.max(out.slot.scheduled_at),
+        )
+        .await?;
     }
     Ok(out)
 }
@@ -467,8 +473,7 @@ async fn submit(
             .chain(i.adaptations.values().flat_map(|a| files_of(&a.media)))
             .enumerate()
         {
-            crate::usecases::content::studio::renders::refuse_proxy_files(r.as_mut(), [id], index)
-                .await?;
+            super::studio::renders::refuse_proxy_files(r.as_mut(), [id], index).await?;
         }
         // Decided before any medium is fetched or stored: the same piece again, or one a person
         // keeps. Checked again under the second fence below.
@@ -522,7 +527,7 @@ async fn submit(
     // A story's one medium: what Instagram takes (a JPEG up to 8 MB, an MP4 of 3 to 60 s), the
     // refusal saying what to fix.
     if let Some(m) = &story
-        && let Some(refusal) = super::posts::story_refusal(d, r.as_mut(), m).await?
+        && let Some(refusal) = social::posts::story_refusal(d, r.as_mut(), m).await?
     {
         return Err(AppError::validation(
             "the story's medium is not one Instagram takes",
@@ -595,7 +600,7 @@ async fn unchanged(
     {
         return Ok(true);
     }
-    if super::library::person(ctx).is_none() && person_keeps(r, s).await? {
+    if crate::usecases::materials::library::person(ctx).is_none() && person_keeps(r, s).await? {
         return Err(AppError {
             code: crate::error::ErrorCode::Conflict,
             message: "a person approved this piece as it is: leave it. Only a person's request for a change (Ask for a change) lets an agent replace it"
@@ -706,12 +711,15 @@ pub(crate) async fn store_piece(
         }
     }
     // The material gate (spec 2026-11-03 D1), at the slot's time, under the same fence.
-    let files = super::materials::only_files(&super::materials::media(
-        &p.media,
-        p.adaptations.values().map(|a| a.media.as_slice()),
-    ))?;
-    let materials = super::materials::materials_of(r, &files).await?;
-    let roles = super::materials::check_piece(r, &materials, &subject, s.scheduled_at).await?;
+    let files =
+        crate::usecases::materials::gate::only_files(&crate::usecases::materials::gate::media(
+            &p.media,
+            p.adaptations.values().map(|a| a.media.as_slice()),
+        ))?;
+    let materials = crate::usecases::materials::gate::materials_of(r, &files).await?;
+    let roles =
+        crate::usecases::materials::gate::check_piece(r, &materials, &subject, s.scheduled_at)
+            .await?;
     let shown = materials.iter().map(|m| m.id);
     let keeping = crate::usecases::copies::Keeping::load(r).await?;
     if let Some(e) = keeping.elsewhere(shown, s.capability_id) {

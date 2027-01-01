@@ -1,14 +1,17 @@
 //! M3 invariants: runtime bypass attempts plus syntax-tree boundary checks.
 #[path = "../../jt_app/tests/support/studio_acceptance.rs"]
 mod scenarios;
+use jt_app::usecases::{materials, results, social};
 use jt_app::{
     catalog::{CATALOG, GateMode, Risk, StatusExemption},
     error::ErrorCode,
     gate::{NoStrategyYet, check_gate},
     ports::UnitOfWork,
     usecases::{
+        ads::sets,
         jobs::Job,
-        studio::{ads, chain::dispatch_execution, publish, tiktok},
+        social::{publish, tiktok},
+        studio::chain::dispatch_execution,
     },
 };
 use jt_archtest::{direct_deps, rust_sources_in, workspace_dir};
@@ -820,7 +823,7 @@ async fn every_studio_write_reaches_shared_execution_gate() {
             "tiktok_post: {e:?}"
         );
         // So does releasing a slot's caption findings, a human's decision on the slot.
-        let e = jt_app::usecases::studio::materials::material_check_release(
+        let e = materials::gate::material_check_release(
             &w.d,
             &w.ctx,
             serde_json::from_value(json!({
@@ -841,9 +844,7 @@ async fn every_studio_write_reaches_shared_execution_gate() {
         );
         // The posting policy, a human's, is not strategy (design 2026-11-19 D12): it is set
         // without a frame, and only an inactive workspace refuses it.
-        let saved =
-            jt_app::usecases::studio::posts::posting_policy_set(&w.d, &w.ctx, Default::default())
-                .await;
+        let saved = social::posts::posting_policy_set(&w.d, &w.ctx, Default::default()).await;
         if inactive {
             assert_eq!(
                 saved.unwrap_err().code,
@@ -855,7 +856,7 @@ async fn every_studio_write_reaches_shared_execution_gate() {
         }
         // The library's panel-only writes, a human's decisions, meet the status check alone.
         if inactive {
-            use jt_app::usecases::studio::library;
+            use jt_app::usecases::materials::library;
             let m = w.material();
             let at = |extra: Value| {
                 let mut v = json!({"material_id":m.id,"expected_revision":1});
@@ -1016,6 +1017,23 @@ async fn studio_cleanup_job_keeps_evidence_after_archive() {
     scenarios::cleanup_after_archive().await;
 }
 
+/// The growth studio's own code: the ground in `studio/`, and the modules that stand on it. Of
+/// advertising only the sets and the budget: the campaign book reserves in its own way.
+fn of_the_growth_studio(path: &std::path::Path) -> bool {
+    let path = path.to_string_lossy();
+    [
+        "studio/",
+        "materials/",
+        "content/",
+        "social/",
+        "results",
+        "ads/sets.rs",
+        "ads/budget.rs",
+    ]
+    .iter()
+    .any(|own| path.contains(&format!("/usecases/{own}")))
+}
+
 #[test]
 fn studio_has_no_ai_media_or_trend_provider() {
     // Positive dependency allowlist: an unknown SDK fails, regardless of its marketing name.
@@ -1085,7 +1103,7 @@ fn studio_has_no_ai_media_or_trend_provider() {
     );
     for (file, source) in rust_sources_in(&workspace_dir().join("crates/jt_app"))
         .into_iter()
-        .filter(|(p, _)| p.to_string_lossy().contains("/usecases/studio/"))
+        .filter(|(p, _)| of_the_growth_studio(p))
     {
         let ast = syn::parse_file(&source).unwrap();
         for f in functions(&ast) {
@@ -1233,7 +1251,7 @@ async fn only_learning_updates_derived_confidence() {
     assert_eq!(
         writers,
         BTreeSet::from([(
-            "crates/jt_app/src/usecases/studio/measure.rs".into(),
+            "crates/jt_app/src/usecases/results/measure.rs".into(),
             "record".into(),
             "apply_learning".into()
         )])
@@ -1245,9 +1263,7 @@ async fn only_learning_updates_derived_confidence() {
         FIXED_NOW + time::Duration::days(1),
     ));
     scenarios::metrics(&x);
-    jt_app::usecases::studio::measure::measure_due(&w.d, w.f.ws)
-        .await
-        .unwrap();
+    results::measure::measure_due(&w.d, w.f.ws).await.unwrap();
     let mut r = w.uow.tenant(w.f.ws).await.unwrap();
     let mut h = r.hypotheses().list(w.current).await.unwrap().remove(0);
     assert_eq!(h.derived_confidence, Some(0.4));
@@ -1264,10 +1280,10 @@ async fn only_learning_updates_derived_confidence() {
 async fn connector_spend_cannot_bypass_hard_caps() {
     let (w, x) = scenarios::publishing_world().await;
     let (b, _) = w.paid().await;
-    let error = ads::budget_move(
+    let error = sets::budget_move(
         &w.d,
         &w.ctx,
-        ads::BudgetMoveInput {
+        sets::BudgetMoveInput {
             binding_id: b.id,
             daily_budget_minor: 100001,
             currency: "TRY".into(),
@@ -1348,7 +1364,7 @@ fn all_connector_write_sites_have_reservation_paths() {
     let mut status_sites = BTreeSet::new();
     for (file, source) in rust_sources_in(&workspace_dir().join("crates/jt_app"))
         .into_iter()
-        .filter(|(p, _)| p.to_string_lossy().contains("/usecases/studio/"))
+        .filter(|(p, _)| of_the_growth_studio(p))
     {
         let ast = syn::parse_file(&source).unwrap();
         for f in functions(&ast) {
@@ -1367,17 +1383,17 @@ fn all_connector_write_sites_have_reservation_paths() {
     );
     let expected = BTreeSet::from([
         (
-            "crates/jt_app/src/usecases/studio/publish.rs".into(),
+            "crates/jt_app/src/usecases/social/publish.rs".into(),
             "publish_due".into(),
             "publish".into(),
         ),
         (
-            "crates/jt_app/src/usecases/studio/publish.rs".into(),
+            "crates/jt_app/src/usecases/social/publish.rs".into(),
             "hold_ahead".into(),
             "schedule".into(),
         ),
         (
-            "crates/jt_app/src/usecases/studio/ads.rs".into(),
+            "crates/jt_app/src/usecases/ads/sets.rs".into(),
             "dispatch_move".into(),
             "set_daily_budget".into(),
         ),
@@ -1402,7 +1418,7 @@ fn all_connector_write_sites_have_reservation_paths() {
         // most `MAX_RECIPIENTS` people, claimed on the studio control record before it is sent;
         // and a published post's problem, once per post, claimed in the ledger.
         (
-            "crates/jt_app/src/usecases/studio/weekly_report.rs".into(),
+            "crates/jt_app/src/usecases/social/weekly_report.rs".into(),
             "mail_all".into(),
             "send".into(),
         ),
@@ -1460,9 +1476,9 @@ fn all_connector_write_sites_have_reservation_paths() {
         "a new connector spend site needs a hard-cap proof"
     );
     for (file, function, required) in [
-        ("studio/publish.rs", "publish_due", "reserve_metered"),
-        ("studio/publish.rs", "hold_ahead", "reserve_metered"),
-        ("studio/ads.rs", "dispatch_move", "reserve_connector_spend"),
+        ("social/publish.rs", "publish_due", "reserve_metered"),
+        ("social/publish.rs", "hold_ahead", "reserve_metered"),
+        ("ads/sets.rs", "dispatch_move", "reserve_connector_spend"),
         (
             "studio/control.rs",
             "reconcile_one",

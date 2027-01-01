@@ -67,6 +67,7 @@
 //! and the hourly probe stay: a delivery that never arrives changes only how soon a post settles
 //! or a lost access shows.
 
+use crate::usecases::social;
 use std::collections::BTreeMap;
 
 use jt_capability::{Capability, CapabilityId, StoredStatus};
@@ -354,7 +355,7 @@ pub async fn receive_tiktok(
             let mut sent = Vec::new();
             for c in &holders {
                 let mut r = deps.uow.tenant(c.workspace_id).await?;
-                if super::studio::publish::attempt_by_receipt(r.as_mut(), c.id, publish_id)
+                if social::publish::attempt_by_receipt(r.as_mut(), c.id, publish_id)
                     .await?
                     .is_some()
                 {
@@ -445,11 +446,11 @@ pub async fn receive_tiktok(
 }
 
 /// Reads back the post a TikTok webhook said moved ([`TiktokIntake::resolve`]), as the recovery
-/// job would, a late public id included (`super::studio::publish::resolve_observed`), and then
+/// job would, a late public id included (`social::publish::resolve_observed`), and then
 /// marks its event processed: `true` when the post settled or was upgraded now. A read that
 /// fails is the error and leaves the event unprocessed, for the agent.
 pub async fn resolve_hooked(deps: &Deps, hooked: &HookedPublication) -> Result<bool, AppError> {
-    let changed = super::studio::publish::resolve_observed(
+    let changed = social::publish::resolve_observed(
         deps,
         hooked.workspace_id,
         hooked.capability_id,

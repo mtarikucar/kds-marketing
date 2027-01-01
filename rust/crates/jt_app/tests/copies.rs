@@ -9,9 +9,11 @@ use jt_app::{
     ports::{UnitOfWork, files::StoredFile},
     usecases::{
         copies::{self, SaveInput},
+        materials::library,
         modules::{self, InstallInput, Keep, ModuleConfig, ModulesOut},
         social,
-        studio::{library, posts, publish, work},
+        social::{posts, publish},
+        studio::work,
     },
 };
 use jt_capability::CapabilityId;

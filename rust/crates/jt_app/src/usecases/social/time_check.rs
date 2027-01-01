@@ -5,7 +5,7 @@ use crate::{
     error::AppError,
     usecases::{
         Deps, copies,
-        studio::posts::{existing_posts, offset_at, open_channel, ready_policy, zone_or_default},
+        social::posts::{existing_posts, offset_at, open_channel, ready_policy, zone_or_default},
     },
 };
 use jt_capability::CapabilityId;

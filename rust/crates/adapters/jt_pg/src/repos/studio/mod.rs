@@ -17,6 +17,7 @@ use crate::{
     uow::PgTenantRepos,
 };
 use async_trait::async_trait;
+use jt_app::usecases::ads;
 use jt_app::{
     error::AppError,
     ports::{files::StoredFile, studio::*},
@@ -723,7 +724,7 @@ impl StudioRepo for PgTenantRepos {
             .get_budget_move(m.id)
             .await?
             .ok_or_else(|| AppError::not_found("budget move"))?;
-        jt_app::usecases::studio::ads::validate_move_transition(&old, &m, expected)?;
+        ads::sets::validate_move_transition(&old, &m, expected)?;
         sqlx::query("update studio_budget_moves set data=$3,reservation_id=$4,executed_version_id=$5 where workspace_id=$1 and id=$2")
             .bind(self.workspace_id().0).bind(m.id.0).bind(encode(&m)?).bind(m.reservation_id.map(|id|id.0)).bind(m.executed_version_id.map(|id|id.0)).execute(self.tx.conn()).await.map_err(|e|map_sqlx(e,"transition budget move"))?;
         Ok(())

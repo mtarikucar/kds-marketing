@@ -14,11 +14,7 @@ use crate::{
     ctx::Ctx,
     error::AppError,
     ports::{TenantRepos, production_projects::*},
-    usecases::{
-        Deps, ledger_entry,
-        studio::{library, planner, projects},
-        wake,
-    },
+    usecases::{Deps, content::projects, ledger_entry, materials::library, social::planner, wake},
 };
 use jt_ledger::Actor;
 use jt_studio::{

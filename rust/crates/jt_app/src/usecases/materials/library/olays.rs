@@ -11,10 +11,8 @@ use crate::{
     },
     usecases::{
         Deps, ledger_entry,
-        studio::{
-            control::human_required,
-            files::{decode, encode, key},
-        },
+        materials::files::{decode, encode, key},
+        studio::control::human_required,
     },
 };
 use jt_studio::{ShootReason, ShootStatus};
@@ -374,7 +372,7 @@ pub async fn olay_confirm(d: &Deps, ctx: &Ctx, i: OlayConfirmInput) -> Result<Ol
     ctx.require_any(crate::usecases::studio::permissions::for_use_case(
         "studio.olay_confirm",
     ))?;
-    let by = super::super::control::human_approver(ctx)?;
+    let by = crate::usecases::studio::control::human_approver(ctx)?;
     let mut r = open(d, ctx, jt_tenancy::Permission::MaterialsWork).await?;
     r.studio_control().lock_control().await?;
     let current = r

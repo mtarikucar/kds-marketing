@@ -528,7 +528,7 @@ async fn reconcile_one(d: &Deps, b: &AdSetBinding) -> Result<(), AppError> {
         let amount = jt_studio::daily_liability(daily, period, at, until)
             .map_err(|_| refuse("unknown_budget_cost"))?;
         reservation = Some(
-            super::budget::reserve_connector_spend(
+            crate::usecases::ads::budget::reserve_connector_spend(
                 r.as_mut(),
                 ReserveSpend {
                     module: None,

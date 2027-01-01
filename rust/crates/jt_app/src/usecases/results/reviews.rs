@@ -28,7 +28,7 @@ use crate::error::AppError;
 use crate::ports::TenantRepos;
 use crate::ports::board::BoardKind;
 use crate::ports::results::{ReviewAnswer, ReviewRow};
-use crate::usecases::studio::posts as post_rules;
+use crate::usecases::social::posts as post_rules;
 use crate::usecases::{Deps, invalid, ledger_entry, modules};
 
 /// How often a review is due.

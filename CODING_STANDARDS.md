@@ -15,6 +15,8 @@ crate boundaries, tenant scoping, HTTP/MCP parity and banned dependencies are al
   panel-only use case brings its row in `panel_steps::STEPS`. A step a person decides refuses an agent
   with `human_required`, and then runs on that person's words (ADR-0003).
 - **A refusal says what to do next**, to a person and to an agent alike.
+- **Another module's work is asked for through a topic, a service or the ground in `studio/`**, not by a
+  new line in the list of links (`module_links.rs`): that list only gets shorter.
 
 ## Panel
 

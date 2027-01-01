@@ -32,6 +32,7 @@
 //! **Who.** What a job writes to the ledger is written by `Actor::System` with the component
 //! `scheduler:<job name>`.
 
+use crate::usecases::{ads, materials, results, social};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
@@ -3273,12 +3274,12 @@ pub async fn run_studio_control(deps: &Deps) -> JobReport {
             continue;
         }
         report.touched += 1;
-        if let Ok(n) = super::studio::ads::recheck_periods(deps, w.id).await {
+        if let Ok(n) = ads::sets::recheck_periods(deps, w.id).await {
             report.changed += u64::from(n);
         } else {
             report.failed += 1;
         }
-        if let Ok(n) = super::studio::ads::dispatch_due(deps, w.id).await {
+        if let Ok(n) = ads::sets::dispatch_due(deps, w.id).await {
             report.changed += u64::from(n);
         } else {
             report.failed += 1;
@@ -3302,7 +3303,7 @@ pub async fn run_studio_control(deps: &Deps) -> JobReport {
 }
 
 /// Plan active workspaces every 10 minutes under `jeeta.jobs.studio_plan` (scheduler owns the
-/// lock): olay-driven publishing's triggers and retirements (`studio::planner`).
+/// lock): olay-driven publishing's triggers and retirements (`social::planner`).
 pub async fn run_studio_plan(deps: &Deps, now: OffsetDateTime) -> JobReport {
     let mut report = JobReport::default();
     let workspaces = match deps.uow.platform().await {
@@ -3318,7 +3319,7 @@ pub async fn run_studio_plan(deps: &Deps, now: OffsetDateTime) -> JobReport {
         .filter(|w| w.status == WorkspaceStatus::Active)
     {
         report.touched += 1;
-        match super::studio::planner::plan(deps, w.id, now).await {
+        match social::planner::plan(deps, w.id, now).await {
             Ok(n) => report.changed += n,
             Err(e) => {
                 report.failed += 1;
@@ -3332,21 +3333,21 @@ pub async fn run_studio_plan(deps: &Deps, now: OffsetDateTime) -> JobReport {
                 step_failed(Job::StudioPlan, w.id, None, &Failure::App(e));
             }
         }
-        match super::studio::shoot_reminders::remind(deps, w.id, now).await {
+        match materials::shoot_reminders::remind(deps, w.id, now).await {
             Ok(n) => report.changed += n,
             Err(e) => {
                 report.failed += 1;
                 step_failed(Job::StudioPlan, w.id, None, &Failure::App(e));
             }
         }
-        match super::studio::library::mail_ending(deps, w.id, now).await {
+        match materials::library::mail_ending(deps, w.id, now).await {
             Ok(sent) => report.changed += u64::from(sent),
             Err(e) => {
                 report.failed += 1;
                 step_failed(Job::StudioPlan, w.id, None, &Failure::App(e));
             }
         }
-        match super::studio::weekly_report::mail_week(deps, w.id, now).await {
+        match social::weekly_report::mail_week(deps, w.id, now).await {
             Ok(sent) => report.changed += u64::from(sent),
             Err(e) => {
                 report.failed += 1;
@@ -3370,7 +3371,7 @@ pub async fn run_studio_files_cleanup(deps: &Deps) -> JobReport {
     };
     for w in workspaces {
         report.touched += 1;
-        match super::studio::files::cleanup_files(deps, w.id).await {
+        match materials::files::cleanup_files(deps, w.id).await {
             Ok(n) => report.changed += u64::from(n),
             Err(e) => {
                 report.failed += 1;
@@ -3390,9 +3391,9 @@ async fn run_studio_publications(deps: &Deps, job: Job) -> JobReport {
             // First what must not go out is taken back from the platforms that hold it, then
             // what a platform can hold is left with it, then what is due is sent (design
             // 2026-11-10 §7.3). Each on its own: one failing does not stop the others.
-            let withdrawn = super::studio::publish::withdraw_stopped(deps, ws).await;
-            let held = super::studio::publish::hold_ahead(deps, ws).await;
-            let sent = super::studio::publish::publish_due(deps, ws).await;
+            let withdrawn = social::publish::withdraw_stopped(deps, ws).await;
+            let held = social::publish::hold_ahead(deps, ws).await;
+            let sent = social::publish::publish_due(deps, ws).await;
             match (withdrawn, held, sent) {
                 (Ok(withdrawn), Ok(held), Ok(sent)) => Ok(withdrawn + held + sent),
                 (Err(e), _, _) | (_, Err(e), _) | (_, _, Err(e)) => Err(e),
@@ -3401,8 +3402,8 @@ async fn run_studio_publications(deps: &Deps, job: Job) -> JobReport {
             // What went out is settled, then a hand-over that never learnt its outcome is looked
             // up at its platform and taken back when its slot no longer goes out. Each on its
             // own: one failing does not stop the other.
-            let recovered = super::studio::publish::recover_publications(deps, ws).await;
-            let reconciled = super::studio::publish::reconcile_unknown_hand_overs(deps, ws).await;
+            let recovered = social::publish::recover_publications(deps, ws).await;
+            let reconciled = social::publish::reconcile_unknown_hand_overs(deps, ws).await;
             match (recovered, reconciled) {
                 (Ok(recovered), Ok(reconciled)) => Ok(recovered + reconciled),
                 (Err(e), _) | (_, Err(e)) => Err(e),
@@ -3426,14 +3427,14 @@ async fn run_studio_learning(deps: &Deps, job: Job, now: OffsetDateTime) -> JobR
         let result = if job == Job::StudioMeasure {
             // What went out, and once a day what each social account's platform says of it.
             // Each on its own: a workspace whose posts cannot be measured still has accounts.
-            let measured = super::studio::measure::measure_due(deps, ws).await;
+            let measured = results::measure::measure_due(deps, ws).await;
             let days = super::social::accounts::read_days(deps, ws, now).await;
             match (measured, days) {
                 (Ok(measured), Ok(days)) => Ok(u64::from(measured) + u64::from(days)),
                 (Err(e), _) | (_, Err(e)) => Err(e),
             }
         } else {
-            super::studio::learning::reweight_week(deps, ws, now)
+            results::learning::reweight_week(deps, ws, now)
                 .await
                 .map(u64::from)
         };

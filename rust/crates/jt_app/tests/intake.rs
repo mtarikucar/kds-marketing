@@ -12,8 +12,9 @@ use jt_app::usecases::topics::{self, PortInput};
 use jt_app::usecases::{
     Deps,
     auth::{self, RegisterInput},
-    ideas, intake, prospects, sales,
-    studio::library,
+    ideas, intake,
+    materials::library,
+    prospects, sales,
 };
 use jt_testkit::fakes::{FIXED_NOW, FixedTokenGen, InMemoryUow, deps};
 use serde_json::{Value, json};

@@ -10,10 +10,10 @@ use jt_app::{
         connectors::{PostFormat as WireFormat, PostMetrics, PublishReceipt, StoryMetrics},
         files::StoredFile,
     },
-    usecases::studio::{
-        measure,
-        pieces::{PieceInput, piece_submit},
-        planner, posts, publish,
+    usecases::{
+        content::pieces::{PieceInput, piece_submit},
+        results::measure,
+        social::{planner, posts, publish},
     },
 };
 use jt_strategy::ChannelChoice;

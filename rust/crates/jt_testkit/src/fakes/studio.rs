@@ -4,6 +4,7 @@ use super::{
     tenant::MemTenant,
 };
 use async_trait::async_trait;
+use jt_app::usecases::ads;
 use jt_app::{
     error::AppError,
     ports::{CapabilityRepo, StrategyRepo, files::StoredFile, studio::*},
@@ -1202,7 +1203,7 @@ impl StudioRepo for MemTenant {
                 .iter_mut()
                 .find(|v| v.chain.workspace_id == ws && v.id == m.id)
                 .ok_or_else(|| AppError::not_found("budget move"))?;
-            jt_app::usecases::studio::ads::validate_move_transition(old, &m, expected)?;
+            ads::sets::validate_move_transition(old, &m, expected)?;
             *old = m.clone();
             Ok(())
         })
@@ -1496,7 +1497,7 @@ impl StudioBudgetRepo for MemTenant {
             return Ok(saved);
         }
         let _ = frame;
-        let saved = jt_app::usecases::studio::budget::validate_reservation(self, &r).await?;
+        let saved = ads::budget::validate_reservation(self, &r).await?;
         self.studio_write(|s, _| {
             s.reservations.push((saved.clone(), None));
             Ok(())

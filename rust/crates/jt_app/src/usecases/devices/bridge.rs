@@ -129,7 +129,7 @@ use crate::usecases::api_keys::AgentPrincipal;
 use crate::usecases::bridges::kernel::{self, Beat, BridgeSpec, FactsMerge, Held, Lease};
 use crate::usecases::capabilities::{append, locked, version_in_force};
 use crate::usecases::files::{DEVICE_FILE_LIMIT, OCTET_STREAM, PNG};
-use crate::usecases::studio::files::IMAGE_LIMIT;
+use crate::usecases::materials::files::IMAGE_LIMIT;
 use crate::usecases::{Deps, invalid};
 
 /// The device bridge as the bridge kernel knows it: the system component `device_bridge`, its

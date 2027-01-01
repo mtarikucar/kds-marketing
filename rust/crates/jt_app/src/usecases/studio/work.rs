@@ -1,5 +1,6 @@
 //! Pending work and slot context are projections of durable records, never another queue.
 use super::chain::{active, capability_access};
+use crate::usecases::{content, materials, social};
 use crate::{
     ctx::Ctx,
     error::AppError,
@@ -47,7 +48,7 @@ pub struct SlotOut {
     /// digest, whether a human released them, and its hard findings. Absent when the piece
     /// records no materials.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub material_check: Option<super::materials::MaterialCheck>,
+    pub material_check: Option<materials::gate::MaterialCheck>,
     /// The planned post the slot carries (spec 2026-11-03 D20): its format, materials, subject,
     /// preparation start and grace. Absent for a slot of the weekly quotas or the paid lane.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -224,7 +225,7 @@ pub(crate) async fn pending_in(
             .find(s.capability_id)
             .await?
             .ok_or_else(|| AppError::not_found("capability"))?;
-        let drafts = super::tiktok::drafts_granted(&cap);
+        let drafts = social::tiktok::drafts_granted(&cap);
         for a in &attempts {
             // It failed in passing and is sent again by itself: nothing for anyone to do.
             if a.retry_at().is_some() {
@@ -334,8 +335,7 @@ pub(crate) async fn pending_in(
         let mut held = false;
         if s.state == SlotState::Ready
             && attempts.is_empty()
-            && let Err(e) =
-                super::materials::publish_check(r, &s, ctx.now.max(s.scheduled_at)).await
+            && let Err(e) = materials::gate::publish_check(r, &s, ctx.now.max(s.scheduled_at)).await
         {
             if e.code == crate::error::ErrorCode::Internal {
                 return Err(e);
@@ -343,10 +343,10 @@ pub(crate) async fn pending_in(
             held = true;
             let findings = e.details["findings"].clone();
             out.blockers.push(Blocker {
-                next_action: Some(super::materials::hold_next_action(&findings).into()),
+                next_action: Some(materials::gate::hold_next_action(&findings).into()),
                 details: Some(findings),
                 target,
-                reason: super::materials::MATERIAL_HOLD.into(),
+                reason: materials::gate::MATERIAL_HOLD.into(),
             });
         }
         // A piece that is there is not asked for again (hotfix 2026-11-20): only a missing one,
@@ -354,8 +354,8 @@ pub(crate) async fn pending_in(
         let needs_piece = match s.state {
             SlotState::Planned => true,
             _ if !attempts.is_empty() => false,
-            _ if super::pieces::redo_standing(r, s.id).await? => true,
-            _ => held && !super::pieces::person_keeps(r, &s).await?,
+            _ if content::pieces::redo_standing(r, s.id).await? => true,
+            _ => held && !content::pieces::person_keeps(r, &s).await?,
         };
         out.slots.push(PendingSlot {
             overdue: s.scheduled_at < ctx.now,
@@ -500,7 +500,7 @@ pub(crate) async fn slot_in(
         piece = r.studio().get_piece(id, a.piece().revision).await?;
     }
     let material_check = match &piece {
-        Some(p) => super::materials::material_check(r, id, p, now.max(slot.scheduled_at)).await?,
+        Some(p) => materials::gate::material_check(r, id, p, now.max(slot.scheduled_at)).await?,
         None => None,
     };
     let post = r.studio_posts().get_post(id).await?;
@@ -537,7 +537,7 @@ pub(crate) async fn slot_in(
 /// person in person with `social.manage` or `content.manage` (the page offers `İptal` per post to
 /// both); an agent (or a key used through a connection) with `social.work`, as before.
 fn cancel_permissions(ctx: &Ctx) -> &'static [Permission] {
-    if super::library::person(ctx).is_some() {
+    if materials::library::person(ctx).is_some() {
         &[Permission::SocialManage, Permission::ContentManage]
     } else {
         crate::usecases::studio::permissions::for_use_case("studio.slot_cancel")
@@ -565,7 +565,7 @@ pub async fn slot_cancel(d: &Deps, ctx: &Ctx, input: CancelSlotInput) -> Result<
             return Err(AppError::conflict("slot revision changed"));
         }
         drop(r);
-        super::publish::withdraw_for_person(d, ctx.workspace_id, input.slot_id, "cancelled")
+        social::publish::withdraw_for_person(d, ctx.workspace_id, input.slot_id, "cancelled")
             .await?;
     }
     let mut r = d.uow.tenant(ctx.workspace_id).await?;
@@ -575,7 +575,7 @@ pub async fn slot_cancel(d: &Deps, ctx: &Ctx, input: CancelSlotInput) -> Result<
         .studio()
         .retire_slot(input.slot_id, input.expected_revision, "cancelled")
         .await?;
-    super::posts::retire_post_of(r.as_mut(), s.id, RetirementReason::Cancelled, ctx.now).await?;
+    social::posts::retire_post_of(r.as_mut(), s.id, RetirementReason::Cancelled, ctx.now).await?;
     // An agent that cancels the planned post of a content version before anything was sent is
     // changing its time: the version waits for a time again (it has no other way to move it).
     // A person's cancel is a decision not to post it: the version is marked cancelled with the
@@ -585,7 +585,7 @@ pub async fn slot_cancel(d: &Deps, ctx: &Ctx, input: CancelSlotInput) -> Result<
         if r.studio().slot_evidence(s.id).await?.0.is_empty() {
             crate::usecases::social::schedule::free_version_of(r.as_mut(), ctx, s.id).await?;
         }
-    } else if let Some(by) = super::library::person(ctx) {
+    } else if let Some(by) = materials::library::person(ctx) {
         crate::usecases::social::schedule::cancel_version_of(
             r.as_mut(),
             ctx,

@@ -26,6 +26,7 @@
 //!
 //! [`JOBS_ENABLED`](crate::config::JOBS_ENABLED) set to `false` starts nothing ([`start`]).
 
+use jt_app::usecases::results;
 use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
 use std::pin::Pin;
@@ -316,8 +317,7 @@ pub fn spawn(deps: Arc<Deps>, intervals: Intervals) -> Scheduler {
             every: intervals.of(job),
             first: if job == Job::StudioReweight && intervals.of(job) == DAY * 7 {
                 let now = deps.clock.now();
-                let next =
-                    jt_app::usecases::studio::learning::week_start(now) + time::Duration::days(7);
+                let next = results::learning::week_start(now) + time::Duration::days(7);
                 Duration::try_from(next - now).unwrap_or_default()
             } else {
                 jitter(job.name(), intervals.first_run_jitter)

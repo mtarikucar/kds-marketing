@@ -16,10 +16,8 @@ use crate::{
     },
     usecases::{
         Deps, copies, ledger_entry,
-        studio::{
-            control::human_required,
-            files::{decode, encode, key},
-        },
+        materials::files::{decode, encode, key},
+        studio::control::human_required,
     },
 };
 use jt_capability::CapabilityId;
@@ -674,7 +672,7 @@ async fn add_checks(
 ) -> Result<StoredFile, AppError> {
     let file = stored_file(r, ctx, i.file_id).await?;
     // A PDF is stored for the knowledge base only (design 2026-11-19 D17): it is never posted.
-    if !crate::usecases::studio::files::is_media(&file.mime) {
+    if !crate::usecases::materials::files::is_media(&file.mime) {
         return Err(AppError::validation(
             "a material is an image or an MP4 video; a PDF stays knowledge",
             json!({"field":"file_id","reason":"file_not_media"}),
@@ -1294,7 +1292,7 @@ pub async fn material_permission(
     ctx.require_any(crate::usecases::studio::permissions::for_use_case(
         "studio.material_permission",
     ))?;
-    let by = super::super::control::human_approver(ctx)?;
+    let by = crate::usecases::studio::control::human_approver(ctx)?;
     let consent = i
         .consent
         .as_deref()
@@ -1362,7 +1360,7 @@ pub async fn material_free(
     ctx.require_any(crate::usecases::studio::permissions::for_use_case(
         "studio.material_free",
     ))?;
-    let by = super::super::control::human_approver(ctx)?;
+    let by = crate::usecases::studio::control::human_approver(ctx)?;
     let mut r = open(d, ctx, jt_tenancy::Permission::MaterialsWork).await?;
     r.studio_control().lock_control().await?;
     let mut m = next(live(r.as_mut(), i.material_id, i.expected_revision).await?)?;
@@ -1408,7 +1406,7 @@ pub async fn material_bind(
     ctx.require_any(crate::usecases::studio::permissions::for_use_case(
         "studio.material_bind",
     ))?;
-    let by = super::super::control::human_approver(ctx)?;
+    let by = crate::usecases::studio::control::human_approver(ctx)?;
     let mut r = open(d, ctx, jt_tenancy::Permission::MaterialsWork).await?;
     r.studio_control().lock_control().await?;
     if i.binding == Binding::Unfiled {
@@ -1458,7 +1456,7 @@ pub async fn material_delete(
     ctx.require_any(crate::usecases::studio::permissions::for_use_case(
         "studio.material_delete",
     ))?;
-    super::super::control::human_approver(ctx)?;
+    crate::usecases::studio::control::human_approver(ctx)?;
     if !i.confirm {
         return Err(crate::usecases::invalid(
             "confirm",
@@ -1560,7 +1558,7 @@ pub async fn slot_materials(
         .filter(|id| keeping.elsewhere([*id], slot.capability_id).is_some())
         .collect();
     let out = |id: &MaterialId| blocked.contains(id) || elsewhere.contains(id);
-    let lib = super::super::materials::library(r.as_mut(), slot.scheduled_at).await?;
+    let lib = crate::usecases::materials::gate::library(r.as_mut(), slot.scheduled_at).await?;
     let (ranked, refusals) = rank_materials(
         &need,
         &materials,

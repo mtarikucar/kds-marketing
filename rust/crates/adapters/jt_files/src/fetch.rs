@@ -5,7 +5,7 @@ use jt_app::{
         connectors::MediaUpload,
         files::{MediaFetcher, PageLook},
     },
-    usecases::studio::files::{limit, validate_upload},
+    usecases::materials::files::{limit, validate_upload},
 };
 use jt_outbound::{Egress, EgressError, EgressScope, Method, Url};
 use jt_tenancy::WorkspaceId;

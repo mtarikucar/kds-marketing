@@ -1,5 +1,5 @@
 //! One atomic cap gate for every connector. Call under frame/control locks before I/O.
-use super::chain::{active, refuse};
+use crate::usecases::studio::chain::{active, refuse};
 use crate::{error::AppError, ports::TenantRepos};
 use jt_capability::{BudgetItemId, Capability, Period, Unit, period_window};
 use jt_strategy::LaneKind;
@@ -74,7 +74,7 @@ pub async fn validate_reservation(
     {
         return Err(refuse("invalid_spend_context"));
     }
-    super::chain::hours(&c, req.at)?;
+    crate::usecases::studio::chain::hours(&c, req.at)?;
     if req.daily_budget_minor.is_some() && (req.chain.is_none() || req.binding_id.is_none()) {
         return Err(refuse("paid_chain_required"));
     }
@@ -89,8 +89,8 @@ pub async fn validate_reservation(
         }
     }
     if let Some(chain) = &req.chain {
-        super::chain::capability_access(&c, req.at, true)?;
-        super::ads::validate_paid_or_organic_chain(r, chain, &c, req.lane).await?;
+        crate::usecases::studio::chain::capability_access(&c, req.at, true)?;
+        super::sets::validate_paid_or_organic_chain(r, chain, &c, req.lane).await?;
     }
     // The paid lane is the rules' ad cap and binds every ad spend; the organic lane is the
     // paid-message limit (design 2026-11-19 §4.6.4, D3): a frame without one has no lane cap
@@ -175,8 +175,7 @@ pub async fn validate_reservation(
     // What the ad campaigns Jeeta built still commit is the paid lane's too (design 2026-11-10
     // §8): a budget move of a bound ad set cannot spend what a campaign holds.
     if req.lane == LaneKind::Paid {
-        manual_lane +=
-            crate::usecases::ads::committed(r, &req.currency, None, None, req.at).await?;
+        manual_lane += super::committed(r, &req.currency, None, None, req.at).await?;
     }
     if let Some(lane) = lane {
         check(
@@ -260,7 +259,7 @@ pub async fn validate_reservation(
 }
 /// Observation accounting deliberately has no execution, work-hour, or operation gates.
 /// Call with the frame/control locks held, after persisting the measurement.
-pub(super) async fn validate_observed_spend(
+pub(crate) async fn validate_observed_spend(
     r: &mut dyn TenantRepos,
     binding: &AdSetBinding,
     currency: &str,

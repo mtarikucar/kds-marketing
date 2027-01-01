@@ -7,9 +7,9 @@ use jt_app::{
     error::ErrorCode,
     ports::UnitOfWork,
     usecases::{
+        ads::budget::{reserve_metered_for, settle_metered},
         budget::{self, BudgetItemInput, UpdateBudgetItem},
         spending::{self, BreakdownQuery, StopInput},
-        studio::budget::{reserve_metered_for, settle_metered},
     },
 };
 use jt_capability::{

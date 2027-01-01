@@ -1,4 +1,4 @@
-//! An agent's upload link end to end (`usecases::studio::upload_links`): the tool that issues it
+//! An agent's upload link end to end (`usecases::materials::upload_links`): the tool that issues it
 //! over MCP, the `PUT /mcp/upload/<token>` that stores a file sent from the agent's own shell as
 //! `jeeta_studio_file_upload` stores one, and what the link refuses: an expired, used or unknown
 //! token (alike), bytes of another type, a body over the limit, a revoked key. Backed by a fresh
@@ -14,10 +14,10 @@ use jt_app::ports::LedgerFilter;
 use jt_app::ports::files::UploadLinkRow;
 use jt_app::std_impls::{RandTokenGen, SystemClock, UuidV7Gen};
 use jt_app::usecases::api_keys::{self, CreateKey, KeyOut};
-use jt_app::usecases::strategy::{NoChannelsYet, NoopArchivedHook};
-use jt_app::usecases::studio::upload_links::{
+use jt_app::usecases::materials::upload_links::{
     self, FileUploadLinkInput, LINK_LIMIT, LINK_PREFIX, MAX_LIVE_LINKS_PER_KEY,
 };
+use jt_app::usecases::strategy::{NoChannelsYet, NoopArchivedHook};
 use jt_app::usecases::{Deps, hash_token};
 use jt_ledger::{Actor, LedgerEntry};
 use jt_mcp::{McpState, http_service, registry};

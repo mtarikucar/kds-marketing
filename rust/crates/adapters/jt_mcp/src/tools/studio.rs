@@ -1,10 +1,13 @@
 use super::{ToolDef, args, listed, to_json};
 use crate::registry::ToolFuture;
+use jt_app::usecases::{ads, content, materials, results};
 use jt_app::{
     ctx::Ctx,
     usecases::{
         Deps,
-        studio::{control, library, posts, schema, trends, work},
+        materials::library,
+        social::{posts, trends},
+        studio::{control, schema, work},
     },
 };
 use schemars::Schema;
@@ -224,13 +227,13 @@ fn render_definitions() -> Vec<ToolDef> {
 fn post_templates<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
     Box::pin(async move {
         let work::EmptyInput {} = args(v)?;
-        to_json(&jt_app::usecases::studio::render::post_templates(d, c).await?)
+        to_json(&content::render::post_templates(d, c).await?)
     })
 }
 fn post_render<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
     Box::pin(async move {
-        let out = jt_app::usecases::studio::render::post_render(d, c, args(v)?).await?;
-        let image = jt_app::usecases::studio::render::rendered_image(d, c, &out).await;
+        let out = content::render::post_render(d, c, args(v)?).await?;
+        let image = content::render::rendered_image(d, c, &out).await;
         let facts = to_json(&out)?;
         Ok(match image {
             Some(i) => super::with_image(facts, i.data, &i.mime_type),
@@ -241,13 +244,11 @@ fn post_render<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
 fn brand_get<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
     Box::pin(async move {
         let work::EmptyInput {} = args(v)?;
-        to_json(&jt_app::usecases::studio::render::brand_get(d, c).await?)
+        to_json(&content::render::brand_get(d, c).await?)
     })
 }
 fn brand_set<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
-    Box::pin(
-        async move { to_json(&jt_app::usecases::studio::render::brand_set(d, c, args(v)?).await?) },
-    )
+    Box::pin(async move { to_json(&content::render::brand_set(d, c, args(v)?).await?) })
 }
 
 /// Olay-driven publishing's tools (spec 2026-11-03 §14): each needs an approved strategy. The
@@ -678,48 +679,34 @@ fn hypothesis_propose<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
 }
 
 fn file_upload<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
-    Box::pin(async move {
-        to_json(&jt_app::usecases::studio::files::file_upload(d, c, args(v)?).await?)
-    })
+    Box::pin(async move { to_json(&materials::files::file_upload(d, c, args(v)?).await?) })
 }
 fn file_upload_link<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
-    Box::pin(async move {
-        to_json(&jt_app::usecases::studio::upload_links::file_upload_link(d, c, args(v)?).await?)
-    })
+    Box::pin(
+        async move { to_json(&materials::upload_links::file_upload_link(d, c, args(v)?).await?) },
+    )
 }
 fn piece_submit<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
-    Box::pin(async move {
-        to_json(&jt_app::usecases::studio::pieces::piece_submit(d, c, args(v)?).await?)
-    })
+    Box::pin(async move { to_json(&content::pieces::piece_submit(d, c, args(v)?).await?) })
 }
 
 fn learned<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
-    Box::pin(
-        async move { to_json(&jt_app::usecases::studio::learning::learned(d, c, args(v)?).await?) },
-    )
+    Box::pin(async move { to_json(&results::learning::learned(d, c, args(v)?).await?) })
 }
 fn judgment_record<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
-    Box::pin(async move {
-        to_json(&jt_app::usecases::studio::learning::judgment_record(d, c, args(v)?).await?)
-    })
+    Box::pin(async move { to_json(&results::learning::judgment_record(d, c, args(v)?).await?) })
 }
 
 fn adsets_list<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
-    Box::pin(
-        async move { to_json(&jt_app::usecases::studio::ads::adsets_list(d, c, args(v)?).await?) },
-    )
+    Box::pin(async move { to_json(&ads::sets::adsets_list(d, c, args(v)?).await?) })
 }
 
 fn adset_bind<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
-    Box::pin(
-        async move { to_json(&jt_app::usecases::studio::ads::adset_bind(d, c, args(v)?).await?) },
-    )
+    Box::pin(async move { to_json(&ads::sets::adset_bind(d, c, args(v)?).await?) })
 }
 
 fn budget_move<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
-    Box::pin(
-        async move { to_json(&jt_app::usecases::studio::ads::budget_move(d, c, args(v)?).await?) },
-    )
+    Box::pin(async move { to_json(&ads::sets::budget_move(d, c, args(v)?).await?) })
 }
 
 fn overview<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {

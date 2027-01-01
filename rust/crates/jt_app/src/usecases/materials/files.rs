@@ -321,7 +321,7 @@ async fn file_upload_in(
     let payload = json!(crate::usecases::hash_token(&encode(&i)?.to_string()));
     {
         let mut r = d.uow.tenant(ctx.workspace_id).await?;
-        super::chain::active(r.as_mut()).await?;
+        crate::usecases::studio::chain::active(r.as_mut()).await?;
         if let Some(v) = r
             .studio()
             .request_replay("studio.file_upload", &i.request_key, &payload)
@@ -395,7 +395,7 @@ pub(crate) async fn store_upload(
         stage.put(d, ctx.workspace_id, upload).await?
     };
     let mut r = d.uow.tenant(ctx.workspace_id).await?;
-    super::chain::active(r.as_mut()).await?;
+    crate::usecases::studio::chain::active(r.as_mut()).await?;
     if let Some(v) = r
         .studio()
         .request_replay("studio.file_upload", request_key, payload)
@@ -852,7 +852,7 @@ async fn replay(
     payload: &Value,
 ) -> Result<Option<StoredFile>, AppError> {
     let mut r = d.uow.tenant(ctx.workspace_id).await?;
-    super::chain::active(r.as_mut()).await?;
+    crate::usecases::studio::chain::active(r.as_mut()).await?;
     r.studio()
         .request_replay("studio.file_stream", request_key, payload)
         .await?
@@ -1206,7 +1206,7 @@ async fn file_stream_in(
     stage: &mut Staging,
 ) -> Result<StoredFile, AppError> {
     let mut r = d.uow.tenant(ctx.workspace_id).await?;
-    super::chain::active(r.as_mut()).await?;
+    crate::usecases::studio::chain::active(r.as_mut()).await?;
     if let Some(v) = r
         .studio()
         .request_replay("studio.file_stream", request_key, payload)
@@ -1371,13 +1371,7 @@ pub async fn cleanup_files(d: &Deps, ws: WorkspaceId) -> Result<u32, AppError> {
                 json!({"file_id":erased.file_id,"reason":"retention"}),
             )?)
             .await?;
-        crate::usecases::studio::library::invalidate_material_productions(
-            r.as_mut(),
-            erased.id,
-            now,
-            true,
-        )
-        .await?;
+        super::library::invalidate_material_productions(r.as_mut(), erased.id, now, true).await?;
     }
     let materials = r.studio_materials().list_materials().await?;
     // An erased material's file: its bytes go once this transaction is committed (D43), so a
@@ -1432,7 +1426,7 @@ pub async fn cleanup_files(d: &Deps, ws: WorkspaceId) -> Result<u32, AppError> {
             None => last.map(|at| at + Duration::days(30)),
         };
         // A piece showing an erased material is held by the material gate and never sent
-        // (`materials::publish_check`): only an attempt in flight still needs its bytes.
+        // (`super::gate::publish_check`): only an attempt in flight still needs its bytes.
         let waits = unknown || (pending && erased.is_none());
         if !waits && f.cleanup_due_at.is_some_and(|at| now >= at) {
             if erased.is_some() {

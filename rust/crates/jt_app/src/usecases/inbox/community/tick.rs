@@ -12,7 +12,7 @@ use super::*;
 use crate::ports::inbox::{ConversationListing, ConversationOrder, ConversationQueue};
 use crate::usecases::inbox::{autoreply, comment_rules, moderation, notices, replies};
 use crate::usecases::modules;
-use crate::usecases::studio::weekly_report::mail_all;
+use crate::usecases::social::weekly_report::mail_all;
 
 /// How long a comment the platform would not hide just now is tried again before a person is
 /// asked to.

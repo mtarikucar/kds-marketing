@@ -5,6 +5,7 @@
 
 mod support;
 
+use jt_app::usecases::materials;
 use std::sync::Arc;
 
 use jt_app::ports::UnitOfWork;
@@ -497,7 +498,7 @@ async fn the_store_sweep_keeps_mail_files() {
         .await
         .unwrap();
     r.commit().await.unwrap();
-    jt_app::usecases::studio::files::cleanup_files(&w.deps, w.ws)
+    materials::files::cleanup_files(&w.deps, w.ws)
         .await
         .unwrap();
     assert_eq!(stored_ids(&files, w.ws), [rows[0].id]);

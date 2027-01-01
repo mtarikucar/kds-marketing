@@ -108,7 +108,6 @@ use serde_json::json;
 use time::{Duration, OffsetDateTime};
 use zeroize::Zeroizing;
 
-use super::studio::library::person;
 use super::{Deps, invalid, ledger_entry};
 use crate::ctx::Ctx;
 use crate::error::{AppError, ErrorCode};
@@ -124,6 +123,7 @@ use crate::ports::{
     AgentConnectionRow, ApiKeyRow, ApiKeyStatus, MAX_AGENT_CHECKIN_INTERVAL_MINUTES,
     MIN_AGENT_CHECKIN_INTERVAL_MINUTES, TenantRepos,
 };
+use crate::usecases::materials::library::person;
 
 /// An agent seen this recently is taken to be running.
 pub const WORKING_WINDOW: Duration = Duration::minutes(2);

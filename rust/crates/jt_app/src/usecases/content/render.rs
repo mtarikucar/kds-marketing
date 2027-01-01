@@ -14,8 +14,9 @@
 //! materials are its render history; a cover in the variant of the workspace's last rendered
 //! cover is refused (`CONFLICT` `cover_variant_repeats`, naming the next variant) unless the
 //! caller passes `allow_repeat`. `studio.post_templates` names the last variants and the next.
-use super::files::{Staging, available, decode, encode, key};
-use super::library::{check_people, conflict, open, refused};
+use crate::usecases::materials;
+use crate::usecases::materials::files::{Staging, available, decode, encode, key};
+use crate::usecases::materials::library::{check_people, conflict, open, refused};
 use crate::{
     ctx::Ctx,
     error::AppError,
@@ -50,7 +51,7 @@ pub const SOURCE_BYTES_LIMIT: u64 = 25_000_000;
 const RECENT: usize = 12;
 
 fn permissions(id: &str) -> &'static [Permission] {
-    super::permissions::for_use_case(id)
+    crate::usecases::studio::permissions::for_use_case(id)
 }
 
 /// A photo slot's material, and the point of it a crop keeps in view.
@@ -290,7 +291,7 @@ pub async fn post_templates(d: &Deps, ctx: &Ctx) -> Result<PostTemplatesOut, App
 pub async fn brand_get(d: &Deps, ctx: &Ctx) -> Result<BrandOut, AppError> {
     ctx.require_any(permissions("studio.brand_get"))?;
     let mut r = d.uow.tenant(ctx.workspace_id).await?;
-    super::chain::active(r.as_mut()).await?;
+    crate::usecases::studio::chain::active(r.as_mut()).await?;
     Ok(brand_out(r.studio_materials().brand().await?))
 }
 
@@ -316,7 +317,7 @@ pub async fn brand_set(d: &Deps, ctx: &Ctx, mut i: BrandSetInput) -> Result<Bran
         ));
     }
     let mut r = d.uow.tenant(ctx.workspace_id).await?;
-    super::chain::active(r.as_mut()).await?;
+    crate::usecases::studio::chain::active(r.as_mut()).await?;
     if let Some(logo) = &i.logo {
         if i.tokens.logo_material_id.is_some() {
             return Err(refused(
@@ -327,11 +328,12 @@ pub async fn brand_set(d: &Deps, ctx: &Ctx, mut i: BrandSetInput) -> Result<Bran
         }
         r.studio_control().lock_control().await?;
         i.tokens.logo_material_id = Some(
-            super::library::keep_brand_logo(d, r.as_mut(), ctx, logo.file_id, &logo.origin).await?,
+            materials::library::keep_brand_logo(d, r.as_mut(), ctx, logo.file_id, &logo.origin)
+                .await?,
         );
     }
     if let Some(logo) = i.tokens.logo_material_id {
-        let blocked = super::library::blocked_derivatives(r.as_mut()).await?;
+        let blocked = materials::library::blocked_derivatives(r.as_mut()).await?;
         source(r.as_mut(), logo, "logo_material_id", &blocked, ctx.now).await?;
     }
     let stored = r.studio_materials().brand().await?;
@@ -430,7 +432,7 @@ async fn source(
         None
     };
     if reason.is_none()
-        && let Some(behind) = super::library::unanalysed_behind(r, &m, now).await?
+        && let Some(behind) = materials::library::unanalysed_behind(r, &m, now).await?
     {
         // Its faces, names and marks (or those of a photo it was drawn from) are not known yet:
         // drawing it would publish what no one checked. Retryable once the analysis is complete.
@@ -721,7 +723,7 @@ async fn sources(
     notes: &mut Vec<BrandFallback>,
     now: OffsetDateTime,
 ) -> Result<(Vec<(String, Material)>, Option<Material>), AppError> {
-    let blocked = super::library::blocked_derivatives(r).await?;
+    let blocked = materials::library::blocked_derivatives(r).await?;
     let mut photos = Vec::new();
     for slot in t.slots.iter().filter(|s| s.kind == SlotKind::Photo) {
         if let Some(p) = i.photos.get(slot.key) {
@@ -915,8 +917,8 @@ pub async fn rendered_image(
     d: &Deps,
     ctx: &Ctx,
     out: &PostRenderOut,
-) -> Option<super::library::PreviewImage> {
-    super::library::shown_image(d, ctx, &out.file)
+) -> Option<materials::library::PreviewImage> {
+    materials::library::shown_image(d, ctx, &out.file)
         .await
         .ok()
         .flatten()
@@ -1118,7 +1120,7 @@ async fn store(
         // image that now names a person): a person decides it.
         material.share = None;
     }
-    material.validate().map_err(super::library::invalid)?;
+    material.validate().map_err(materials::library::invalid)?;
     if !material.people.is_empty() {
         r.people().lock_workspace().await?;
         check_people(r.as_mut(), material.people.iter().copied()).await?;
@@ -1134,7 +1136,7 @@ async fn store(
         source_rows.push(r.studio_materials().get_intelligence(*id).await?);
     }
     r.studio_materials()
-        .save_intelligence(super::library::composed_record(
+        .save_intelligence(materials::library::composed_record(
             &material,
             &source_rows,
             ctx.now,

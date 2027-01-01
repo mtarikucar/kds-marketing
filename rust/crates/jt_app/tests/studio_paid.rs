@@ -1,8 +1,9 @@
 #[path = "support/studio.rs"]
 mod support;
+use jt_app::usecases::{results, social};
 use jt_app::{
     ports::UnitOfWork,
-    usecases::studio::{ads::*, budget::*},
+    usecases::ads::{budget::*, sets::*},
 };
 use jt_studio::BudgetMoveState;
 
@@ -341,12 +342,7 @@ async fn sms_and_publish_cannot_bypass_connector_spend_gate() {
         external_id: "one".into(),
         url: None,
     }));
-    assert_eq!(
-        jt_app::usecases::studio::publish::publish_due(&w.d, w.f.ws)
-            .await
-            .unwrap(),
-        1
-    );
+    assert_eq!(social::publish::publish_due(&w.d, w.f.ws).await.unwrap(), 1);
     assert_eq!(
         w.uow.snapshot().studio.reservations[0]
             .0
@@ -503,16 +499,8 @@ async fn spend_reconciliation_is_idempotent() {
         FIXED_NOW + time::Duration::days(3),
     ));
     let m = daily_measurement(&b, FIXED_NOW.date() + time::Duration::days(1), 0, 5);
-    assert!(
-        jt_app::usecases::studio::measure::record(&w.d, m.clone())
-            .await
-            .unwrap()
-    );
-    assert!(
-        !jt_app::usecases::studio::measure::record(&w.d, m)
-            .await
-            .unwrap()
-    );
+    assert!(results::measure::record(&w.d, m.clone()).await.unwrap());
+    assert!(!results::measure::record(&w.d, m).await.unwrap());
     let s = w.uow.snapshot();
     assert_eq!(s.studio.measurements.len(), 1);
     let (from, until) = jt_capability::period_window(jt_capability::Period::Monthly, FIXED_NOW);
@@ -546,9 +534,7 @@ async fn daily_spend_correction_and_reservation_transfer_are_atomic() {
     ));
     for (rev, spend) in [(0, 5), (1, 8), (2, 3)] {
         let m = daily_measurement(&b, FIXED_NOW.date() + time::Duration::days(1), rev, spend);
-        jt_app::usecases::studio::measure::record(&w.d, m)
-            .await
-            .unwrap();
+        results::measure::record(&w.d, m).await.unwrap();
         let s = w.uow.snapshot();
         let (from, until) = jt_capability::period_window(jt_capability::Period::Monthly, FIXED_NOW);
         assert_eq!(
@@ -580,9 +566,7 @@ async fn external_budget_drift_brakes_lane_and_creates_work() {
     w.ads.push_adset_insights(Ok(vec![]));
     w.provider_status("ACTIVE", 200);
     w.ads.push_set_status(Ok(()));
-    jt_app::usecases::studio::measure::measure_due(&w.d, w.f.ws)
-        .await
-        .unwrap();
+    results::measure::measure_due(&w.d, w.f.ws).await.unwrap();
     let s = w.uow.snapshot();
     assert!(s.studio.controls[0].is_braked(jt_strategy::LaneKind::Paid));
     assert!(!s.studio.controls[0].is_braked(jt_strategy::LaneKind::Organic));
@@ -705,9 +689,7 @@ async fn externally_activated_binding_without_move_brakes_and_counts_spend() {
     w.provider_status("ACTIVE", 10);
     w.ads.push_set_status(Ok(()));
     w.ads.push_adset_insights(Ok(vec![]));
-    jt_app::usecases::studio::measure::measure_due(&w.d, w.f.ws)
-        .await
-        .unwrap();
+    results::measure::measure_due(&w.d, w.f.ws).await.unwrap();
     assert!(w.uow.snapshot().studio.controls[0].is_braked(jt_strategy::LaneKind::Paid));
     let m = daily_measurement(&b, FIXED_NOW.date(), 0, 100);
     let (from, until) = jt_capability::period_window(jt_capability::Period::Monthly, FIXED_NOW);
@@ -954,9 +936,7 @@ async fn unchanged_intraday_spend_is_refreshed_after_bucket_close() {
         w.provider_status("PAUSED", 10);
         w.ads.push_adset_insights(Ok(vec![row.clone()]));
         assert_eq!(
-            jt_app::usecases::studio::measure::measure_due(&w.d, w.f.ws)
-                .await
-                .unwrap(),
+            results::measure::measure_due(&w.d, w.f.ws).await.unwrap(),
             1
         );
     }
@@ -1009,9 +989,7 @@ async fn observed_overspend_with_execution_disabled(outside_hours: bool) {
         w.provider_status("ACTIVE", 10);
         w.ads.push_set_status(Ok(()));
         let m = daily_measurement(&b, FIXED_NOW.date(), 0, spend);
-        jt_app::usecases::studio::measure::record(&w.d, m.clone())
-            .await
-            .unwrap();
+        results::measure::record(&w.d, m.clone()).await.unwrap();
         let state = w.uow.snapshot();
         assert_eq!(state.studio.measurements, vec![m]);
         assert!(state.studio.controls[0].is_braked(jt_strategy::LaneKind::Paid));
@@ -1162,9 +1140,7 @@ async fn disabled_execution_under_cap_keeps_measurement_without_braking() {
     r.capabilities().update(c).await.unwrap();
     r.commit().await.unwrap();
     let m = daily_measurement(&b, FIXED_NOW.date(), 0, 50);
-    jt_app::usecases::studio::measure::record(&w.d, m.clone())
-        .await
-        .unwrap();
+    results::measure::record(&w.d, m.clone()).await.unwrap();
     let state = w.uow.snapshot();
     assert_eq!(state.studio.measurements, vec![m]);
     assert!(!state.studio.controls[0].is_braked(jt_strategy::LaneKind::Paid));
@@ -1187,9 +1163,7 @@ async fn overspend_without_write_scope_keeps_brake_and_residual_work_item() {
     r.capabilities().update(c).await.unwrap();
     r.commit().await.unwrap();
     let m = daily_measurement(&b, FIXED_NOW.date(), 0, 100_001);
-    jt_app::usecases::studio::measure::record(&w.d, m.clone())
-        .await
-        .unwrap();
+    results::measure::record(&w.d, m.clone()).await.unwrap();
     let state = w.uow.snapshot();
     assert_eq!(state.studio.measurements, vec![m]);
     assert!(state.studio.controls[0].is_braked(jt_strategy::LaneKind::Paid));
@@ -1324,17 +1298,13 @@ async fn external_increase_after_resume_is_detected() {
     assert!(matches!(outcome, Some(SpendOutcome::Applied { .. })));
     w.provider_status("ACTIVE", 10);
     w.ads.push_adset_insights(Ok(vec![]));
-    jt_app::usecases::studio::measure::measure_due(&w.d, w.f.ws)
-        .await
-        .unwrap();
+    results::measure::measure_due(&w.d, w.f.ws).await.unwrap();
     assert!(!w.uow.snapshot().studio.controls[0].is_braked(jt_strategy::LaneKind::Paid));
     w.provider_status("ACTIVE", 200);
     w.ads.push_adset_insights(Ok(vec![]));
     w.provider_status("ACTIVE", 200);
     w.ads.push_set_status(Ok(()));
-    jt_app::usecases::studio::measure::measure_due(&w.d, w.f.ws)
-        .await
-        .unwrap();
+    results::measure::measure_due(&w.d, w.f.ws).await.unwrap();
     let s = w.uow.snapshot();
     assert!(s.studio.controls[0].is_braked(jt_strategy::LaneKind::Paid));
     assert!(s.studio.binding_controls[0].confirmed_paused());
@@ -1362,8 +1332,6 @@ async fn latest_resume_supersedes_older_budget_move_for_drift() {
     w.brake(false, None, 1).await;
     w.provider_status("ACTIVE", 10);
     w.ads.push_adset_insights(Ok(vec![]));
-    jt_app::usecases::studio::measure::measure_due(&w.d, w.f.ws)
-        .await
-        .unwrap();
+    results::measure::measure_due(&w.d, w.f.ws).await.unwrap();
     assert!(!w.uow.snapshot().studio.controls[0].is_braked(jt_strategy::LaneKind::Paid));
 }

@@ -28,6 +28,7 @@
 //!   (or bears a notice's subject within [`BOUNCE_WINDOW`] of a notice): each id one the workspace
 //!   holds.
 
+use crate::usecases::social;
 use jt_capability::{Capability, StoredStatus};
 use jt_connector::{ConnectorError, Provider};
 use jt_inbox::ConversationId;
@@ -174,10 +175,10 @@ pub(crate) async fn own_notice(
     at: OffsetDateTime,
 ) -> Result<bool, AppError> {
     let text = |key: &str| payload[key].as_str().unwrap_or_default();
-    // The weekly account (`studio::weekly_report`) the platform mailed to this very address.
+    // The weekly account (`social::weekly_report`) the platform mailed to this very address.
     let weekly = format!(
         "{}{}.",
-        crate::usecases::studio::weekly_report::ID_PREFIX,
+        social::weekly_report::ID_PREFIX,
         r.workspace().get().await?.id
     );
     if ["message_id", "in_reply_to"]

@@ -9,20 +9,22 @@ use crate::{
     ctx::Ctx,
     error::AppError,
     usecases::{
-        Deps, content, hash_token,
-        studio::{
-            chain,
-            files::{decode, encode, key},
+        Deps, content,
+        content::{
             owner_request,
             pieces::{PieceContent, store_piece},
+            projects,
+        },
+        hash_token,
+        materials::files::{decode, encode, key},
+        social::{
             planner::stable_id,
             posts::{
                 PackageProposalInput, PostOut, ProposedPost, content_types, post_out,
                 posts_propose_locked,
             },
-            projects,
-            work::gated,
         },
+        studio::{chain, work::gated},
     },
 };
 use jt_capability::CapabilityId;

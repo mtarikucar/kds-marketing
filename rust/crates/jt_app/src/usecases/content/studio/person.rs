@@ -4,6 +4,7 @@
 //! and the workspace's default models (`content.models_default_set`). Every one is a person's in
 //! person, on the panel. A hand change records the node's approval at its new output (§7.6) and,
 //! on a delivered production, stands a redo of kind `edited` from that node (§7.7).
+use crate::usecases::social;
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
@@ -26,11 +27,7 @@ use crate::{
         },
         studio_models::{ModelRow, ModelSettingsRecord, ModelStatus},
     },
-    usecases::{
-        Deps, ledger_entry,
-        studio::{library, projects},
-        wake,
-    },
+    usecases::{Deps, content::projects, ledger_entry, materials::library, wake},
 };
 
 use super::{gates, models, nodes, nodes::Pipeline, refused};
@@ -70,13 +67,7 @@ pub(crate) async fn withdraw_at_platforms(
             .unwrap_or_default()
     };
     for slot in slots {
-        crate::usecases::studio::publish::withdraw_for_person(
-            d,
-            ctx.workspace_id,
-            slot,
-            "content_redo",
-        )
-        .await?;
+        social::publish::withdraw_for_person(d, ctx.workspace_id, slot, "content_redo").await?;
     }
     Ok(())
 }

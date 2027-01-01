@@ -10,6 +10,7 @@
 //! gave it, in which words, for what ([`SCOPE`]) and until when ([`TERM_MONTHS`] unless they said
 //! otherwise). Their words may be shown only with `may_share`, which needs their answer (`said`).
 
+use crate::usecases::materials;
 use jt_studio::{MaterialId, UsageRights, istanbul_day};
 use jt_tenancy::Permission;
 use serde::Deserialize;
@@ -223,7 +224,7 @@ pub async fn order_thanks(
                 at: ctx.now,
                 warned: None,
             };
-            super::studio::library::keep_given_rights(r, ctx, *m, given).await?;
+            materials::library::keep_given_rights(r, ctx, *m, given).await?;
         }
     }
     order.thanks = Some(Thanks {

@@ -36,8 +36,11 @@ use crate::{
     },
     usecases::{
         Deps,
-        content::posts::{self, FileState, PostRow, RowKind, RowStatus, WaitCode},
-        studio::{library, projects},
+        content::{
+            posts::{self, FileState, PostRow, RowKind, RowStatus, WaitCode},
+            projects,
+        },
+        materials::library,
         wake,
     },
 };

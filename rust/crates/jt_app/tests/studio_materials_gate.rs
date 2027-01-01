@@ -6,9 +6,10 @@ use acceptance::{publishing_world, receipt, sends, world::World};
 use jt_app::{
     error::ErrorCode,
     ports::UnitOfWork,
-    usecases::studio::{
-        pieces::{PieceInput, piece_submit},
-        publish, work,
+    usecases::{
+        content::pieces::{PieceInput, piece_submit},
+        social::publish,
+        studio::work,
     },
 };
 use jt_studio::{Binding, Origin, SharePermission, Subject, UseRole};

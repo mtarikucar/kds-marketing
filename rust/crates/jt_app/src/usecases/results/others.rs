@@ -13,7 +13,7 @@ use crate::ports::TenantRepos;
 use crate::ports::flow::MAX_FLOW_SPAN;
 use crate::usecases::flow::{self, RecordOut, kind};
 use crate::usecases::modules::RESULTS;
-use crate::usecases::studio::posts as post_rules;
+use crate::usecases::social::posts as post_rules;
 
 /// The results that came in from `span.0` to `span.1` and no module of Jeeta's own measured,
 /// each writer's newest first.

@@ -2,6 +2,7 @@
 //! for an ordinary role, the append-only history, the tables' own checks, two seedings at once,
 //! the migration's guarded down, and the rollback script that strips newer wake reasons.
 
+use jt_app::usecases::ads;
 use std::sync::Arc;
 
 use jt_app::ctx::Ctx;
@@ -868,7 +869,7 @@ fn settled<T>(what: &str, r: Result<T, jt_app::error::AppError>) {
 
 /// Design 2026-11-19 §4.10.13 (D35): the Kurallar save of the ad budget (draft, frame, settings,
 /// control, general item), the spend paths on the same general item (`reserve_metered_for` and
-/// `studio::ads::recheck_periods`, whose `refresh_period` rolls an ad set's reservation over to
+/// `ads::sets::recheck_periods`, whose `refresh_period` rolls an ad set's reservation over to
 /// every new frame: frame, capability, control, items), Bütçe's own writes (the item, then the
 /// settings read without a lock) and a rules mirror of the paid-message limit that writes a
 /// version each time (draft, frame, settings, control) run at once, many times: none deadlocks
@@ -977,7 +978,7 @@ async fn rules_saves_spends_budget_edits_and_frame_applies_never_deadlock_on_pos
         tasks.push(tokio::spawn(async move {
             for round in 0..4_i64 {
                 let mut r = u.tenant(ws).await.unwrap();
-                let out = jt_app::usecases::studio::budget::reserve_metered_for(
+                let out = ads::budget::reserve_metered_for(
                     r.as_mut(),
                     &cap,
                     None,
@@ -1032,10 +1033,7 @@ async fn rules_saves_spends_budget_edits_and_frame_applies_never_deadlock_on_pos
         let d = deps.clone();
         tasks.push(tokio::spawn(async move {
             for _ in 0..4 {
-                settled(
-                    "recheck_periods",
-                    jt_app::usecases::studio::ads::recheck_periods(&d, ws).await,
-                );
+                settled("recheck_periods", ads::sets::recheck_periods(&d, ws).await);
             }
         }));
     }
@@ -1069,9 +1067,7 @@ async fn rules_saves_spends_budget_edits_and_frame_applies_never_deadlock_on_pos
         "a refresh was refused: {control:?}"
     );
     drop(r);
-    jt_app::usecases::studio::ads::recheck_periods(&deps, ws)
-        .await
-        .unwrap();
+    ads::sets::recheck_periods(&deps, ws).await.unwrap();
     let mut r = uow.tenant(ws).await.unwrap();
     let rows = r.studio_budget().list_reservations().await.unwrap();
     let frame = r.strategy().current_approved().await.unwrap().unwrap();
@@ -1128,7 +1124,7 @@ async fn message_mirror(
 
 /// An ad set bound on a verified ad account whose spend the general item `general` bounds, for
 /// the first topic of version `born` (its paid cadence), with one reservation of its daily
-/// budget under the frame in force: what `studio::ads::recheck_periods` rolls over.
+/// budget under the frame in force: what `ads::sets::recheck_periods` rolls over.
 async fn ad_set_on(
     deps: &jt_app::usecases::Deps,
     uow: &PgUnitOfWork,
@@ -1203,7 +1199,7 @@ async fn ad_set_on(
     let (_, until) = jt_capability::period_window(jt_capability::Period::Monthly, FIXED_NOW);
     let liability =
         jt_studio::daily_liability(1, jt_capability::Period::Monthly, FIXED_NOW, until).unwrap();
-    let saved = jt_app::usecases::studio::budget::reserve_connector_spend(
+    let saved = ads::budget::reserve_connector_spend(
         t.as_mut(),
         ReserveSpend {
             binding_id: Some(b.id),

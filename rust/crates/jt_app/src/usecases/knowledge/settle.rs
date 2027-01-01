@@ -24,7 +24,7 @@ use super::seed;
 use crate::ctx::Ctx;
 use crate::error::AppError;
 use crate::usecases::Deps;
-use crate::usecases::studio::owner_request;
+use crate::usecases::content::owner_request;
 
 /// What one settle did in a workspace.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]

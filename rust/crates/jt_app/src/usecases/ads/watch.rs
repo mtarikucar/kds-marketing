@@ -11,6 +11,7 @@ use super::{
     build::{self, record, runs, system},
     general_budget, load, open_tx, plan, platform, refuse, save, signs,
 };
+use crate::usecases::content;
 use crate::{
     ctx::Ctx,
     error::{AppError, ErrorCode},
@@ -18,7 +19,7 @@ use crate::{
         ads::*,
         connectors::{AdObjective, AdPlacement, AdStatus, ProviderAdStatus},
     },
-    usecases::{Deps, modules, studio::files},
+    usecases::{Deps, materials::files, modules},
 };
 use jt_capability::period_window;
 use jt_strategy::LaneKind;
@@ -694,8 +695,7 @@ pub async fn campaign_move(d: &Deps, ctx: &Ctx, i: MoveInput) -> Result<AdCampai
         Move::FixAd { ad, reason, .. } => (MoveKind::FixAd, Some(*ad), reason),
         Move::None { reason } => (MoveKind::None, None, reason),
     };
-    let reason =
-        crate::usecases::studio::projects::text(reason, "move.reason", MAX_TEXT_CHARS, true)?;
+    let reason = content::projects::text(reason, "move.reason", MAX_TEXT_CHARS, true)?;
     let count = c.built.as_ref().map_or(0, |b| b.ads.len());
     if ad.is_some_and(|n| n >= count) {
         return Err(AppError::validation(

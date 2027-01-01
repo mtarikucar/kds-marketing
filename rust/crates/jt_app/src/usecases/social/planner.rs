@@ -19,8 +19,8 @@
 //!   channels a live hypothesis can post on. The floor trigger needs the social module.
 //!
 //! No provider I/O or agent wake-up.
-use super::chain::{active, capability_access};
 use super::posts::{self as post_rules, Channel};
+use crate::usecases::studio::chain::{active, capability_access};
 use crate::{
     ctx::Ctx,
     error::{AppError, ErrorCode},
@@ -286,7 +286,7 @@ pub async fn plan(d: &Deps, ws: WorkspaceId, now: OffsetDateTime) -> Result<u64,
         // person's approval or screen, a hold, a paused account) waits for a new time: its
         // content is not lost (design 2026-11-19 F4). One that was tried and failed stays failed.
         if attempts.is_empty() {
-            crate::usecases::social::schedule::free_version_of(r.as_mut(), &ctx, s.id).await?;
+            super::schedule::free_version_of(r.as_mut(), &ctx, s.id).await?;
         }
         retired.insert(s.id);
         changed += 1;
@@ -396,8 +396,8 @@ pub(crate) async fn calendar_for(
         return Ok(false);
     }
     let now = ctx.now;
-    let lib = super::materials::library(r, now).await?;
-    let blocked_derivatives = super::library::blocked_derivatives(r).await?;
+    let lib = crate::usecases::materials::gate::library(r, now).await?;
+    let blocked_derivatives = crate::usecases::materials::library::blocked_derivatives(r).await?;
     let materials: Vec<Material> = r
         .studio_materials()
         .list_materials()
@@ -787,8 +787,9 @@ impl Triggers<'_> {
     ) -> Result<(), AppError> {
         let now = self.ctx.now;
         let channels = post_rules::channels(self.d, r, self.frame, now).await?;
-        let lib = super::materials::library(r, now).await?;
-        let blocked_derivatives = super::library::blocked_derivatives(r).await?;
+        let lib = crate::usecases::materials::gate::library(r, now).await?;
+        let blocked_derivatives =
+            crate::usecases::materials::library::blocked_derivatives(r).await?;
         let materials: Vec<Material> = r
             .studio_materials()
             .list_materials()
@@ -1073,7 +1074,7 @@ impl Triggers<'_> {
     async fn olays(
         &mut self,
         r: &mut dyn TenantRepos,
-        lib: &super::materials::Library,
+        lib: &crate::usecases::materials::gate::Library,
         materials: &[Material],
         outcomes: &[PostOutcome],
         policy: &PostingPolicy,
@@ -1129,7 +1130,7 @@ impl Triggers<'_> {
     async fn plan(
         &mut self,
         r: &mut dyn TenantRepos,
-        lib: &super::materials::Library,
+        lib: &crate::usecases::materials::gate::Library,
         materials: &[Material],
         channels: &[Channel],
     ) -> Result<(), AppError> {
@@ -1235,7 +1236,7 @@ impl Triggers<'_> {
     async fn calendar(
         &mut self,
         r: &mut dyn TenantRepos,
-        lib: &super::materials::Library,
+        lib: &crate::usecases::materials::gate::Library,
         materials: &[Material],
         outcomes: &[PostOutcome],
         policy: &PostingPolicy,
@@ -1313,7 +1314,7 @@ impl Triggers<'_> {
     async fn floor(
         &mut self,
         r: &mut dyn TenantRepos,
-        lib: &super::materials::Library,
+        lib: &crate::usecases::materials::gate::Library,
         materials: &[Material],
         outcomes: &[PostOutcome],
         settings: &crate::ports::posts::PostingSettings,
@@ -1458,7 +1459,7 @@ impl Triggers<'_> {
     async fn close_shoots(
         &mut self,
         r: &mut dyn TenantRepos,
-        lib: &super::materials::Library,
+        lib: &crate::usecases::materials::gate::Library,
         materials: &[Material],
         policy: &PostingPolicy,
         shoots: Vec<ShootRequest>,

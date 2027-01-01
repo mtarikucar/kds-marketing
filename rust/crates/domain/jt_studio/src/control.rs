@@ -46,13 +46,13 @@ pub struct StudioControl {
     /// derived; absent from a control stored before it existed, and never written when empty.
     #[serde(default, skip_serializing_if = "SpendStop::is_empty")]
     pub spend_stopped: SpendStop,
-    /// The shoot page's open link (`usecases::studio::shoot_page`); `None` while none is open.
+    /// The shoot page's open link (`usecases::materials::shoot_page`); `None` while none is open.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shoot_link: Option<ShootLink>,
     /// The plan page's open link (`usecases::social::plan_page`); `None` while none is open.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plan_link: Option<PlanLink>,
-    /// The week whose account was mailed last (`usecases::studio::weekly_report`).
+    /// The week whose account was mailed last (`usecases::social::weekly_report`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub weekly_report: Option<WeeklyReportMark>,
     /// Who films when a request names nobody else.

@@ -22,7 +22,7 @@ use crate::ctx::Ctx;
 use crate::error::AppError;
 use crate::ports::results::SiteDay;
 use crate::usecases::mcp_oauth::ct_eq;
-use crate::usecases::studio::posts as post_rules;
+use crate::usecases::social::posts as post_rules;
 use crate::usecases::{Deps, modules};
 
 /// Where the script is served and answers to, before the token.

@@ -37,7 +37,7 @@ use crate::ctx::Ctx;
 use crate::error::AppError;
 use crate::ports::TenantRepos;
 use crate::usecases::Deps;
-use crate::usecases::studio::owner_request;
+use crate::usecases::content::owner_request;
 
 /// What [`prepare`] keeps for [`after`]: the caps after the version's lowering, and what the
 /// cards are re-synced against.

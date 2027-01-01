@@ -8,6 +8,7 @@ use axum::{Json, extract::State};
 use jt_app::ports::studio::StudioControl;
 use jt_app::usecases::copies::ScopeInput;
 use jt_app::usecases::studio::control::{self, ApprovalInput, ApprovalOut, BrakeInput};
+use jt_app::usecases::{content, materials, results};
 pub async fn brake(
     State(s): State<AppState>,
     WorkspaceCtx(ctx): WorkspaceCtx,
@@ -23,7 +24,7 @@ pub async fn approve(
     Ok(Json(control::approve(&s.deps, &ctx, body).await?))
 }
 
-use jt_app::usecases::studio::tiktok;
+use jt_app::usecases::social::tiktok;
 /// The TikTok posting screen's publish button: the choice, for the slot of the path.
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -69,7 +70,7 @@ pub async fn tiktok_post(
 
 use crate::error::{ApiPath, ApiQuery};
 use jt_app::ports::studio::SlotId;
-use jt_app::usecases::studio::{trends, work};
+use jt_app::usecases::{social::trends, studio::work};
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CancelBody {
@@ -128,10 +129,10 @@ pub async fn hypothesis_propose(
 pub async fn file_upload(
     State(s): State<AppState>,
     WorkspaceCtx(ctx): WorkspaceCtx,
-    ApiJson(body): ApiJson<jt_app::usecases::studio::files::FileUploadInput>,
+    ApiJson(body): ApiJson<materials::files::FileUploadInput>,
 ) -> Result<Json<jt_app::ports::files::StoredFile>, ApiError> {
     Ok(Json(
-        jt_app::usecases::studio::files::file_upload(&s.deps, &ctx, body).await?,
+        materials::files::file_upload(&s.deps, &ctx, body).await?,
     ))
 }
 /// The name `X-Jeeta-Filename` carries: the panel sends it URL-encoded (`encodeURIComponent`), so
@@ -158,7 +159,7 @@ fn decoded_filename(value: &str) -> Option<String> {
 /// `422` naming it.
 pub(super) fn stream_input(
     headers: &axum::http::HeaderMap,
-) -> Result<jt_app::usecases::studio::files::FileStreamInput, jt_app::error::AppError> {
+) -> Result<materials::files::FileStreamInput, jt_app::error::AppError> {
     let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
     let missing = |field: &str| {
         jt_app::error::AppError::validation(
@@ -166,7 +167,7 @@ pub(super) fn stream_input(
             serde_json::json!({ "field": field }),
         )
     };
-    Ok(jt_app::usecases::studio::files::FileStreamInput {
+    Ok(materials::files::FileStreamInput {
         filename: header("x-jeeta-filename")
             .and_then(decoded_filename)
             .ok_or_else(|| missing("filename"))?,
@@ -205,8 +206,8 @@ pub async fn file_stream(
     WorkspaceCtx(ctx): WorkspaceCtx,
     headers: axum::http::HeaderMap,
     body: axum::body::Body,
-) -> Result<Json<jt_app::usecases::studio::files::StreamOut>, ApiError> {
-    use jt_app::usecases::studio::files::file_stream;
+) -> Result<Json<materials::files::StreamOut>, ApiError> {
+    use jt_app::usecases::materials::files::file_stream;
     let input = stream_input(&headers)?;
     let mut source = super::device_bridge::BodySource(body.into_data_stream());
     Ok(Json(file_stream(&s.deps, &ctx, input, &mut source).await?))
@@ -217,8 +218,8 @@ pub async fn file_stream_abort(
     State(s): State<AppState>,
     WorkspaceCtx(ctx): WorkspaceCtx,
     headers: axum::http::HeaderMap,
-) -> Result<Json<jt_app::usecases::studio::files::AbortOut>, ApiError> {
-    use jt_app::usecases::studio::files::file_stream_abort;
+) -> Result<Json<materials::files::AbortOut>, ApiError> {
+    use jt_app::usecases::materials::files::file_stream_abort;
     let key = upload_key(&headers)?;
     Ok(Json(file_stream_abort(&s.deps, &ctx, key).await?))
 }
@@ -243,50 +244,48 @@ pub async fn piece_submit(
         jt_app::error::AppError::validation("invalid piece input", serde_json::json!({}))
     })?;
     Ok(Json(
-        jt_app::usecases::studio::pieces::piece_submit(&s.deps, &ctx, input).await?,
+        content::pieces::piece_submit(&s.deps, &ctx, input).await?,
     ))
 }
 
 pub async fn learned(
     State(s): State<AppState>,
     WorkspaceCtx(ctx): WorkspaceCtx,
-    ApiQuery(q): ApiQuery<jt_app::usecases::studio::learning::LearnedQuery>,
-) -> Result<Json<jt_app::usecases::studio::learning::LearnedOut>, ApiError> {
-    Ok(Json(
-        jt_app::usecases::studio::learning::learned(&s.deps, &ctx, q).await?,
-    ))
+    ApiQuery(q): ApiQuery<results::learning::LearnedQuery>,
+) -> Result<Json<results::learning::LearnedOut>, ApiError> {
+    Ok(Json(results::learning::learned(&s.deps, &ctx, q).await?))
 }
 pub async fn judgment_record(
     State(s): State<AppState>,
     WorkspaceCtx(ctx): WorkspaceCtx,
-    ApiJson(i): ApiJson<jt_app::usecases::studio::learning::JudgmentInput>,
-) -> Result<Json<jt_app::usecases::studio::learning::JudgmentOut>, ApiError> {
+    ApiJson(i): ApiJson<results::learning::JudgmentInput>,
+) -> Result<Json<results::learning::JudgmentOut>, ApiError> {
     Ok(Json(
-        jt_app::usecases::studio::learning::judgment_record(&s.deps, &ctx, i).await?,
+        results::learning::judgment_record(&s.deps, &ctx, i).await?,
     ))
 }
 
-use jt_app::usecases::studio::ads;
+use jt_app::usecases::ads::sets;
 pub async fn adsets_list(
     State(s): State<AppState>,
     WorkspaceCtx(ctx): WorkspaceCtx,
-    ApiQuery(body): ApiQuery<ads::AdSetsQuery>,
+    ApiQuery(body): ApiQuery<sets::AdSetsQuery>,
 ) -> Result<Json<Vec<jt_app::ports::connectors::AdSet>>, ApiError> {
-    Ok(Json(ads::adsets_list(&s.deps, &ctx, body).await?))
+    Ok(Json(sets::adsets_list(&s.deps, &ctx, body).await?))
 }
 pub async fn adset_bind(
     State(s): State<AppState>,
     WorkspaceCtx(ctx): WorkspaceCtx,
-    ApiJson(body): ApiJson<ads::BindAdSetInput>,
+    ApiJson(body): ApiJson<sets::BindAdSetInput>,
 ) -> Result<Json<jt_app::ports::studio::AdSetBinding>, ApiError> {
-    Ok(Json(ads::adset_bind(&s.deps, &ctx, body).await?))
+    Ok(Json(sets::adset_bind(&s.deps, &ctx, body).await?))
 }
 pub async fn budget_move(
     State(s): State<AppState>,
     WorkspaceCtx(ctx): WorkspaceCtx,
-    ApiJson(body): ApiJson<ads::BudgetMoveInput>,
-) -> Result<Json<ads::BudgetMoveOut>, ApiError> {
-    Ok(Json(ads::budget_move(&s.deps, &ctx, body).await?))
+    ApiJson(body): ApiJson<sets::BudgetMoveInput>,
+) -> Result<Json<sets::BudgetMoveOut>, ApiError> {
+    Ok(Json(sets::budget_move(&s.deps, &ctx, body).await?))
 }
 
 use jt_app::usecases::studio::views;
@@ -316,7 +315,7 @@ pub async fn ledger_export(
 // (a list as a bare array); the panel-only ones are a human's decisions (D4).
 use jt_app::ports::materials::{CalendarEntry, Material, MaterialId, MaterialPolicy, Olay, OlayId};
 use jt_app::ports::materials::{ShootRequest, ShootRequestId};
-use jt_app::usecases::studio::library;
+use jt_app::usecases::materials::library;
 
 /// The JSON `body` with the path's `fields` added, read as `T`: a path field in the body is
 /// `VALIDATION`.
@@ -566,7 +565,7 @@ pub async fn material_check_release(
 ) -> Result<Json<work::SlotOut>, ApiError> {
     let input = path_body(body, &[("slot_id", serde_json::json!(id))])?;
     Ok(Json(
-        jt_app::usecases::studio::materials::material_check_release(&s.deps, &ctx, input).await?,
+        materials::gate::material_check_release(&s.deps, &ctx, input).await?,
     ))
 }
 pub async fn shoot_list(
@@ -601,7 +600,7 @@ pub async fn shoot_resolve(
 }
 
 use super::shoot::no_store;
-use jt_app::usecases::studio::shoot_page::{self, ShootLinkOpenInput};
+use jt_app::usecases::materials::shoot_page::{self, ShootLinkOpenInput};
 /// `200 {path, opened_at}`: the open link, both `null` when none is.
 pub async fn shoot_link_get(
     State(s): State<AppState>,
@@ -634,7 +633,7 @@ pub async fn shoot_link_close(
 }
 
 use jt_app::ports::posts::{PackageRequest, PackageRequestId, PostingSettings};
-use jt_app::usecases::studio::posts;
+use jt_app::usecases::social::posts;
 pub async fn post_requests(
     State(s): State<AppState>,
     WorkspaceCtx(ctx): WorkspaceCtx,
@@ -705,7 +704,7 @@ pub async fn material_production_request(
 }
 
 use jt_app::ports::production_projects::ProductionProject;
-use jt_app::usecases::studio::{project_schedule as schedule, projects};
+use jt_app::usecases::{content::projects, social::project_schedule as schedule};
 pub async fn project_list(
     State(s): State<AppState>,
     WorkspaceCtx(ctx): WorkspaceCtx,

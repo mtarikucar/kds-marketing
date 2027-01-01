@@ -6,6 +6,7 @@
 
 mod support;
 
+use jt_app::usecases::content;
 use std::sync::Arc;
 
 use jt_app::ctx::Ctx;
@@ -211,7 +212,7 @@ fn input(v: Value) -> FrameApplyInput {
 /// Every live topic of `h` (but the owner's request) as a derivation sends it unchanged.
 fn sent(w: &World, h: &[Hypothesis]) -> Vec<Value> {
     h.iter()
-        .filter(|t| t.state.is_live() && !jt_app::usecases::studio::owner_request::is(w.ws, t.id))
+        .filter(|t| t.state.is_live() && !content::owner_request::is(w.ws, t.id))
         .map(|t| {
             json!({
                 "id": t.id, "title": t.title, "segment_key": t.segment_key,

@@ -1,13 +1,17 @@
 //! An agent's hold on a production area: taking it at its start time, reporting the step it is
 //! at, giving it back; a person's "Düzenleme iste"; and the areas the system opens itself.
 use super::studio;
+use crate::usecases::social;
 use crate::{
     ctx::Ctx,
     error::AppError,
     ports::{TenantRepos, production_projects::*},
     usecases::{
-        Deps, hash_token, ledger_entry,
-        studio::{files, library, planner, projects},
+        Deps,
+        content::projects,
+        hash_token, ledger_entry,
+        materials::{files, library},
+        social::planner,
     },
 };
 use jt_studio::edit::{Aspect, StudioKind};
@@ -469,13 +473,7 @@ pub async fn area_redo(
             .unwrap_or_default();
         drop(r);
         for slot in slots {
-            crate::usecases::studio::publish::withdraw_for_person(
-                d,
-                ctx.workspace_id,
-                slot,
-                "content_redo",
-            )
-            .await?;
+            social::publish::withdraw_for_person(d, ctx.workspace_id, slot, "content_redo").await?;
         }
     }
     let mut r = library::open(d, ctx, Permission::ContentManage).await?;

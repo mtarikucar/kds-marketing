@@ -1,5 +1,5 @@
 //! What the workspace's file store (`ports::files::FileStore`) keeps: studio's media, checked by
-//! studio's own rules (`studio::files::validate_upload`), and the files a device bridge uploads
+//! studio's own rules (`materials::files::validate_upload`), and the files a device bridge uploads
 //! (`devices::bridge`): a screenshot, which is a PNG image and so passes studio's rules, and a
 //! file pulled off a phone, which can be anything; and the audio and video files of chat messages
 //! (`usecases::inbox::media`, [`CHAT_TYPES`]) beside the images, MP4 and QuickTime videos studio
@@ -8,7 +8,7 @@
 
 use crate::error::AppError;
 use crate::ports::connectors::MediaUpload;
-use crate::usecases::studio::files::{
+use crate::usecases::materials::files::{
     VIDEO_LIMIT, invalid, limit, validate_intake, validate_upload,
 };
 
@@ -38,7 +38,7 @@ pub const STORED_LIMIT: u64 = if DEVICE_FILE_LIMIT > VIDEO_LIMIT {
 /// The types the store keeps for chat files beside studio's: audio (a voice message among them)
 /// and the video containers studio does not take. The inbox's media job stores a file of one only
 /// once its bytes were found to be it (`usecases::inbox::media::check`), and the store checks
-/// them again ([`validate_stored`]). Studio's own rules (`studio::files::limit`) refuse every one,
+/// them again ([`validate_stored`]). Studio's own rules (`materials::files::limit`) refuse every one,
 /// so none becomes studio media.
 pub const CHAT_TYPES: [&str; 8] = [
     "audio/ogg",
@@ -60,7 +60,7 @@ pub const SEND_DOCUMENT_LIMIT: u64 = crate::usecases::inbox::media::MAX_DOCUMENT
 /// (`usecases::inbox::media`) beside studio's PDF: Office and legacy Office files and plain text,
 /// each only once its bytes were found to be it (`usecases::inbox::media::check`, a document: a
 /// ZIP or a compound file named as one of these, or plain UTF-8 text that is not markup). Studio's
-/// own rules (`studio::files::limit`) refuse every one, so none becomes studio media.
+/// own rules (`materials::files::limit`) refuse every one, so none becomes studio media.
 pub const SEND_DOCUMENT_TYPES: [&str; 7] = [
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -73,7 +73,7 @@ pub const SEND_DOCUMENT_TYPES: [&str; 7] = [
 
 /// Whether a file of type `mime` is kept for sending only ([`CHAT_TYPES`],
 /// [`SEND_DOCUMENT_TYPES`]): studio's upload takes it as a file to send a customer, never as a
-/// medium (`studio::files::is_media` refuses it).
+/// medium (`materials::files::is_media` refuses it).
 pub fn send_only(mime: &str) -> bool {
     CHAT_TYPES.contains(&mime) || SEND_DOCUMENT_TYPES.contains(&mime)
 }

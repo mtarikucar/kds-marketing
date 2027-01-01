@@ -5,7 +5,7 @@ use async_trait::async_trait;
 use jt_tenancy::{AgentConnectionId, ApiKeyId, WorkspaceId};
 use time::OffsetDateTime;
 use url::Url;
-/// An agent's upload link (`0075_studio_upload_links`, `usecases::studio::upload_links`): who
+/// An agent's upload link (`0075_studio_upload_links`, `usecases::materials::upload_links`): who
 /// issued it and the file it takes. Only the token's hash is kept.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UploadLinkRow {
@@ -71,7 +71,7 @@ impl ByteSource for Whole {
 /// promotes it ([`FileStore::stage_finish`]).
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct StagedUpload {
-    /// The upload's own id (`usecases::studio::files::upload_id`): never a file's.
+    /// The upload's own id (`usecases::materials::files::upload_id`): never a file's.
     pub id: uuid::Uuid,
     pub workspace_id: WorkspaceId,
     /// The person sending it.

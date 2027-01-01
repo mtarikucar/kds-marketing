@@ -6,6 +6,7 @@
 //! ([`mail_ending`], [`jt_studio::RIGHTS_WARNING_DAYS`]).
 use super::{invalid, is_agent, items, open, refused};
 use crate::usecases::plural;
+use crate::usecases::{materials, social};
 use crate::{
     ctx::Ctx,
     error::{AppError, ErrorCode},
@@ -60,7 +61,7 @@ pub async fn material_rights(
             .as_ref()
             .is_some_and(|held| matches!(held.by, jt_ledger::Actor::Human { .. }))
     {
-        return Err(super::conflict("set_by_person"));
+        return Err(materials::library::conflict("set_by_person"));
     }
     let (scope, said) = (words(i.scope), words(i.said));
     m.rights = match words(i.given_by) {
@@ -241,12 +242,8 @@ pub(crate) async fn mail_ending(
         "{business}: permission is ending for {}",
         plural(ending.len(), "file")
     );
-    Ok(crate::usecases::studio::weekly_report::mail_all(
-        d,
-        ws,
-        to,
-        (&subject, &text),
-        &format!("rights.{today}"),
+    Ok(
+        social::weekly_report::mail_all(d, ws, to, (&subject, &text), &format!("rights.{today}"))
+            .await,
     )
-    .await)
 }

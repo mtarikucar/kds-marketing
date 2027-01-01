@@ -14,13 +14,14 @@ use jt_app::{
         production_projects::ProductionProject,
     },
     usecases::{
-        content, social,
-        social::accounts::UpcomingState,
-        studio::{
-            projects,
+        content,
+        content::projects,
+        social,
+        social::{
+            accounts::UpcomingState,
             publish::{self, WITHDRAW_MARGIN},
-            work as studio_work,
         },
+        studio::work as studio_work,
     },
 };
 use jt_connector::{ConnectorError, Provider};
@@ -245,11 +246,11 @@ async fn off_by_default_jeeta_sends_every_post_itself() {
         provider_scheduling: true,
         ..Default::default()
     };
-    let e = jt_app::usecases::studio::posts::posting_policy_set(&w.d, &agent(&w), settings.clone())
+    let e = social::posts::posting_policy_set(&w.d, &agent(&w), settings.clone())
         .await
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::Forbidden);
-    let saved = jt_app::usecases::studio::posts::posting_policy_set(&w.d, &w.ctx, settings)
+    let saved = social::posts::posting_policy_set(&w.d, &w.ctx, settings)
         .await
         .unwrap();
     assert!(saved.provider_scheduling);

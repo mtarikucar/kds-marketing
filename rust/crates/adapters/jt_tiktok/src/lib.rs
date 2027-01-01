@@ -190,7 +190,7 @@
 //! the nickname, username, avatar (https only), privacy options, what the creator turned off and
 //! the longest video, and, for an account that may not post at this moment (an HTTP 2xx with one
 //! of [`CANNOT_POST_CODES`]), the code in `cannot_post`; any other failure is the error. The
-//! screen and the choice it records live in `jt_app` (`usecases::studio::tiktok`).
+//! screen and the choice it records live in `jt_app` (`usecases::social::tiktok`).
 //!
 //! **Status** ([`Publisher::resolve`]). `PUBLISH_COMPLETE` with a public id is
 //! [`PublishResolution::Published`]: the receipt of the first `publicaly_available_post_id`

@@ -1,8 +1,7 @@
 //! Externally created ad sets only. All provider writes follow a durable fenced reservation.
-use super::{
-    budget::{lane_period, reserve_connector_spend},
-    chain::{self, ExecutionInput, active, capability_access, refuse},
-};
+use super::budget::{lane_period, reserve_connector_spend};
+use crate::usecases::results;
+use crate::usecases::studio::chain::{self, ExecutionInput, active, capability_access, refuse};
 use crate::{
     ctx::Ctx,
     error::AppError,
@@ -142,7 +141,7 @@ pub(crate) async fn validate_paid_or_organic_chain(
             supported_kinds: if lane == LaneKind::Paid {
                 &["meta_ads"]
             } else {
-                super::chain::ORGANIC_KINDS
+                crate::usecases::studio::chain::ORGANIC_KINDS
             },
             lane,
         },
@@ -240,7 +239,8 @@ pub async fn adset_bind(d: &Deps, ctx: &Ctx, i: BindAdSetInput) -> Result<AdSetB
             let braked = reassert_binding_brake(r.as_mut(), &b, d.clock.now()).await?;
             r.commit().await?;
             if braked {
-                let _ = super::control::reconcile_bindings(d, ctx.workspace_id).await;
+                let _ =
+                    crate::usecases::studio::control::reconcile_bindings(d, ctx.workspace_id).await;
             }
             return Ok(b);
         }
@@ -265,7 +265,7 @@ pub async fn adset_bind(d: &Deps, ctx: &Ctx, i: BindAdSetInput) -> Result<AdSetB
         let braked = reassert_binding_brake(r.as_mut(), &b, d.clock.now()).await?;
         r.commit().await?;
         if braked {
-            let _ = super::control::reconcile_bindings(d, ctx.workspace_id).await;
+            let _ = crate::usecases::studio::control::reconcile_bindings(d, ctx.workspace_id).await;
         }
         return Ok(b);
     }
@@ -353,7 +353,7 @@ pub async fn adset_bind(d: &Deps, ctx: &Ctx, i: BindAdSetInput) -> Result<AdSetB
     }
     r.commit().await?;
     if was_active {
-        let _ = super::control::reconcile_bindings(d, ctx.workspace_id).await;
+        let _ = crate::usecases::studio::control::reconcile_bindings(d, ctx.workspace_id).await;
     }
     Ok(b)
 }
@@ -728,7 +728,7 @@ pub async fn dispatch_due(d: &Deps, ws: WorkspaceId) -> Result<u32, AppError> {
         .into_iter()
         .filter(|m| m.state == BudgetMoveState::Queued)
     {
-        let ctx = super::measure::system_ctx(ws, d.clock.now());
+        let ctx = results::measure::system_ctx(ws, d.clock.now());
         match dispatch_move(d, &ctx, m.id).await {
             Ok(()) => changed += 1,
             Err(e) if e.code != crate::error::ErrorCode::Internal => {}
@@ -772,7 +772,7 @@ pub(crate) async fn reconcile_budget(
             )
             .await?;
         r.studio().transition_budget_move(m.clone(), before).await?;
-        let ctx = super::measure::system_ctx(b.chain.workspace_id, d.clock.now());
+        let ctx = results::measure::system_ctx(b.chain.workspace_id, d.clock.now());
         r.ledger().append(ledger_entry(&ctx,"studio.budget_move.reconciled","studio_budget_move",m.id,json!({"chain":m.chain,"executed_version_id":m.executed_version_id,"daily_budget_minor":m.daily_budget_minor}))?).await?;
     }
     r.commit().await
@@ -800,7 +800,7 @@ pub async fn recheck_periods(d: &Deps, ws: WorkspaceId) -> Result<u32, AppError>
             Err(_) => {
                 brake_paid(d, &b, "period_or_frame_budget_refused").await?;
                 // Flags are durable before any pause I/O; failed pauses retain provider exposure.
-                let _ = super::control::reconcile_bindings(d, ws).await;
+                let _ = crate::usecases::studio::control::reconcile_bindings(d, ws).await;
             }
         }
     }
@@ -917,7 +917,7 @@ async fn refresh_period(d: &Deps, b: &AdSetBinding) -> Result<bool, AppError> {
             },
         )
         .await?;
-    let ctx = super::measure::system_ctx(b.chain.workspace_id, now);
+    let ctx = results::measure::system_ctx(b.chain.workspace_id, now);
     r.ledger()
         .append(ledger_entry(
             &ctx,
@@ -1024,7 +1024,7 @@ pub(crate) async fn brake_paid(d: &Deps, b: &AdSetBinding, reason: &str) -> Resu
 }
 
 /// Persist safety intent alongside the evidence/binding, before any provider I/O.
-pub(super) async fn brake_paid_in(
+pub(crate) async fn brake_paid_in(
     r: &mut dyn TenantRepos,
     b: &AdSetBinding,
     now: time::OffsetDateTime,
@@ -1035,7 +1035,7 @@ pub(super) async fn brake_paid_in(
         r.studio_control()
             .set_brake(flags.revision, Some(LaneKind::Paid), true)
             .await?;
-        let ctx = super::measure::system_ctx(b.chain.workspace_id, now);
+        let ctx = results::measure::system_ctx(b.chain.workspace_id, now);
         r.ledger().append(ledger_entry(&ctx,"studio.paid.refused","studio_binding",b.id,json!({"chain":b.chain,"reason":reason,"requires_action":true,"residual_provider_exposure":true}))?).await?;
     }
     Ok(())

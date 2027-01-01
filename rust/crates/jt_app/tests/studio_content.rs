@@ -1,6 +1,6 @@
 #[path = "support/studio.rs"]
 mod support;
-use jt_app::usecases::studio::pieces::{PieceInput, piece_submit};
+use jt_app::usecases::content::pieces::{PieceInput, piece_submit};
 use serde_json::{Value, json};
 use support::world;
 
