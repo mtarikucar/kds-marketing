@@ -224,7 +224,7 @@ async fn studio_exact_catalog_and_gate_set() {
             assert_eq!(result.unwrap_err().code, ErrorCode::StrategyRequired);
         }
     }
-    assert_eq!(jt_mcp::registry().len(), 428);
+    assert_eq!(jt_mcp::registry().len(), 430);
     let tables = jt_archtest::tenant_tables();
     let mut all_tables = BTreeSet::new();
     for (_, sql) in jt_archtest::up_migrations() {
@@ -545,8 +545,10 @@ fn all_studio_rows_have_handler_tool_and_schema_parity() {
         } {
             let handlers = functions(file);
             let handler = handlers.iter().find(|f| f.sig.ident == *action).unwrap();
+            // `<action>_of` is the same read, narrowed to one calendar.
+            let narrowed = format!("{action}_of");
             assert!(
-                calls(handler).iter().any(|n| n == action),
+                calls(handler).iter().any(|n| n == action || *n == narrowed),
                 "missing service dispatch: {action}"
             );
         }

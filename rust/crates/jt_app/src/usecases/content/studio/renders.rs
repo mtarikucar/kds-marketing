@@ -118,7 +118,7 @@ pub(crate) fn render_of(m: &Material) -> Option<&StudioRender> {
 
 /// What a cut shows before it plays.
 pub(crate) enum Cover {
-    Picture(FileId),
+    Picture(MaterialId, FileId),
     /// Milliseconds from the cut's start.
     At(u32),
 }
@@ -150,7 +150,7 @@ pub(crate) async fn cover_of(
             && let Some(m) = r.studio_materials().get_material(x.material_id).await?
             && m.erased_at.is_none()
         {
-            return Ok(Some(Cover::Picture(m.file_id)));
+            return Ok(Some(Cover::Picture(m.id, m.file_id)));
         }
     }
     Ok(match &merged.cover {
@@ -159,7 +159,7 @@ pub(crate) async fn cover_of(
             .get_material(*material_id)
             .await?
             .filter(|m| m.erased_at.is_none())
-            .map(|m| Cover::Picture(m.file_id)),
+            .map(|m| Cover::Picture(m.id, m.file_id)),
         Some(CoverRef::Frame { item, at_ms }) => {
             let before: u32 = merged
                 .items
@@ -808,6 +808,7 @@ async fn new_material(
         rights: jt_studio::UsageRights::of_sources(&shown),
         reference: None,
         brand_logo: false,
+        kept_for: None,
         unknown: Default::default(),
     };
     if material.validate().is_err() {

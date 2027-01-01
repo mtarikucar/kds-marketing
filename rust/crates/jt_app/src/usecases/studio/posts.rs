@@ -27,7 +27,7 @@ use crate::{
         },
         studio::SlotQuery,
     },
-    usecases::{Deps, ledger_entry},
+    usecases::{Deps, copies, ledger_entry},
 };
 use jt_capability::{Capability, CapabilityId};
 use jt_strategy::{Hypothesis, HypothesisId, LaneKind, StrategyVersion};
@@ -1174,6 +1174,14 @@ async fn check_item(
     if materials.iter().any(|m| blocked.contains(&m.id)) {
         return refuse("source_permission_restricted");
     }
+    let shown = p.material_ids.iter().copied();
+    if let Some(e) = copies::Keeping::load(r).await?.elsewhere(shown, c.id) {
+        return Ok(Err(ItemRefusal {
+            index: 0,
+            reason: copies::KEPT_ELSEWHERE,
+            extra: serde_json::to_value(e)?,
+        }));
+    }
     if p.format == PostFormat::Story
         && let Some(refusal) = story_refusal(d, r, &materials[0]).await?
     {
@@ -1219,6 +1227,9 @@ pub struct PostsQuery {
     /// The previous page's `next_after`, with the same window.
     #[serde(default)]
     pub after: Option<SlotId>,
+    /// Only the posts of this calendar: the calendar module or a copy of it.
+    #[serde(default)]
+    pub module_id: Option<String>,
 }
 
 /// How many posts a page holds unless said.
@@ -1308,8 +1319,10 @@ pub async fn posts_list(d: &Deps, ctx: &Ctx, q: PostsQuery) -> Result<PostsOut, 
         ),
         None => None,
     };
+    let scope = copies::Scope::read(r.as_mut(), q.module_id.as_deref()).await?;
     let mut fits: Vec<PlannedPost> = all
         .into_iter()
+        .filter(|p| scope.has(p.capability_id))
         .filter(|p| q.until.is_none_or(|u| p.publish_at < u))
         .collect();
     fits.sort_by_key(place);

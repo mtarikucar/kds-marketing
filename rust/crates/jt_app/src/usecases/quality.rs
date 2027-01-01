@@ -325,7 +325,13 @@ const QUESTIONS: &[Question] = &[
         id: "reusability",
         asks: "Can it be installed a second time in one workspace?",
         base: missing("A workspace holds one of it."),
-        but: &[],
+        but: &[(
+            &[SOCIAL],
+            met(
+                "Several stand side by side, each with its own accounts, posts and agents, and are read together too; the posting rules are shared.",
+                "rust/crates/jt_app/tests/copies.rs#two_calendars_stand_side_by_side_and_together",
+            ),
+        )],
         made: made(
             missing("A workspace holds one of it."),
             missing("A workspace holds one of it."),

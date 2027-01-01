@@ -15,7 +15,7 @@ use crate::{
         },
     },
     usecases::{
-        Deps, ledger_entry,
+        Deps, copies, ledger_entry,
         studio::{
             control::human_required,
             files::{decode, encode, key},
@@ -150,6 +150,9 @@ pub struct MaterialTagInput {
     /// null: of none any more.
     #[serde(default, deserialize_with = "nullable")]
     pub reference: Option<Option<String>>,
+    /// The only calendar it may go out in ([`Material::kept_for`]); null: any.
+    #[serde(default, deserialize_with = "nullable")]
+    pub kept_for: Option<Option<String>>,
 }
 
 fn nullable_capture_time<'de, D: serde::Deserializer<'de>>(
@@ -213,6 +216,9 @@ pub struct MaterialsQuery {
     /// Whether the answer names where a small copy of each picture is read (`small_urls`).
     #[serde(default)]
     pub small: bool,
+    /// Only those that may go out in this calendar: the calendar module or a copy of it.
+    #[serde(default)]
+    pub module_id: Option<String>,
 }
 
 /// How many materials a page holds unless said.
@@ -519,6 +525,12 @@ pub async fn materials_list(
     }
     let terms = super::search::terms(q.q.as_deref().unwrap_or(""));
     let mut r = open(d, ctx, jt_tenancy::Permission::MaterialsWork).await?;
+    // Refuses a calendar that is not here.
+    copies::Scope::read(r.as_mut(), q.module_id.as_deref()).await?;
+    let keeping = match q.module_id {
+        Some(_) => Some(copies::Keeping::load(r.as_mut()).await?),
+        None => None,
+    };
     let all = r.studio_materials().list_materials().await?;
     let score = scorer(r.as_mut(), &terms).await?;
     // The closest first, then the newest.
@@ -546,6 +558,10 @@ pub async fn materials_list(
         .filter(|m| q.olay_id.is_none_or(|o| m.olay_id() == Some(o)))
         .filter(|m| !q.genel || matches!(m.binding, Binding::Genel))
         .filter(|m| in_state(m, q.state))
+        .filter(|m| match (&keeping, &q.module_id) {
+            (Some(k), Some(id)) => k.fits(m.id, id),
+            _ => true,
+        })
         .filter(|m| {
             q.mime
                 .as_ref()
@@ -785,6 +801,7 @@ pub(crate) async fn keep_brand_logo(
         rights: None,
         reference: None,
         brand_logo: true,
+        kept_for: None,
         unknown: Default::default(),
     };
     material.validate().map_err(invalid)?;
@@ -1009,6 +1026,7 @@ pub async fn material_add(
         rights: None,
         reference: None,
         brand_logo: false,
+        kept_for: None,
         unknown: Default::default(),
     };
     material.validate().map_err(invalid)?;
@@ -1123,6 +1141,7 @@ pub async fn material_tag(d: &Deps, ctx: &Ctx, i: MaterialTagInput) -> Result<Ma
         ("depicts", i.depicts.is_some()),
         ("people", i.people.is_some()),
         ("reference", i.reference.is_some()),
+        ("kept_for", i.kept_for.is_some()),
     ];
     let fields: Vec<&str> = given.iter().filter(|(_, g)| *g).map(|(f, _)| *f).collect();
     if fields.is_empty() {
@@ -1180,6 +1199,9 @@ pub async fn material_tag(d: &Deps, ctx: &Ctx, i: MaterialTagInput) -> Result<Ma
     }
     if let Some(v) = i.reference {
         m.reference = v.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
+    }
+    if let Some(v) = i.kept_for {
+        m.kept_for = copies::keepable(r.as_mut(), &current, v).await?;
     }
     if super::is_agent(ctx) {
         let metadata = super::intelligence::record(r.as_mut(), &current, ctx.now).await?;
@@ -1530,6 +1552,14 @@ pub async fn slot_materials(
     let materials = r.studio_materials().list_materials().await?;
     let usage = usage(r.as_mut()).await?;
     let blocked = super::blocked_derivatives(r.as_mut()).await?;
+    let keeping = copies::Keeping::load(r.as_mut()).await?;
+    let elsewhere: BTreeSet<MaterialId> = materials
+        .iter()
+        .map(|m| m.id)
+        .filter(|id| !blocked.contains(id))
+        .filter(|id| keeping.elsewhere([*id], slot.capability_id).is_some())
+        .collect();
+    let out = |id: &MaterialId| blocked.contains(id) || elsewhere.contains(id);
     let lib = super::super::materials::library(r.as_mut(), slot.scheduled_at).await?;
     let (ranked, refusals) = rank_materials(
         &need,
@@ -1545,7 +1575,7 @@ pub async fn slot_materials(
         need,
         candidates: ranked
             .into_iter()
-            .filter(|c| !blocked.contains(&c.material_id))
+            .filter(|c| !out(&c.material_id))
             .filter_map(|c| {
                 of(c.material_id).map(|m| SlotCandidate {
                     material_id: c.material_id,
@@ -1559,7 +1589,7 @@ pub async fn slot_materials(
             .collect(),
         refused: refusals
             .into_iter()
-            .filter(|(material_id, _)| !blocked.contains(material_id))
+            .filter(|(material_id, _)| !out(material_id))
             .map(|(material_id, r)| SlotRefusal {
                 material_id,
                 code: r.code(),
@@ -1567,6 +1597,10 @@ pub async fn slot_materials(
             .chain(blocked.iter().copied().map(|material_id| SlotRefusal {
                 material_id,
                 code: "source_material_restricted",
+            }))
+            .chain(elsewhere.iter().copied().map(|material_id| SlotRefusal {
+                material_id,
+                code: copies::KEPT_ELSEWHERE,
             }))
             .collect(),
     })

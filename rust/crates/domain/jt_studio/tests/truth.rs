@@ -85,6 +85,7 @@ fn material(n: u128, o: &Olay, permission: SharePermission) -> Material {
         rights: None,
         reference: None,
         brand_logo: false,
+        kept_for: None,
         unknown: Default::default(),
     }
 }

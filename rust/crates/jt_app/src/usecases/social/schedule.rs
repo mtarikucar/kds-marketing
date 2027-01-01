@@ -12,7 +12,9 @@ use crate::{
         production_projects::{PackageVersion, ProductionProject, VersionCancel},
     },
     usecases::{
-        Deps, content, flow, hash_token, ledger_entry, modules,
+        Deps, content,
+        copies::{self, ScopeInput},
+        flow, hash_token, ledger_entry, modules,
         studio::{
             chain,
             files::{decode, encode, key},
@@ -24,7 +26,7 @@ use crate::{
                 post_out, postable, posts_propose_locked, retire_post_of,
             },
             projects,
-            work::{EmptyInput, gated},
+            work::gated,
         },
         wake,
     },
@@ -817,12 +819,27 @@ fn takes_media(v: &PackageVersion, kind: &str, mimes: &[String]) -> bool {
 pub async fn versions_waiting(
     d: &Deps,
     ctx: &Ctx,
-    _: EmptyInput,
+    i: ScopeInput,
 ) -> Result<Vec<WaitingPackage>, AppError> {
     ctx.require(Permission::SocialWork)?;
     let mut r = d.uow.tenant(ctx.workspace_id).await?;
     chain::active(r.as_mut()).await?;
-    waiting(d, r.as_mut(), ctx.now).await
+    let mut out = waiting(d, r.as_mut(), ctx.now).await?;
+    if i.module_id.is_some() {
+        let scope = copies::Scope::read(r.as_mut(), i.module_id.as_deref()).await?;
+        for p in &mut out {
+            // One no account can take now is nobody's yet, so every calendar sees it.
+            p.versions
+                .retain(|v| v.accounts.is_empty() || v.accounts.iter().any(|a| scope.has(*a)));
+            for v in &mut p.versions {
+                v.accounts.retain(|a| scope.has(*a));
+                v.choices.retain(|c| scope.has(c.capability_id));
+                v.good_hours.retain(|a, _| scope.has(*a));
+            }
+        }
+        out.retain(|p| !p.versions.is_empty());
+    }
+    Ok(out)
 }
 
 /// What decides which accounts can take a waiting version now: the approved strategy, its
@@ -835,6 +852,8 @@ pub(crate) struct VersionAccounts {
     knowledge: Option<jt_knowledge::KnowledgeSettings>,
     /// The organic brake: while it is on, no account is offered.
     braked: bool,
+    /// The materials kept for one of several calendars.
+    keeping: copies::Keeping,
 }
 
 impl VersionAccounts {
@@ -864,6 +883,7 @@ impl VersionAccounts {
             open,
             knowledge,
             braked,
+            keeping: copies::Keeping::load(r).await?,
         })
     }
 
@@ -967,6 +987,7 @@ impl VersionAccounts {
         if removed {
             return Ok((Vec::new(), Some("material_removed")));
         }
+        let mut kept = false;
         let choices: Vec<AccountChoice> = self
             .open
             .iter()
@@ -974,6 +995,12 @@ impl VersionAccounts {
                 v.capability_id.is_none_or(|c| c == ch.capability.id)
                     && jt_studio::supported_formats(&ch.capability.kind_key).contains(&v.format)
                     && takes_media(v, &ch.capability.kind_key, &mimes)
+            })
+            .filter(|ch| {
+                let ids = v.material_ids.iter().copied();
+                let elsewhere = self.keeping.elsewhere(ids, ch.capability.id).is_some();
+                kept |= elsewhere;
+                !elsewhere
             })
             .filter_map(|ch| {
                 self.pick(ch, p, v).map(|(_, attribution)| AccountChoice {
@@ -983,7 +1010,9 @@ impl VersionAccounts {
                 })
             })
             .collect();
-        let blocked = if choices.is_empty() {
+        let blocked = if choices.is_empty() && kept {
+            Some(copies::KEPT_ELSEWHERE)
+        } else if choices.is_empty() {
             Some(why_blocked(d, r, self.frame.as_ref(), self.braked, v, &mimes, now).await?)
         } else {
             None

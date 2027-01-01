@@ -12,7 +12,8 @@ use jt_app::{
     ports::{AgentConnectionRow, UnitOfWork, files::StoredFile, production_projects::*},
     usecases::{
         content::{self, studio},
-        studio::{files, projects},
+        copies, modules,
+        studio::{files, library, projects},
         work::{self, WorkKind},
     },
 };
@@ -1202,6 +1203,51 @@ async fn a_declaration_that_changes_nothing_writes_nothing() {
     assert_eq!(after.declared, before.declared);
 }
 
+/// A cut goes out with its cover: a cover kept for one calendar keeps the cut off the others'
+/// accounts, though the cut was not made of it (issue #772).
+async fn kept_with_its_cover(w: &World, cut: jt_studio::MaterialId, cover: jt_studio::MaterialId) {
+    let registry = modules::list(&w.d, &w.ctx).await.unwrap();
+    if !registry
+        .modules
+        .iter()
+        .any(|m| m.installed && m.blueprint.id == "social")
+    {
+        let blueprint = modules::InstallInput { blueprint: None };
+        modules::install(&w.d, &w.ctx, "social", blueprint)
+            .await
+            .unwrap();
+    }
+    let copy =
+        json!({"name": "Prints", "config": {"brief": "", "agent_ids": [], "capability_ids": []}});
+    let out = copies::save(
+        &w.d,
+        &w.ctx,
+        "social",
+        input(copy),
+        modules::Keep::default(),
+    )
+    .await
+    .unwrap();
+    let id = out.copies[0].id.clone();
+    let materials = async |module: &str| {
+        let q = input(json!({"module_id": module}));
+        let out = library::materials_list(&w.d, &w.ctx, q).await.unwrap();
+        out.materials.iter().map(|m| m.id).collect::<Vec<_>>()
+    };
+    assert!(materials("social").await.contains(&cut));
+    let m = library::material_get(&w.d, &w.ctx, input(json!({"material_id": cover})))
+        .await
+        .unwrap()
+        .material;
+    let keep = json!({"material_id": cover, "expected_revision": m.revision, "kept_for": id});
+    library::material_tag(&w.d, &w.ctx, input(keep))
+        .await
+        .unwrap();
+    assert!(!materials("social").await.contains(&cut));
+    assert!(materials(&id).await.contains(&cut));
+    copies::remove(&w.d, &w.ctx, &id).await.unwrap();
+}
+
 /// A cover image registered while the edit chooses none stands for the cut and is fresh; a
 /// cover key never makes its format due.
 #[tokio::test]
@@ -1226,6 +1272,7 @@ async fn a_cover_with_no_cover_chosen_is_fresh() {
         .await
         .unwrap();
     assert!(cut.stale_aspects.is_empty());
+    kept_with_its_cover(&w, cut.material.material_id, out.material.material_id).await;
     // A cover chosen since stales the cover image and the cut (which carries the cover), and
     // names the format once.
     let rev = get(&w, &r.a, r.p).await.edit.unwrap().revision;

@@ -21,6 +21,8 @@ import { FilesDrawer } from './posts/FilesDrawer';
 import { groupKey, versionIds } from './posts/groups';
 import { closedPlace, isLegacyQuery, legacyTarget, selectedRowId, usePostsPlace, withRow, type PostsPlace, type SettingsSection } from './posts/location';
 import { useInvalidatePosts, useMedia, usePostDetail, usePosts, useRowDetails } from './posts/queries';
+import { CalendarSwitch } from './posts/CalendarSwitch';
+import { useCalendars } from './posts/calendars';
 import { SettingsSheet } from './posts/SettingsSheet';
 import { Composer } from './posts/Composer';
 import { PlanPost } from './posts/PlanPost';
@@ -73,7 +75,10 @@ export function PostsPage({ scope, title: scopeTitle, subtitle: scopeSubtitle }:
   const desk = useMedia('(min-width: 1024px)');
   const phone = useMedia('(max-width: 639px)');
   const filter = place.f;
-  const posts = usePosts(filter, allowed);
+  const calendars = useCalendars();
+  // A calendar that is gone reads as all of them.
+  const calendar = scope === 'social' && calendars.several && calendars.all.some((c) => c.id === place.calendar) ? place.calendar : undefined;
+  const posts = usePosts(filter, allowed && !(place.calendar && calendars.loading), calendar);
   const refresh = useInvalidatePosts();
   const ideas = useInstalled('ideas');
   // Rows cancelled from the panel a moment ago: the panel says they are gone (§2.10).
@@ -149,7 +154,7 @@ export function PostsPage({ scope, title: scopeTitle, subtitle: scopeSubtitle }:
   const openProduction = (lead: PostRow) => (lead.area_id ? go({ studio: lead.area_id }) : select(lead));
   // Another version of the same content, from the panel: in place, so Back still closes the panel.
   const showVersion = (id: string) => go(withRow(closedPlace(place), id), { replace: true });
-  const setFilter = (f: PostsFilter | undefined) => go({ f }, { replace: true });
+  const setFilter = (f: PostsFilter | undefined) => go({ f, calendar }, { replace: true });
   const openAccounts = () => go({ ...closedPlace(place), accounts: true });
   const header = (
     <div data-tour="posts-tools" className="flex items-center gap-2">
@@ -169,7 +174,7 @@ export function PostsPage({ scope, title: scopeTitle, subtitle: scopeSubtitle }:
         <Settings className="h-4 w-4" aria-hidden="true" /><span className="max-sm:sr-only">{t('postsPage.header.settings')}</span>
       </Button>
       {scope === 'content' && ideas !== false && <Button asChild><Link to="/ideas"><Plus className="h-4 w-4" aria-hidden="true" />{t('postsPage.header.newIdea')}</Link></Button>}
-      {scope !== 'content' && <PlanPost />}
+      {scope !== 'content' && <PlanPost calendar={calendar} />}
     </div>
   );
 
@@ -234,7 +239,7 @@ export function PostsPage({ scope, title: scopeTitle, subtitle: scopeSubtitle }:
   const drawers = (
     <>
       {(place.files || (place.file && !place.settings && !place.accounts)) && materialsWork && <FilesDrawer place={place.files ? place : { ...place, files: true }} go={go} />}
-      {place.accounts && socialAny && <AccountsSheet place={place} go={go} />}
+      {place.accounts && socialAny && <AccountsSheet place={{ ...place, calendar }} go={go} />}
       {place.settings && <SettingsSheet place={place} go={go} brake={brake} scope={scope} />}
       {place.tiktok && (
         <TiktokDialog
@@ -291,6 +296,7 @@ export function PostsPage({ scope, title: scopeTitle, subtitle: scopeSubtitle }:
       <TourHere tour="posts" {...pageShown(posts)} />
       <PageHeader title={scopeTitle ?? t('postsPage.title')} description={scopeSubtitle ?? t('postsPage.subtitle')} summary={scope === 'content' ? t('postsPage.making', { count: listed.length }) : undefined} actions={header} />
       <div className="flex min-h-[calc(100dvh-12rem)] min-w-0 flex-col gap-[18px] [overflow-wrap:anywhere]">
+        {scope === 'social' && <CalendarSwitch value={calendar} onChange={(id) => go({ calendar: id }, { replace: true })} />}
         <AgentLine rows={listed} />
         {brakeLine}
         {posts.isError && !first ? (

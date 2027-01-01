@@ -1,0 +1,4 @@
+{
+  "title": "More than one calendar in a workspace",
+  "body": "Add a second calendar in Calendar, give it a name and its accounts, and look at one or at all of them together. A file can be kept for one calendar: it is then refused on the accounts of the others. Each calendar has its own MCP address, where an agent sees only that calendar."
+}

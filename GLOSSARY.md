@@ -129,6 +129,11 @@ Bir **Modülün** ortak kaynaktan (veritabanı bağlantıları) aynı anda en ç
 **Modülün** işi sırasını bekler, öbürleri beklemez.
 _Avoid_: kota, limit
 
+**İkinci kurulum** (`copy`):
+Aynı çalışma alanında bir kez daha duran **Modül**: kendi adı, hesapları ve **Ajanları** var, yaptığı iş aynı. Bir hesap
+yalnız birinde durur; gönderi, planı ve sayıları hesabını izler. Şimdilik yalnız **Takvim** birden çok kurulur.
+_Avoid_: marka, kopya çalışma alanı
+
 **Sabitlenen modül** (`pinned module`):
 Menüde herkes için duran **Modül**. Kalanı "Tümü"nün içindedir; sabitlemek **Modülün** yaptığı işi değiştirmez.
 _Avoid_: favori, kısayol

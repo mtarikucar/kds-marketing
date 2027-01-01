@@ -11,6 +11,7 @@ use jt_app::catalog::Risk;
 use jt_app::ctx::Ctx;
 use jt_app::error::AppError;
 use jt_app::usecases::api_keys::AgentPrincipal;
+use jt_app::usecases::copies;
 use jt_app::usecases::panel_steps::{self, Answer, Caller, ListInput, Named, Needs};
 use jt_app::usecases::relay::{self, Money, Said};
 use jt_app::usecases::seats;
@@ -210,9 +211,11 @@ pub(crate) async fn serve(
                         .state()
                         .tool(name)
                         .ok_or_else(|| AppError::not_found("no such tool"))?;
-                    handler
-                        .run_tool(tool, &caller, module, Value::Object(input))
-                        .await
+                    // At a calendar's own address the tool is about that calendar here too.
+                    let (deps, input) = (&handler.state().deps, Value::Object(input));
+                    let input =
+                        copies::arguments_at(deps, ctx.workspace_id, module, name, input).await?;
+                    handler.run_tool(tool, &caller, module, input).await
                 }
             }
         }

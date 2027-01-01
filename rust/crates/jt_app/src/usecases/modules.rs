@@ -201,6 +201,9 @@ pub struct ModulesOut {
     /// Jeeta's own modules that only the showcase offers and that are not installed here.
     pub shelf: Vec<String>,
     pub modules: Vec<WorkspaceModule>,
+    /// The second installations, each named by the business (`modules.copy_save`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub copies: Vec<super::copies::ModuleCopy>,
     pub catalog: Vec<Blueprint>,
     /// Per module id: whether the workspace's connected capabilities meet its requirements
     /// (spec 2026-11-10-module-capability-gating-design.md).
@@ -265,6 +268,9 @@ pub(crate) struct Registry {
     /// The views of the map somebody saved (`usecases::flow_views`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) views: Vec<super::flow_views::ViewDef>,
+    /// The modules that stand here more than once (`usecases::copies`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) copies: Vec<super::copies::ModuleCopy>,
 }
 
 /// A link a person put on the map: `to` takes `kind` from `from`.
@@ -671,6 +677,7 @@ pub(crate) fn validate_blueprint(b: &Blueprint, id: &str) -> Result<(), AppError
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_' || c == b'-')
         || b.id.starts_with(crate::ports::flow::GIVEN)
         || super::outside::who(&b.id).is_some()
+        || super::copies::is_copy(&b.id)
     {
         return Err(invalid("blueprint.id", "invalid custom blueprint identity"));
     }
@@ -1087,8 +1094,17 @@ fn out(r: Registry, caps: &[(String, StoredStatus)]) -> ModulesOut {
             .iter()
             .map(|m| (m.blueprint.id.clone(), availability(&m.blueprint, caps)))
             .collect(),
+        copies: r.copies,
         modules: r.modules,
     }
+}
+/// The registry as [`list`] answers it, for a write that just changed it.
+pub(crate) async fn answer(
+    repos: &mut dyn TenantRepos,
+    r: Registry,
+) -> Result<ModulesOut, AppError> {
+    let caps = capability_states(repos).await?;
+    Ok(out(r, &caps))
 }
 pub async fn list(deps: &Deps, ctx: &Ctx) -> Result<ModulesOut, AppError> {
     ctx.require(Permission::WorkspaceRead)?;
@@ -1414,48 +1430,26 @@ async fn validate_config(repos: &mut dyn TenantRepos, c: &ModuleConfig) -> Resul
     }
     Ok(())
 }
-pub async fn update(
-    deps: &Deps,
-    ctx: &Ctx,
-    id: &str,
-    input: UpdateInput,
-) -> Result<ModulesOut, AppError> {
-    update_keeping(deps, ctx, id, input, Keep::default()).await
-}
-/// [`update`], leaving the parts `keep` names as the module has them.
-pub async fn update_keeping(
-    deps: &Deps,
-    ctx: &Ctx,
-    id: &str,
-    mut input: UpdateInput,
+/// `config` as it is stored over `held`: tidied, judged, with the parts `keep` names and the
+/// module's own rules as they were.
+pub(crate) async fn settle_config(
+    repos: &mut dyn TenantRepos,
+    held: &ModuleConfig,
+    mut config: ModuleConfig,
     keep: Keep,
-) -> Result<ModulesOut, AppError> {
-    ctx.require(Permission::CapabilitiesManage)?;
-    let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
-    repos.workspace().lock().await?;
-    let mut r = load(repos.as_mut()).await?;
-    let caps = capability_states(repos.as_mut()).await?;
-    let m = r
-        .modules
-        .iter_mut()
-        .find(|m| m.blueprint.id == id && m.installed)
-        .ok_or_else(|| AppError::not_found("module is not installed"))?;
-    if m.revision != input.revision {
-        return Err(AppError::conflict("module changed; reload before saving"));
-    }
+) -> Result<ModuleConfig, AppError> {
     if keep.goal {
-        input.config.goal = m.config.goal.clone();
+        config.goal = held.goal.clone();
     }
     if keep.owner {
-        input.config.owner = m.config.owner;
+        config.owner = held.owner;
     }
     if keep.links {
-        input.config.links = m.config.links.clone();
+        config.links = held.links.clone();
     }
     // An unchanged owner is not judged again: a member who left stays named until a person
     // names another, so that saving the brief never fails on it.
-    let owner_same = input.config.owner == m.config.owner;
-    let mut config = input.config;
+    let owner_same = config.owner == held.owner;
     if config.goal.as_ref().is_some_and(Goal::is_empty) {
         config.goal = None;
     }
@@ -1472,9 +1466,41 @@ pub async fn update_keeping(
     if owner_same {
         judged.owner = None;
     }
-    validate_config(repos.as_mut(), &judged).await?;
+    validate_config(repos, &judged).await?;
+    config.rules = held.rules.clone();
+    Ok(config)
+}
+pub async fn update(
+    deps: &Deps,
+    ctx: &Ctx,
+    id: &str,
+    input: UpdateInput,
+) -> Result<ModulesOut, AppError> {
+    update_keeping(deps, ctx, id, input, Keep::default()).await
+}
+/// [`update`], leaving the parts `keep` names as the module has them.
+pub async fn update_keeping(
+    deps: &Deps,
+    ctx: &Ctx,
+    id: &str,
+    input: UpdateInput,
+    keep: Keep,
+) -> Result<ModulesOut, AppError> {
+    ctx.require(Permission::CapabilitiesManage)?;
+    let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+    repos.workspace().lock().await?;
+    let mut r = load(repos.as_mut()).await?;
+    let caps = capability_states(repos.as_mut()).await?;
+    let m = r
+        .modules
+        .iter_mut()
+        .find(|m| m.blueprint.id == id && m.installed)
+        .ok_or_else(|| AppError::not_found("module is not installed"))?;
+    if m.revision != input.revision {
+        return Err(AppError::conflict("module changed; reload before saving"));
+    }
+    let mut config = settle_config(repos.as_mut(), &m.config, input.config, keep).await?;
     config.seat = m.config.seat.clone();
-    config.rules = m.config.rules.clone();
     if m.config == config {
         return Ok(out(r, &caps));
     }

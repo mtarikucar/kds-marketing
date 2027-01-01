@@ -7,7 +7,7 @@ use jt_app::ports::UnitOfWork;
 use jt_app::ports::flow::ReceiptOutcome;
 use jt_app::usecases::flow::{self, EmitInput, EmitOut};
 use jt_app::usecases::modules::{self, Blueprint, InstallInput};
-use jt_app::usecases::{social::schedule, studio::work::EmptyInput};
+use jt_app::usecases::social::schedule;
 use serde_json::{Value, json};
 
 #[tokio::test]
@@ -60,7 +60,7 @@ async fn an_own_modules_post_waits_in_the_calendar_by_the_same_checks() {
         "{:?}",
         out.receipts
     );
-    let waiting = schedule::versions_waiting(&w.d, &w.ctx, EmptyInput {})
+    let waiting = schedule::versions_waiting(&w.d, &w.ctx, Default::default())
         .await
         .unwrap();
     assert_eq!(waiting.len(), 1);
@@ -80,7 +80,7 @@ async fn an_own_modules_post_waits_in_the_calendar_by_the_same_checks() {
         "material_ids": [uuid::Uuid::from_u128(5)]});
     let out = emit("3", nowhere).await;
     assert_eq!(out.receipts[0].outcome, ReceiptOutcome::Skipped);
-    let waiting = schedule::versions_waiting(&w.d, &w.ctx, EmptyInput {})
+    let waiting = schedule::versions_waiting(&w.d, &w.ctx, Default::default())
         .await
         .unwrap();
     assert_eq!(waiting.len(), 1);

@@ -33,7 +33,7 @@ use jt_app::gate;
 use jt_app::ports::ops::Answered;
 use jt_app::usecases::agents::{self, ClientInfo, ToolCall, UNKNOWN};
 use jt_app::usecases::api_keys::{AgentPrincipal, ctx_for_agent};
-use jt_app::usecases::{seats, work};
+use jt_app::usecases::{copies, seats, work};
 use jt_tenancy::{AgentConnectionId, ApiKeyId};
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, Implementation,
@@ -195,7 +195,7 @@ impl McpHandler {
             }
             _ => return self.state.run(tool, ctx, arguments).await,
         };
-        seats::only_of(deps, ctx.workspace_id, module, &mut out).await?;
+        seats::only_of(deps, ctx, module, &mut out).await?;
         to_json(&out)
     }
 
@@ -229,7 +229,7 @@ impl McpHandler {
         // Ledgered under the tool's own name, whichever spelling the agent sent, so the old and
         // the new spelling count as one tool; an unknown name as it was sent.
         let called = tool.map_or(name.as_ref(), |t| t.spec.name);
-        let arguments = Value::Object(arguments.unwrap_or_default());
+        let mut arguments = Value::Object(arguments.unwrap_or_default());
         let called_for = seats::called_for(called, module.as_deref(), &arguments);
         // A step done through the panel's tools is the work of the step's own module.
         let step = arguments["step"]
@@ -241,6 +241,14 @@ impl McpHandler {
             (None, tool) => tool.map(|t| gate::module_of(t.spec.use_case)),
         };
         let doing = async {
+            arguments = copies::arguments_at(
+                &self.state.deps,
+                ctx.workspace_id,
+                module.as_deref(),
+                called,
+                arguments,
+            )
+            .await?;
             match tool {
                 Some(tool) => {
                     match (&module, tool.spec.name) {

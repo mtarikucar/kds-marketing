@@ -14,7 +14,7 @@ pub fn input(action: &str) -> Value {
         return object(json!({"filter":input("ledger")}), &["filter"]);
     }
     if action == "ledger" {
-        let mut schema = input("overview");
+        let mut schema = input("learned");
         schema["properties"]["before"] =
             json!({"type":["integer","null"],"minimum":1,"maximum":9223372036854775807_i64});
         schema["properties"]["limit"] = json!({"type":"integer","minimum":1,"maximum":500});
@@ -54,7 +54,12 @@ pub fn input(action: &str) -> Value {
                 "request_key",
             ],
         ),
-        "learned" | "overview" => (
+        "overview" => {
+            let mut schema = input("learned");
+            schema["properties"]["module_id"] = crate::usecases::copies::scope_schema();
+            return schema;
+        }
+        "learned" => (
             json!({"hypothesis_id":{"type":["string","null"],"format":"uuid"},"lane":{"enum":["organic","paid",null]},"from":{"type":"string","format":"date-time"},"until":{"type":"string","format":"date-time"}}),
             vec!["from", "until"],
         ),
@@ -82,7 +87,10 @@ pub fn input(action: &str) -> Value {
                 "subject",
             ],
         ),
-        "pending" => (json!({}), vec![]),
+        "pending" => (
+            json!({"module_id":crate::usecases::copies::scope_schema()}),
+            vec![],
+        ),
         "slot_get" => (
             json!({"slot_id":{"type":"string","format":"uuid"}}),
             vec!["slot_id"],
@@ -199,7 +207,8 @@ fn library(action: &str) -> Option<(Value, &'static [&'static str])> {
                 "q":{"type":"string","maxLength":200},
                 "mime":{"type":"string","maxLength":400},
                 "limit":{"type":"integer","minimum":1,"maximum":100,"default":40},
-                "after":uuid(),"small":{"type":"boolean"}}),
+                "after":uuid(),"small":{"type":"boolean"},
+                "module_id":crate::usecases::copies::scope_schema()}),
             &[],
         ),
         "material_rights" => (
@@ -332,7 +341,8 @@ fn library(action: &str) -> Option<(Value, &'static [&'static str])> {
                 "doors":trade_set::<jt_studio::Door>(),
                 "content_types":trade_set::<jt_studio::ContentType>(),
                 "quality":quality(),"depicts":tag_set::<jt_studio::Depicts>(),"people":people(),
-                "reference":{"type":["string","null"],"maxLength":jt_studio::MAX_REFERENCE_CHARS,"description":"The product or character this picture is the fixed example of; every new picture of it is made from this one. null: none."}}),
+                "reference":{"type":["string","null"],"maxLength":jt_studio::MAX_REFERENCE_CHARS,"description":"The product or character this picture is the fixed example of; every new picture of it is made from this one. null: none."},
+                "kept_for":{"type":["string","null"],"maxLength":64,"description":"The only calendar this may go out in, where several stand: a copy's id (jeeta_modules_list, copies) or social. On any other calendar's accounts it is refused, with everything made of it. null: any."}}),
             &["material_id", "expected_revision"],
         ),
         "slot_materials" => (json!({"slot_id":uuid()}), &["slot_id"]),
@@ -403,7 +413,8 @@ fn posting(action: &str) -> Option<(Value, &'static [&'static str])> {
         }
         "posts_list" => (
             json!({"from":instant,"until":instant,
-                "limit":{"type":"integer","minimum":1,"maximum":200,"default":30},"after":uuid()}),
+                "limit":{"type":"integer","minimum":1,"maximum":200,"default":30},"after":uuid(),
+                "module_id":crate::usecases::copies::scope_schema()}),
             &[],
         ),
         "weekly_summary" => (json!({"week":date()}), &[]),
