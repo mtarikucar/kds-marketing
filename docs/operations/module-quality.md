@@ -13,7 +13,7 @@ what was seen, when and where. A test passing is not a live sighting.
 | December 2026 | Worked live together with other modules only | Inbox, Calendar |
 | December 2026 | Orders opened, moved and paid in daily use | Sales |
 | 10 to 12 December 2026 | A real ad on Meta was planned, reviewed by the platform, run and ended by its end date: 1,505 impressions, 78 clicks. Read again on 2 January 2027, its totals and its breakdown agree | Ads |
-| 2 January 2027 | One campaign of one email to a mailbox of our own: written, launched and accepted by the mail server within a minute of the launch | Outreach |
+| 2 January 2027 | One campaign of one email to a mailbox of our own: written and launched without a refusal and accepted by the mail server within a minute | Outreach |
 | 2 January 2027 | Every main step tried once in a live trial workspace, none refused: a part drawn in two versions with a file; an idea proposed, decided, planned and started; an order opened and moved; a goal set, sources compared and a review written; a file added and read by an agent | Design, Ideas, Sales, Past results, Materials |
 | not yet | A campaign to other businesses, a real call that is answered | Outreach, Calls |
 

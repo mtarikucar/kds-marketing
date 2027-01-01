@@ -3,7 +3,7 @@
 //! What people wrote goes back: what is said, the outcomes, the scenarios, the queues, the
 //! scorecard, the targets and the way of an incoming call. What was added since stays. What is
 //! allowed stays as it is today: who may be called, when and how often, what a caller is told and
-//! blocked from, and whether a queue or a scenario is in use. So an old state starts no call.
+//! blocked from, what a scenario may be used for, and whether a queue or a scenario is in use. So an old state starts no call.
 
 use crate::desk::Desk;
 use crate::inbound::Inbound;
@@ -52,7 +52,11 @@ impl Desk {
         desk.scorecard = joined(&self.scorecard, &then.scorecard, |c| &c.key);
         for scenario in &then.scenarios {
             let mut scenario = scenario.clone();
-            scenario.active = self.scenario(&scenario.key).is_some_and(|s| s.active);
+            let now = self.scenario(&scenario.key);
+            scenario.active = now.is_some_and(|s| s.active);
+            if let Some(now) = now {
+                scenario.purpose = now.purpose;
+            }
             desk.put_scenario(scenario)
                 .map_err(|e| refuse("desk", e.reason))?;
         }
@@ -145,6 +149,21 @@ mod tests {
         // One that is not there any more comes back at rest.
         let back = policy(json!({}), json!({})).put_back(&then).unwrap();
         assert!(!back.desk.queues[0].active && !back.desk.scenarios[0].active);
+    }
+
+    #[test]
+    fn a_scenario_kept_to_one_purpose_since_stays_kept_to_it() {
+        let then = policy(json!({"scenarios": [scenario("Sell", 1, true)]}), json!({}));
+        let mut kept = scenario("Spoiled", 2, true);
+        kept["purpose"] = json!("service");
+        let now = policy(json!({ "scenarios": [kept] }), json!({}));
+        let back = now.put_back(&then).unwrap();
+        let s = back.desk.scenario("offer").unwrap();
+        assert_eq!(
+            (s.goal.as_str(), s.purpose),
+            ("Sell", now.desk.scenarios[0].purpose)
+        );
+        assert!(s.purpose.is_some());
     }
 
     #[test]

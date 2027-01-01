@@ -689,6 +689,10 @@ fn bare(t: &Table, row: &mut Value) {
     if let How::Back { never, .. } = t.how {
         never.iter().for_each(|name| without(row, name));
     }
+    // The numbers that are turned away: people's, and they never go back.
+    if let Some(blocked) = row.pointer_mut("/calls/desk/inbound/blocked") {
+        *blocked = json!([]);
+    }
 }
 
 /// Keeps of `row` the fields `names` says, all of them when it says none.

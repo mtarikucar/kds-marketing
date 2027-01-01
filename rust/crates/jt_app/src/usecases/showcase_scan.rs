@@ -216,7 +216,7 @@ pub(super) fn mark_up(code: &str) -> Vec<String> {
                 let before = &code[..i];
                 let inside = before.rfind("<label") > before.rfind("</label");
                 let id = tag
-                    .split_once("id=")
+                    .split_once(" id=")
                     .map(|(_, id)| id.trim_start_matches(['"', '\'']));
                 let id = id.and_then(|id| id.split(['"', '\'', ' ', '/']).next());
                 let named = id.filter(|id| !id.is_empty()).is_some_and(|id| {
@@ -320,6 +320,7 @@ mod tests {
             r#"<input onclick="() => go()" aria-label="Phone">"#,
             r#"<label>Phone <input name="p"></label>"#,
             r#"<label for="p">Phone</label><input id="p">"#,
+            r#"<label for="p">Phone</label><input data-id="x" id="p">"#,
             r#"<input type="hidden" name="k"><img src="a" alt="A cup">"#,
         ] {
             assert_eq!(mark_up(fine), Vec::<String>::new(), "{fine}");

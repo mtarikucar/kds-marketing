@@ -6714,7 +6714,11 @@
       "outreach_templates": "Template",
       "designs": "Design",
       "design_versions": "Design version",
-      "sales_settings": "Order stages"
+      "sales_settings": "Order stages",
+      "workspace_policies": "Settings",
+      "call_workers": "Who takes calls",
+      "ads_invoices": "Bill",
+      "prospects": "Business"
     },
     "why": {
       "went_on": "Work went on from it",
@@ -6723,7 +6727,8 @@
       "in_use": "In use",
       "needs_another": "What it uses is gone",
       "place_taken": "Its place is taken",
-      "refused": "No longer allowed"
+      "refused": "No longer allowed",
+      "erased": "Not there any more"
     },
     "undo": "Undo",
     "close": "Close",

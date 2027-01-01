@@ -662,10 +662,16 @@ async fn call_settings_go_back_alone_and_what_is_allowed_stays() {
         json!({"key": "user:1", "updated_at": AT, "data": {"key": "user:1", "kind": "human",
             "state": state, "since": AT, "skills": skills}})
     };
-    set(json!({"greeting_inbound": "Hello", "business_lines": true})).await;
+    let inbound = json!({"inbound": {"blocked": ["+10005550001"]}});
+    set(json!({"greeting_inbound": "Hello", "business_lines": true, "desk": inbound})).await;
     w.rows("call_workers", &[worker(json!(["sales"]), "available")])
         .await;
     let snapshot = w.take("calls").await;
+    let kept = format!("{:?}", w.all().await["module_snapshots"]);
+    assert!(
+        kept.contains("Hello") && !kept.contains("5550001"),
+        "{kept}"
+    );
     set(json!({"greeting_inbound": "Spoiled", "business_lines": false})).await;
     w.rows("call_workers", &[worker(json!([]), "offline")])
         .await;

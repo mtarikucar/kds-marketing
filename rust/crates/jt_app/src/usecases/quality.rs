@@ -155,7 +155,7 @@ const QUESTIONS: &[Question] = &[
             (
                 &[ADS],
                 met(
-                    "A real ad was planned, approved, run and read to its end here.",
+                    "A real ad was planned, reviewed, run and read to its end here.",
                     SEEN,
                 ),
             ),
@@ -262,13 +262,13 @@ const QUESTIONS: &[Question] = &[
             (
                 &[CALLS],
                 partly(
-                    "Its scripts, outcomes, queues and scorecard go back alone to an earlier day, up to 30 days; calls that were made, permissions and limits stay.",
+                    "What is said, outcomes, scenarios, queues, scorecard and who takes calls go back alone to an earlier day, up to 30 days; calls made, permissions, limits and what must be announced stay.",
                 ),
             ),
             (
                 &[PROSPECTS],
                 partly(
-                    "What was written about businesses goes back alone to an earlier day, up to 30 days; who may be contacted and the limits stay.",
+                    "Notes, labels, size and signals of businesses go back alone to an earlier day, up to 30 days; their names, contacts and research, and who may be contacted, stay.",
                 ),
             ),
         ],
@@ -512,7 +512,7 @@ const QUESTIONS: &[Question] = &[
         but: &[
             (
                 &[STRATEGY, PROSPECTS],
-                met("Worked daily, and no change was refused.", MEASURED),
+                met("In five days of use no change was refused.", MEASURED),
             ),
             (
                 &[INBOX],
@@ -537,7 +537,13 @@ const QUESTIONS: &[Question] = &[
             (
                 &[ADS],
                 partly(
-                    "Reading works at the first try; the first real campaign needed several tries, the next one none.",
+                    "The first real campaign needed several tries and the next was built at once, but the one change of the last five days measured was refused.",
+                ),
+            ),
+            (
+                &[OUTREACH],
+                partly(
+                    "One real campaign was written and sent without a refusal, but the one change of the five days before was refused.",
                 ),
             ),
             (&[CALLS], unproven("Too little real use to say.")),

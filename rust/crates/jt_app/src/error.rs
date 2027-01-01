@@ -289,7 +289,11 @@ impl AppError {
         fn of(message: &str, details: &Value, all: &mut Vec<String>) {
             let read = |kind: &str| {
                 let after = message.strip_prefix(INVALID_INPUT)?.strip_prefix(kind)?;
-                name(&json!(after.split('`').nth(1)?)).map(str::to_owned)
+                // The caller's own word when it is unknown, so only what looks like a field's name.
+                let field = after.split('`').nth(1)?;
+                let named = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_';
+                let fits = field.len() <= 40 && field.chars().all(named);
+                name(&json!(field)).filter(|_| fits).map(str::to_owned)
             };
             let said = match (name(&details["field"]), name(&details["reason"])) {
                 (Some(field), Some(reason)) => Some(format!("{field}: {reason}")),
@@ -442,7 +446,9 @@ mod tests {
         assert_eq!(read(json!({"max": 1})).names(), ["max: unknown_field"]);
         assert_eq!(read(json!({})).names(), ["limit: missing_field"]);
         assert!(read(json!({"limit": "Jane Doe"})).names().is_empty());
-        assert!(read(json!({"Jane Doe": 1})).names().is_empty());
+        for person in ["Jane Doe", "JaneDoe", "5550001"] {
+            assert!(read(json!({ person: 1 })).names().is_empty());
+        }
 
         let text = AppError::validation("m", json!({"field": "text", "reason": "too_long"}));
         let held = AppError {
