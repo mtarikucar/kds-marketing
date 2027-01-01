@@ -3,8 +3,14 @@ use crate::uow::PgTenantRepos;
 use async_trait::async_trait;
 use jt_app::{
     error::AppError,
-    ports::inbox::{ErasureLog, ErasureRepo},
-    usecases::inbox::erasure::{FLOW_ERASED_TITLE, FLOW_WORDS_KEPT},
+    ports::{
+        inbox::{ErasureLog, ErasureRepo},
+        own_fields::OwnFieldsRepo,
+    },
+    usecases::{
+        inbox::erasure::{FLOW_ERASED_TITLE, FLOW_WORDS_KEPT},
+        modules::INBOX,
+    },
 };
 use jt_inbox::{IdentityChannel, PersonId};
 #[async_trait]
@@ -49,6 +55,7 @@ impl ErasureRepo for PgTenantRepos {
                 .await?;
             }
             self.scrub_one(person).await?;
+            OwnFieldsRepo::forget(self, INBOX, *id).await?;
             jt_app::ports::inbox::PersonRepo::set_erased(self, person, log.at).await?;
         }
         // The complaints and the words kept about them (0088).

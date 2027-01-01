@@ -18,6 +18,7 @@ import {
   type Percentiles,
 } from '@/api/calls';
 import { useSession } from '@/auth/useSession';
+import { OwnFields } from '@/components/OwnFields';
 import { QueryState } from '@/components/QueryState';
 import { ErrorCallout } from '@/components/ErrorCallout';
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, cn, ConfirmDialog, Field, IconButton, Input, Lead, More, PageHeader, Textarea, toast } from '@/components/ui';
@@ -347,6 +348,7 @@ export function CallDetail() {
                 </CardContent>
               </Card>
             )}
+            <OwnFields module="calls" record={c.id} className="rounded-xl border border-border bg-surface p-4" />
             {(about || (canManage && c.recording_stored) || (c.latency && c.latency.turns > 0)) && <Card>
               <CardContent className="pt-5">
                 {about && <dl className="grid grid-cols-[minmax(0,0.7fr)_minmax(0,1fr)] gap-x-4 gap-y-3 text-sm">

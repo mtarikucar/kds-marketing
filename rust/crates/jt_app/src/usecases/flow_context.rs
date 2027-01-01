@@ -136,6 +136,10 @@ pub struct ContextOut {
     /// The format of each kind it takes and gives: the fields a record carries. Anything that
     /// gives a kind's fields can feed it; what it gives carries its kinds' fields.
     pub formats: Vec<super::formats::Format>,
+    /// The fields this business added to the module's main record; fill and read them with
+    /// `jeeta_modules_field_values_save` and `jeeta_modules_fields`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub own_fields: Vec<super::own_fields::Field>,
     /// What came in along its connections in the last [`ARRIVED_DAYS`] days, from whichever
     /// modules feed it, at most [`ARRIVED_PER_KIND`] of each kind, newest first.
     pub arrived: Vec<flow::RecordOut>,
@@ -155,7 +159,10 @@ const HOW: &str = "Work this module with what is attached to it here and nothing
                    module gives on it (side output). Inputs wait in \
                    jeeta_flow_records (view inbox); arrived holds what came in lately from \
                    whatever the map connects; formats give the fields of each kind it takes \
-                   and gives; outputs go to the modules named.";
+                   and gives; outputs go to the modules named. own_fields are the \
+                   fields this business added to the module's record: read them with \
+                   jeeta_modules_fields and fill those your work knows with \
+                   jeeta_modules_field_values_save.";
 
 fn reach_key(c: &Capability) -> &'static str {
     c.reach.key()
@@ -222,7 +229,7 @@ pub async fn module_context(
             }),
         }
     }
-    let (formats, arrived, owner) = {
+    let (formats, arrived, owner, own_fields) = {
         let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
         let owner = match m.config.owner {
             Some(user_id) => Some(OwnerOut {
@@ -265,7 +272,8 @@ pub async fn module_context(
             ARRIVED_PER_KIND,
         )
         .await?;
-        (formats, arrived, owner)
+        let own_fields = super::own_fields::shown(repos.as_mut(), &input.module_id).await?;
+        (formats, arrived, owner, own_fields)
     };
     let list_tools = input.tools.unwrap_or(true);
     let client = deps.connectors.tools();
@@ -330,6 +338,7 @@ pub async fn module_context(
         inputs: node.inputs.clone(),
         outputs,
         formats,
+        own_fields,
         arrived,
         how: HOW,
     })

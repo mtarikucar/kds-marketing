@@ -237,6 +237,9 @@ impl TenantRepos for PgTenantRepos {
     fn showcase(&mut self) -> &mut dyn jt_app::ports::showcase::ShowcaseRepo {
         self
     }
+    fn own_fields(&mut self) -> &mut dyn jt_app::ports::own_fields::OwnFieldsRepo {
+        self
+    }
     fn snapshots(&mut self) -> &mut dyn jt_app::ports::snapshots::SnapshotRepo {
         self
     }

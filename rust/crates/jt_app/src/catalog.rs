@@ -562,6 +562,10 @@ pub static CATALOG: &[UseCase] = &[
     twin("modules.snapshots", Exempt, "jeeta_modules_snapshots", ("GET", "/api/workspace/modules/{module_id}/snapshots"), Read),
     twin("modules.snapshot_take", Exempt, "jeeta_modules_snapshot_take", ("POST", "/api/workspace/modules/{module_id}/snapshots"), Write),
     twin("modules.snapshot_check", Exempt, "jeeta_modules_snapshot_check", ("GET", "/api/workspace/snapshots/{snapshot_id}"), Read),
+    // The fields a business adds to a module's record (`usecases::own_fields`).
+    twin("modules.fields", Exempt, "jeeta_modules_fields", ("GET", "/api/workspace/modules/{module_id}/fields"), Read),
+    twin("modules.fields_save", Exempt, "jeeta_modules_fields_save", ("PUT", "/api/workspace/modules/{module_id}/fields"), Write),
+    twin("modules.field_values_save", Exempt, "jeeta_modules_field_values_save", ("PUT", "/api/workspace/modules/{module_id}/fields/{record_id}"), Write),
     twin("modules.versions", Exempt, "jeeta_modules_versions", ("GET", "/api/workspace/modules/{module_id}/version"), Read),
     panel_only("modules.version_set", Exempt, ("PUT", "/api/workspace/modules/{module_id}/version"), Write),
     panel_only("modules.version_hold", Exempt, ("PUT", "/api/workspace/modules/{module_id}/hold"), Write),

@@ -25,6 +25,7 @@ import { addNote, getJourney, getPerson } from '@/api/inbox';
 import { decideProspect, eraseProspect, getPlaybook, getProspect, updateProspect } from '@/api/prospects';
 import type { ContactPerson, InboxJourneyOut, Prospect, ProspectField, ProspectGetOut, Rubric, ScoreBucket, SizeHint } from '@/api/types';
 import { useSession } from '@/auth/useSession';
+import { OwnFields } from '@/components/OwnFields';
 import { ErrorCallout } from '@/components/ErrorCallout';
 import { QueryState } from '@/components/QueryState';
 import {
@@ -874,6 +875,7 @@ function ProspectBody({ data }: { data: ProspectGetOut }) {
             </ul>
             {!hasContact && <p className="text-sm text-muted-foreground">{copy('noContact')}</p>}
           </Card>
+          <OwnFields module="prospects" record={p.id} className="rounded-xl border border-border bg-surface p-4 empty:hidden" />
           <NotesCard p={p} />
           <TimelineCard entries={entries} />
         </div>

@@ -195,6 +195,9 @@ impl TenantRepos for SpyTenant {
     fn showcase(&mut self) -> &mut dyn jt_app::ports::showcase::ShowcaseRepo {
         self.inner.showcase()
     }
+    fn own_fields(&mut self) -> &mut dyn jt_app::ports::own_fields::OwnFieldsRepo {
+        self.inner.own_fields()
+    }
     fn snapshots(&mut self) -> &mut dyn jt_app::ports::snapshots::SnapshotRepo {
         self.inner.snapshots()
     }

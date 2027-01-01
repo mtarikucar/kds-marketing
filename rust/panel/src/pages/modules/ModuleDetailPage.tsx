@@ -9,6 +9,7 @@ import { listAgents } from '@/api/agents';
 import { wireFlow } from '@/api/flow';
 import { installModule, removeModule, updateModule, type ModuleConfig, type ModuleLink, type WorkspaceModule } from '@/api/modules';
 import { useSession } from '@/auth/useSession';
+import { OwnFields } from '@/components/OwnFields';
 import { ErrorCallout } from '@/components/ErrorCallout';
 import { QueryState } from '@/components/QueryState';
 import { controlClass, Button, lineTab, Callout, ConfirmDialog, Input, PageHeader, Textarea, cn, toast } from '@/components/ui';
@@ -186,6 +187,7 @@ function InstalledModule({ module }: { module: WorkspaceModule }) {
         <section data-tour="module-steps"><h2 className="mb-4 text-base font-medium">{copy('steps')}</h2>{module.blueprint.workflow.length ? <Steps steps={module.blueprint.workflow} /> : <p className="text-sm text-muted-foreground">{copy('emptyWorkflow')}</p>}</section>
         {workspaceActive && module.blueprint.builtin && <ModuleVersions module={module.blueprint.id} />}
         {workspaceActive && <ModuleSnapshots module={module.blueprint.id} builtin={module.blueprint.builtin} />}
+        {workspaceActive && module.blueprint.builtin && <OwnFields module={module.blueprint.id} />}
         <ModuleQuality module={module.blueprint.id} />
         <Button variant="outline" size="sm" className="self-start" onClick={() => setTab('setup')}><SlidersHorizontal className="h-4 w-4" aria-hidden="true" />{copy('configure')}</Button>
       </div>

@@ -507,6 +507,26 @@ shows as text with no file; their kept bytes go with the file store's daily swee
 keeps, a day later at most. The other images and the documents of WhatsApp customers stay as they
 were.
 
+### Release note: own fields 0111 (going back to the release before it)
+
+`0111_own_fields` adds two tables, the fields a business added to the modules' records and what the
+records say in them, and a trigger on those records that deletes what a deleted one said. The
+release before refuses a database holding the migration (`VersionMissing`).
+
+To go back, after step 5's fence and recovery set, as the schema owner from a checkout of this
+release, in one transaction:
+
+```sql
+begin;
+\i rust/migrations/0111_own_fields.down.sql
+delete from _sqlx_migrations where version = 111;
+commit;
+```
+
+Then switch `current` to the release before and start it once; its migrator sees 110 applied. What is
+lost: every such field and its values. Write them down first if there are any:
+`select * from module_fields` and `select * from module_field_values`.
+
 ### Release note: module copies 0110 (going back to the release before it)
 
 `0110_module_copies` adds four columns to `workspaces` and the policies and the function that let a

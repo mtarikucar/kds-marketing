@@ -12,6 +12,7 @@ import {
   type Placement,
   PLACEMENTS,
 } from '@/api/ads';
+import { OwnFields } from '@/components/OwnFields';
 import { QueryState } from '@/components/QueryState';
 import { Button, Lead, SideScroll } from '@/components/ui';
 import { formatDateTime, formatMoney, formatNumber } from '@/lib/format';
@@ -434,6 +435,7 @@ export function CampaignPage({ id, manage }: { id: string; manage: boolean }) {
               <div className="min-w-0 space-y-6">
                 <DailyResults data={data} />
                 <Moves campaign={c} />
+                <OwnFields module="ads" record={c.id} />
               </div>
               <div className="min-w-0 space-y-6">
                 <Part title={t('adCampaigns.ads')}>

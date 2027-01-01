@@ -413,6 +413,7 @@ pub(crate) async fn where_named(
 /// rest of the name.
 const SETS_UP: &[&str] = &[
     "jeeta_modules_update",
+    "jeeta_modules_fields_save",
     "jeeta_modules_versions",
     "jeeta_modules_snapshot*",
     "jeeta_strategy_*",

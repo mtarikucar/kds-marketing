@@ -6,6 +6,7 @@ import { listTeam } from '@/api/team';
 import type { ReportEvent } from '@/api/types';
 import { useSession } from '@/auth/useSession';
 import { can, isOwnerOrManager } from '@/lib/roles';
+import { OwnFields } from '@/components/OwnFields';
 import { ErrorCallout } from '@/components/ErrorCallout';
 import { QueryState } from '@/components/QueryState';
 import { MoneyInput } from '@/components/forms';
@@ -289,6 +290,7 @@ export function InboxJourneyPanel({
               <QueryState query={team} />
             </div>
             <InboxMergeBanner personId={personId ?? journey.person_id} />
+            <OwnFields module="inbox" record={personId ?? journey.person_id} />
             <Disclosure title={t('inbox.offers.appointments')}><InboxAppointments journeyId={journeyId} appointments={data.data?.appointments ?? []} terminal={journey.status === 'lost' || journey.status === 'won'} /></Disclosure>
             {journey.status !== 'lost' && journey.status !== 'won' && <details className="border-t border-border pt-3">
               <summary className="cursor-pointer text-sm font-medium">{t('inbox.report')}</summary>

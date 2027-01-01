@@ -56,7 +56,7 @@ use sha2::Sha256;
 use crate::ctx::Ctx;
 use crate::error::{AppError, ErrorCode};
 use crate::ports::{LeadsPolicy, TenantRepos};
-use crate::usecases::Deps;
+use crate::usecases::{Deps, modules, own_fields};
 
 /// The `SecretBox::hmac_key` purpose of the blocklist's keyed hashes.
 pub const BLOCKLIST_PURPOSE: &str = "prospects.blocklist";
@@ -138,6 +138,7 @@ pub(crate) async fn forget_requests(
     r: &mut dyn TenantRepos,
     id: ProspectId,
 ) -> Result<u64, AppError> {
+    own_fields::forget(r, modules::PROSPECTS, id.as_uuid()).await?;
     r.request_keys()
         .forget(REQUEST_KEY_PREFIX, "prospect_id", &id.as_uuid().to_string())
         .await

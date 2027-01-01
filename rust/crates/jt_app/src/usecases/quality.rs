@@ -327,8 +327,9 @@ const QUESTIONS: &[Question] = &[
     Question {
         id: "extensibility",
         asks: "Can a business add a field without Jeeta changing?",
-        base: partly(
-            "A business can add a screen and its own inputs and outputs, but no field to its records.",
+        base: met(
+            "A business adds its own fields to its records; both people and agents fill them.",
+            "rust/crates/jt_app/tests/own_fields.rs#a_business_adds_a_field_to_any_modules_record_and_fills_it",
         ),
         but: &[],
         made: made(

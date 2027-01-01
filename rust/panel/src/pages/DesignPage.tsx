@@ -10,6 +10,7 @@ import {
 } from '@/api/designs';
 import { isApiError } from '@/api/client';
 import { useSession } from '@/auth/useSession';
+import { OwnFields } from '@/components/OwnFields';
 import { QueryState } from '@/components/QueryState';
 import { Badge, Button, Callout, EmptyState, Field, Input, LoadMore, PageHeader, Textarea, cn, toast, SideScroll } from '@/components/ui';
 import { errorMessage } from '@/lib/errors';
@@ -416,6 +417,7 @@ function Detail({ partKey, workspaceId, copy }: { partKey: string; workspaceId: 
                 <Section title={copy('request')} aside={<span className="text-xs text-muted-foreground">{copy('version', { n: version.version })} · {formatDateTime(version.created_at)}</span>}>
                   <p className="whitespace-pre-wrap break-words">{design.request || <span className="text-muted-foreground">{copy('noRequest')}</span>}</p>
                 </Section>
+                <OwnFields module="design" record={design.id} />
                 <Dimensions version={version} copy={copy} />
                 <Workshop version={version} copy={copy} />
                 {version.record.assumptions.length > 0 && (

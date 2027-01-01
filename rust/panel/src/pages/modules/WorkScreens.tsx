@@ -11,6 +11,7 @@ import { formatName, platformName } from '@/pages/posts/words';
 import { brake as brakeWrite } from '@/api/studio';
 import { Composer } from '@/pages/posts/Composer';
 import { useSession } from '@/auth/useSession';
+import { OwnFieldsButton } from '@/components/OwnFields';
 import { ErrorCallout } from '@/components/ErrorCallout';
 import { QueryState } from '@/components/QueryState';
 import { Button, ChooseButton, ChoosingBar, cn, filterChip, Input, LoadMore, PageHeader, SegmentedControl, Skeleton, Tabs, TabsList, TabsTrigger, Textarea, toast, useChoosing, useShown, writeEach, SideScroll, TabsContent } from '@/components/ui';
@@ -230,9 +231,10 @@ function IdeaCard({ idea, canWork, belongs, chosen = false, onChoose, held = fal
       <StartBlocked idea={idea} />
       <ErrorCallout error={decide.error ?? start.error} />
       </div>
-      {(idea.status !== 'new' || (canWork && actions.length > 0)) && <div className="flex min-h-12 flex-wrap items-center gap-1 rounded-b-lg border-t border-border px-4 py-2">
+      {(idea.status !== 'new' || canWork) && <div className="flex min-h-12 flex-wrap items-center gap-1 rounded-b-lg border-t border-border px-4 py-2">
         {/* What waits stands together under one heading that says so, not on every card. */}
         {idea.status !== 'new' && <span className={cn('me-auto inline-flex items-center gap-1.5 text-xs font-medium', STATUS_TONE[idea.status].text)}><span aria-hidden="true" className={cn('h-2 w-2 rounded-full', STATUS_TONE[idea.status].dot)} />{copy.ideas.status[idea.status]}</span>}
+        <OwnFieldsButton module="ideas" record={idea.id} title={idea.title} />
         {canWork && actions.length > 0 && (
         // While several are chosen the card's own buttons only keep their room, so no card moves.
         <div className={cn('flex min-w-0 flex-1 flex-wrap justify-end gap-1', onChoose && 'invisible')}>

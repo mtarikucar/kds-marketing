@@ -75,6 +75,7 @@ pub mod board;
 pub mod community;
 mod designs;
 mod ideas;
+pub mod own_fields;
 pub mod payments;
 pub mod results;
 pub mod sales;

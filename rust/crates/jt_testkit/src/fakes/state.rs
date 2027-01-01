@@ -164,6 +164,8 @@ pub struct MemState {
     pub designs: super::designs::MemDesigns,
     /// The sales module's stages, orders and approvals (`0078_sales`).
     pub sales: super::sales::MemSales,
+    /// The fields businesses add to the modules' records (`0111_own_fields`).
+    pub own_fields: super::own_fields::MemOwnFields,
     /// What businesses offer one another (`0099_showcase`).
     pub showcase: super::showcase::MemShowcase,
     /// What the ideas are planned from (`0092_board`).

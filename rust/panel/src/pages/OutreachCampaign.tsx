@@ -28,6 +28,7 @@ import type {
   RecipientKind,
 } from '@/api/types';
 import { useSession } from '@/auth/useSession';
+import { OwnFields } from '@/components/OwnFields';
 import { ErrorCallout } from '@/components/ErrorCallout';
 import { QueryState } from '@/components/QueryState';
 import { Lead, More,
@@ -774,6 +775,7 @@ export function OutreachCampaign() {
                   <Deliverability />
                 </section>
               )}
+              <OwnFields module="outreach" record={c.id} />
               {c.status !== 'draft' && <Enrollments campaignId={c.id} />}
             </div>
           )}
