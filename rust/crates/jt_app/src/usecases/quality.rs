@@ -111,7 +111,7 @@ const QUESTIONS: &[Question] = &[
         id: "scalability",
         asks: "Does it have its own share when the load grows?",
         base: partly(
-            "It has its own share of the database connections, so one overloaded module does not hold it up, but several at once still can, and it was never tried under real load.",
+            "It has its own share of the database connections, so one overloaded module does not hold it up, but several at once still can. 200 idle installations did not slow an agent's reads on a test machine; it was never tried under real load.",
         ),
         but: &[],
         made: made(
@@ -351,11 +351,11 @@ const QUESTIONS: &[Question] = &[
         ),
         but: &[],
         made: made(
+            missing("A module with code of its own is installed once."),
             met(
                 "Can be installed any number of times, each with its own records.",
                 COPIES,
             ),
-            missing("A module with code of its own is installed once."),
         ),
     },
     Question {
@@ -700,6 +700,21 @@ mod tests {
                 assert_eq!(a.state == Some(State::Met), a.proof.is_some());
             }
         }
+    }
+
+    #[test]
+    fn a_module_that_runs_code_says_it_is_installed_once() {
+        let mut made = modules::catalog().remove(0);
+        made.builtin = false;
+        let said = |runs_code| {
+            let all = answers_of(&made, runs_code);
+            all.iter()
+                .find(|a| a.question == "reusability")
+                .unwrap()
+                .state
+        };
+        assert_eq!(said(true), Some(State::Missing));
+        assert_eq!(said(false), Some(State::Met));
     }
 
     /// A new module of Jeeta answers for itself: it must not inherit "seen in real use".

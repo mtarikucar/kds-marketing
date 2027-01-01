@@ -23,6 +23,14 @@ The last 500 agent calls of one busy workspace, 31 December 2026, 08:02 to 21:28
 - First try: conversations and the knowledge base were worked without refusals that repeat. A content
   package was refused 20 of 23 times (Studio), a check of a planned post 8 of 20 (Calendar).
 
+Many installations, 1 January 2027, a development build with PostgreSQL on a test machine, one business
+with no and then with 200 idle installations of its modules:
+
+- An agent's read at the business or in an installation took the same time: ideas 10.6 and 10.3 ms, pending
+  work 36 and 40 ms, the module list 18 and 19 ms.
+- One pass of all background jobs grew from 0.3 to 10 seconds, about 50 ms for each installation. An idle
+  installation is visited by the jobs of its module and of the workspace, so it is not free.
+
 ## Size
 
 Lines of use case code, 1 January 2027: Inbox 36,600 (no file over 2,000), Studio 19,900, Calendar 12,900,
@@ -33,6 +41,6 @@ lists in `rust/crates/jt_archtest/tests/module_links.rs` that may only get short
 
 ## Not measured
 
-- Behaviour under load, for any module.
+- Behaviour under load, for any module, and many installations that all have work.
 - Speed and ease of Store modules.
 - The screens with a screen reader, or by a person on a phone.
