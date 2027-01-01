@@ -3,10 +3,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { ArrowDown, ArrowUp, ExternalLink, ListPlus, Plus, RotateCcw, Settings2, X } from 'lucide-react';
 import { FIELD_TYPES, readOwnFields, saveOwnFields, saveOwnValues, type OwnField, type OwnFieldsOut, type OwnFieldType, type OwnValue } from '@/api/ownFields';
+import { isApiError } from '@/api/client';
 import { useSession } from '@/auth/useSession';
 import { ErrorCallout } from '@/components/ErrorCallout';
-import { Button, cn, Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, Field, IconButton, Input } from '@/components/ui';
+import { Button, cn, Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, Field, IconButton, Input, Textarea } from '@/components/ui';
 import { controlClass } from '@/components/ui/control';
+import { errorMessage } from '@/lib/errors';
 import { can } from '@/lib/roles';
 
 /** A server has at most this many on one kind of record (`own_fields::MOST_FIELDS`). */
@@ -17,19 +19,26 @@ function Value({ field, value, save }: { field: OwnField; value: OwnValue | unde
   const { t } = useTranslation();
   const stored = value === undefined || value === null ? '' : String(value);
   const [typed, setTyped] = useState<string | null>(null);
+  const [wrong, setWrong] = useState(false);
   const write = useMutation({ mutationFn: save, onSuccess: () => setTyped(null) });
   const shown = typed ?? stored;
   const put = (raw: string) => {
-    if (raw.trim() === stored) { setTyped(null); write.reset(); return; }
+    const said = raw.trim();
+    write.reset();
+    setWrong(false);
+    if (said === stored) { setTyped(null); return; }
     setTyped(raw);
-    write.mutate(raw.trim() === '' ? null : field.type === 'number' ? Number(raw) : field.type === 'yes_no' ? raw === 'true' : raw.trim());
+    const number = field.type === 'number' && said !== '' ? Number(said.replace(/^([^.,]*),([^.,]*)$/, '$1.$2')) : null;
+    // What is no number is never sent: as JSON it would read as empty and take away what is there.
+    if (number !== null && !Number.isFinite(number)) { setWrong(true); return; }
+    write.mutate(said === '' ? null : number ?? (field.type === 'yes_no' ? said === 'true' : said));
   };
   const options = field.type === 'yes_no'
     ? [['true', t('ownFields.yes')], ['false', t('ownFields.no')]]
     // A choice that was taken out of the list is still what this record says.
     : field.type === 'choice' ? [...new Set([...(field.choices ?? []), ...(stored ? [stored] : [])])].map((c) => [c, c]) : null;
   return (
-    <Field label={field.name} error={write.isError ? t(`ownFields.wrong.${field.type}`) : undefined}>
+    <Field label={field.name} error={wrong || (isApiError(write.error) && write.error.code === 'VALIDATION') ? t(`ownFields.wrong.${field.type}`) : write.isError ? errorMessage(t, write.error) : undefined}>
       {(ids) => options ? (
         <select id={ids.id} className={controlClass} aria-invalid={ids.invalid} aria-describedby={ids.describedBy} value={shown} onChange={(e) => put(e.target.value)}>
           <option value="">—</option>
@@ -52,13 +61,13 @@ function Value({ field, value, save }: { field: OwnField; value: OwnValue | unde
 }
 
 interface Row { id: number; key?: string; name: string; type: OwnFieldType; choices: string }
-const words = (choices: string) => choices.split(',').map((c) => c.trim()).filter(Boolean);
+const words = (choices: string) => choices.split('\n').map((c) => c.trim()).filter(Boolean);
 
 /** Which fields the record has: name, type and order; one taken off waits below to be put back. */
 function Editor({ module, out, onClose, onSaved }: { module: string; out: OwnFieldsOut; onClose: () => void; onSaved: () => Promise<unknown> }) {
   const { t } = useTranslation();
   const form = useId();
-  const row = (f: OwnField, id: number): Row => ({ id, key: f.key, name: f.name, type: f.type, choices: (f.choices ?? []).join(', ') });
+  const row = (f: OwnField, id: number): Row => ({ id, key: f.key, name: f.name, type: f.type, choices: (f.choices ?? []).join('\n') });
   const blank = (id: number): Row => ({ id, name: '', type: 'text', choices: '' });
   const [rows, setRows] = useState<Row[]>(() => out.fields.length ? out.fields.map(row) : [blank(0)]);
   const [off, setOff] = useState<Row[]>(() => (out.taken_off ?? []).map((f, i) => row(f, 1000 + i)));
@@ -94,7 +103,7 @@ function Editor({ module, out, onClose, onSaved }: { module: string; out: OwnFie
                   <IconButton type="button" aria-label={t('ownFields.down', { name: r.name })} disabled={i === rows.length - 1} onClick={() => move(i, 1)}><ArrowDown className="h-4 w-4" aria-hidden="true" /></IconButton>
                   <IconButton type="button" aria-label={t('ownFields.takeOff', { name: r.name })} onClick={() => take(r)}><X className="h-4 w-4" aria-hidden="true" /></IconButton>
                 </div>
-                {r.type === 'choice' && <Input aria-label={t('ownFields.choices')} placeholder={t('ownFields.choices')} value={r.choices} onChange={(e) => change(r.id, { choices: e.target.value })} />}
+                {r.type === 'choice' && <Textarea rows={Math.min(6, words(r.choices).length + 1)} aria-label={t('ownFields.choices')} placeholder={t('ownFields.choices')} value={r.choices} onChange={(e) => change(r.id, { choices: e.target.value })} />}
               </li>
             ))}
           </ol>
@@ -144,6 +153,7 @@ export function OwnFields({ module, record, className }: { module: string; recor
   const { key, query, manage } = useOwnFields(module, record);
   const out = query.data;
   const fields = out?.fields;
+  if (query.isError && !(isApiError(query.error) && ['FORBIDDEN', 'NOT_FOUND'].includes(query.error.code))) return <div className={className}><ErrorCallout error={query.error} /></div>;
   if (!out || !fields || (fields.length === 0 && !manage)) return null;
   const values = out.records?.find((r) => r.record_id === record)?.values ?? {};
   const save = async (field: string, value: OwnValue) => {
@@ -165,7 +175,7 @@ export function OwnFields({ module, record, className }: { module: string; recor
       </div>
       {record ? (
         <div className="grid min-w-0 gap-3 sm:grid-cols-2">
-          {fields.map((f) => <Value key={f.key} field={f} value={values[f.key]} save={(v) => save(f.key, v)} />)}
+          {fields.map((f) => <Value key={`${record}:${f.key}`} field={f} value={values[f.key]} save={(v) => save(f.key, v)} />)}
         </div>
       ) : (
         <ul className="divide-y divide-border rounded-md border border-border text-sm">

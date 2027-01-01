@@ -12,7 +12,7 @@ use crate::{
     usecases::{
         Deps,
         content::pending::{self, Left},
-        ledger_entry, modules, own_fields,
+        ledger_entry,
     },
 };
 use jt_inbox::PersonId;
@@ -80,7 +80,6 @@ pub(crate) async fn erase_person(
             .update_material(erased.clone(), m.revision)
             .await?;
         r.studio_materials().delete_intelligence(m.id).await?;
-        own_fields::forget(r, modules::MATERIALS, m.id.as_uuid()).await?;
         files.extend(
             materials::library::invalidate_material_productions(r, m.id, ctx.now, true).await?,
         );

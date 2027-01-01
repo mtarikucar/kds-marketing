@@ -256,6 +256,12 @@ impl MaterialRepo for MemTenant {
                 {
                     *m = material.clone();
                 }
+                if material.erased_at.is_some() {
+                    let of = ("materials", material.id.as_uuid());
+                    s.own_fields
+                        .values
+                        .retain(|(w, m, id), _| *w != ws || (m.as_str(), *id) != of);
+                }
             });
             Ok(())
         })

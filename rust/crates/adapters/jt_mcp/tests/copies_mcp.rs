@@ -659,6 +659,11 @@ async fn an_agent_adds_fields_to_a_record_and_fills_them_and_a_copy_has_its_own(
     let seen = ok(&call(&home, "jeeta_modules_fields", read).await);
     assert_eq!(seen["records"][0]["values"][field], "Hall 3", "{seen}");
 
+    // An agent that reads the module's box sees the fields there.
+    let module = json!({"module_id":"prospects"});
+    let context = ok(&call(&home, "jeeta_flow_module_context", module).await);
+    assert_eq!(context["own_fields"][0]["name"], "Fair", "{context}");
+
     let copy = open(&home, "prospects", "Second").await;
     let read = json!({"module_id":"prospects"});
     let there = ok(&copy_do(&home, &copy, "jeeta_modules_fields", read).await);

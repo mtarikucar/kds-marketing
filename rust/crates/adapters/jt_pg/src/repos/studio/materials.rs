@@ -6,7 +6,10 @@ use crate::{
     uow::PgTenantRepos,
 };
 use async_trait::async_trait;
-use jt_app::{error::AppError, ports::materials::*};
+use jt_app::{
+    error::AppError,
+    ports::{materials::*, own_fields::OwnFieldsRepo},
+};
 use jt_studio::{FileId, SlotId};
 use serde::Serialize;
 use serde_json::Value;
@@ -283,6 +286,10 @@ impl MaterialRepo for PgTenantRepos {
             && !self.olay_exists(olay).await?
         {
             return Err(AppError::not_found("olay"));
+        }
+        // Erased by whichever way: what the business's own fields say of it goes too.
+        if m.erased_at.is_some() {
+            OwnFieldsRepo::forget(self, "materials", m.id.as_uuid()).await?;
         }
         let c = material_columns(&m)?;
         let done = sqlx::query(

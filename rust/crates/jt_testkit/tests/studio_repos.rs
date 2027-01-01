@@ -1,4 +1,9 @@
 #[tokio::test]
+async fn an_erased_material_forgets_its_own_fields() {
+    let uow = jt_testkit::fakes::InMemoryUow::new();
+    jt_testkit::studio_contract::an_erased_material_forgets_its_own_fields(&uow).await;
+}
+#[tokio::test]
 async fn request_key_payload_mismatch_conflicts() {
     let uow = jt_testkit::fakes::InMemoryUow::new();
     jt_testkit::studio_contract::request_key_payload_mismatch_conflicts(&uow).await;

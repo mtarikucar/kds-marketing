@@ -10,7 +10,7 @@ import { mockFetch, type FetchCall } from '@/test/render';
 const AT = '/api/workspace/modules/sales/fields';
 const fields = [
   { key: 'f1', name: 'Invoice no', type: 'text' as const },
-  { key: 'f2', name: 'Kind', type: 'choice' as const, choices: ['Gift', 'Own use'] },
+  { key: 'f2', name: 'Kind', type: 'choice' as const, choices: ['Gift', 'Own, or kept'] },
 ];
 const out = (values: Record<string, unknown> = {}, more: object = {}) => ({
   module_id: 'sales', record: 'order', fields, records: [{ record_id: 'o1', values }], ...more,
@@ -31,6 +31,22 @@ describe('OwnFields', () => {
     await waitFor(() => expect(calls.filter((c) => c.method === 'PUT').at(-1)?.body).toEqual({ values: { f2: 'Gift' } }));
   });
 
+  it('never_sends_what_is_no_number_and_reads_a_comma', async () => {
+    const weight = { fields: [{ key: 'w', name: 'Weight', type: 'number' }] };
+    const calls: FetchCall[] = mockFetch({ 'GET /api/auth/me': me, [`GET ${AT}`]: out({ w: 5 }, weight), [`PUT ${AT}/o1`]: out({ w: 12.5 }, weight) });
+    show(<OwnFields module="sales" record="o1" />);
+    const box = await screen.findByLabelText('Weight');
+    await userEvent.clear(box);
+    await userEvent.type(box, 'heavy');
+    await userEvent.tab();
+    expect(await screen.findByText('Write a number.')).toBeVisible();
+    expect(calls.some((c) => c.method === 'PUT')).toBe(false);
+    await userEvent.clear(box);
+    await userEvent.type(box, '12,5');
+    await userEvent.tab();
+    await waitFor(() => expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ values: { w: 12.5 } }));
+  });
+
   it('adds_a_field_orders_them_and_puts_one_back', async () => {
     const calls: FetchCall[] = mockFetch({
       'GET /api/auth/me': me, [`GET ${AT}`]: out({}, { taken_off: [{ key: 'f9', name: 'Old', type: 'date' }] }), [`PUT ${AT}`]: out(),
@@ -47,7 +63,7 @@ describe('OwnFields', () => {
     await userEvent.selectOptions(within(dialog).getAllByLabelText('Type').at(-1)!, 'number');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ fields: [
-      { key: 'f2', name: 'Kind', choices: ['Gift', 'Own use'] }, { key: 'f9', name: 'Old' }, { type: 'number', name: 'Weight' },
+      { key: 'f2', name: 'Kind', choices: ['Gift', 'Own, or kept'] }, { key: 'f9', name: 'Old' }, { type: 'number', name: 'Weight' },
     ] }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });

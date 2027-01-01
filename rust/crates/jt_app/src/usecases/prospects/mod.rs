@@ -133,7 +133,8 @@ pub(crate) fn with_purge_after(mut p: Prospect, policy: &ProspectsPolicy) -> Pro
 }
 
 /// Forgets the create requests that recorded prospect `id` (an erasure, a do-not-contact mark, a
-/// purge): a replay of one never answers a row that is gone or scrubbed.
+/// purge): a replay of one never answers a row that is gone or scrubbed. What the business's own
+/// fields say of it goes too.
 pub(crate) async fn forget_requests(
     r: &mut dyn TenantRepos,
     id: ProspectId,

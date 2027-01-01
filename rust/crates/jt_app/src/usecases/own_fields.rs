@@ -2,9 +2,10 @@
 //! (issue #784).
 //!
 //! [`RECORDS`] names the one record of each of Jeeta's modules that takes fields, and who works
-//! with it. Nothing else here is about any module, and no module's code knows of the fields: a new
-//! module gets them with one line. The modules a business made itself give their records what they
-//! need.
+//! with it. Nothing else here is about any module. A new module of Jeeta's needs its line there, its
+//! work in [`ANY_WORK`], the trigger of migration `0111` on its table (a test fails without it) and
+//! a place on its screen; one whose records are erased rather than deleted forgets the values there.
+//! The modules a business made itself give their records what they need.
 //!
 //! A field's type is chosen once. A field taken off is hidden and what the records say in it
 //! stands, so that putting it back brings all of it back.
@@ -62,7 +63,7 @@ const fn of(
 
 #[rustfmt::skip]
 pub const RECORDS: &[Record] = &[
-    of(STRATEGY, "card", "knowledge_cards", &[TeamManage, CapabilitiesManage]),
+    of(STRATEGY, "card", "knowledge_cards", &[TeamManage]),
     of(IDEAS, "idea", "ideas", &[ContentWork, ContentManage, SocialWork]),
     of(CONTENT, "production", "studio_production_projects", &[ContentWork, ContentManage]),
     of(SOCIAL, "planned post", "studio_slots", &[SocialWork, SocialManage]),
@@ -79,7 +80,6 @@ pub const RECORDS: &[Record] = &[
 /// Everyone who works with a record of [`RECORDS`].
 pub const ANY_WORK: &[Permission] = &[
     TeamManage,
-    CapabilitiesManage,
     ContentWork,
     ContentManage,
     SocialWork,
@@ -408,11 +408,16 @@ pub async fn save_values(
     for (key, value) in input.values {
         match all.iter().find(|f| f.key == key) {
             None => {
-                let message = format!("values.{key}: no such field on a {} here", record.name);
+                let message = format!(
+                    "values.{key}: no such field on a {} here; jeeta_modules_fields lists them",
+                    record.name
+                );
                 problems.push(wrong(&key, "no_such_field", message));
             }
             Some(f) if f.off => {
-                let message = format!("values.{key}: this field was taken off");
+                let message = format!(
+                    "values.{key}: this field was taken off; put it back first (jeeta_modules_fields_save)"
+                );
                 problems.push(wrong(&key, "taken_off", message));
             }
             Some(f) => match read_as(f, value) {
@@ -424,7 +429,10 @@ pub async fn save_values(
         }
     }
     if !r.own_fields().stands(record.table, id).await? {
-        let message = format!("no such {} here", record.name);
+        let message = format!(
+            "no such {} here: read its id again, it may be deleted",
+            record.name
+        );
         let details = json!({ "module_id": record.module, "record_id": id, "reason": "no_record",
             "problems": problems });
         return Err(AppError::not_found_with(message, details));

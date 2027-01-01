@@ -306,6 +306,37 @@ pub async fn record_material(
         .unwrap();
     tx.commit().await.unwrap();
 }
+/// A material erased by whichever way (a person's erasure, a deletion, the retention rule) says
+/// nothing more in the business's own fields; another keeps what it says, and so does one that is
+/// only changed.
+pub async fn an_erased_material_forgets_its_own_fields(uow: &dyn UnitOfWork) {
+    let f = seed(uow).await;
+    let mut gone = seed_material(uow, f.ws).await;
+    let mut stays = seed_material(uow, f.ws).await;
+    let says = serde_json::Map::from_iter([("shelf".to_owned(), serde_json::json!("B4"))]);
+    let mut tx = uow.tenant(f.ws).await.unwrap();
+    for m in [&gone, &stays] {
+        tx.own_fields()
+            .save_values("materials", m.id.as_uuid(), &says, FIXED_NOW)
+            .await
+            .unwrap();
+    }
+    gone.erased_at = Some(FIXED_NOW);
+    gone.share = None;
+    stays.title = "Another name".into();
+    for m in [&mut gone, &mut stays] {
+        m.revision = 2;
+        tx.studio_materials()
+            .update_material(m.clone(), 1)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    let mut tx = uow.tenant(f.ws).await.unwrap();
+    let ids = [gone.id.as_uuid(), stays.id.as_uuid()];
+    let left = tx.own_fields().values("materials", &ids).await.unwrap();
+    assert_eq!(left, vec![(stays.id.as_uuid(), says)]);
+}
 pub async fn request_key_payload_mismatch_conflicts(uow: &dyn UnitOfWork) {
     let f = seed(uow).await;
     let mut tx = uow.tenant(f.ws).await.unwrap();
