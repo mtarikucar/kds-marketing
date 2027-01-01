@@ -23,7 +23,7 @@ use crate::{
         studio::SlotQuery,
     },
     usecases::{
-        Deps, copies,
+        Deps,
         materials::{gate, library},
         social::{
             posts as studio_posts,
@@ -88,10 +88,6 @@ pub struct PostsQuery {
     /// 1..=100, 50 unless given.
     #[serde(default)]
     pub limit: Option<u32>,
-    /// Only the rows of this calendar (the calendar module or a copy of it); what has no account
-    /// yet is every calendar's.
-    #[serde(default)]
-    pub module_id: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -183,8 +179,6 @@ pub enum WaitCode {
     AccountPaused,
     Media,
     MaterialRemoved,
-    /// A file it shows is kept for another of the calendars (`usecases::copies`).
-    MaterialKept,
     KnowledgeEmpty,
     NoAgent,
     PickTime,
@@ -1698,7 +1692,6 @@ fn version_row(f: &Facts, v: &Viewer, p: &ProductionProject, ver: &PackageVersio
         Some(code) => {
             let code = match code {
                 "material_removed" => WaitCode::MaterialRemoved,
-                copies::KEPT_ELSEWHERE => WaitCode::MaterialKept,
                 "knowledge_empty" => WaitCode::KnowledgeEmpty,
                 "no_connected_account" => WaitCode::NoAccount,
                 "its_account_unavailable" => WaitCode::AccountUnavailable,
@@ -2359,7 +2352,7 @@ pub async fn posts(d: &Deps, ctx: &Ctx, q: PostsQuery) -> Result<PostsOut, AppEr
         .transpose()?;
     let mut r = open(d, ctx).await?;
     let Page {
-        mut rows,
+        rows,
         days,
         composer,
         knowledge_empty,
@@ -2367,15 +2360,6 @@ pub async fn posts(d: &Deps, ctx: &Ctx, q: PostsQuery) -> Result<PostsOut, AppEr
         facts,
     } = page(d, r.as_mut(), ctx).await?;
     let now = ctx.now;
-    let scope = copies::Scope::read(r.as_mut(), q.module_id.as_deref()).await?;
-    rows.retain(|b| match (&b.row.channel, b.row.version_id) {
-        (Some(c), _) => scope.has(c.capability_id),
-        (None, Some(v)) => facts
-            .versions
-            .get(&v)
-            .is_none_or(|(a, _)| a.is_empty() || a.iter().any(|a| scope.has(*a))),
-        (None, None) => true,
-    });
     // The counts are over every row, whatever the filter and the page (§3.2.6); only the rows
     // listed leave out the old failed posts the default view no longer shows.
     let mut counts = PostCounts::default();

@@ -1331,7 +1331,6 @@ impl Triggers<'_> {
             posts.iter().map(|p| (p.slot_id, p)).collect();
         let state_of: BTreeMap<SlotId, SlotState> = slots.iter().map(|s| (s.id, s.state)).collect();
         let floor = Duration::days(i64::from(policy.floor_days));
-        let keeping = crate::usecases::copies::Keeping::load(r).await?;
         let arms = r.studio().list_arms().await?;
         for ch in channels {
             let kind = ch.capability.kind_key.as_str();
@@ -1389,12 +1388,7 @@ impl Triggers<'_> {
             };
             let need = SlotNeed::from_keys(&choice.content_type, &choice.segment_key);
             let at = now + policy.lead(PostFormat::FeedPost);
-            let here: Vec<Material> = materials
-                .iter()
-                .filter(|m| keeping.elsewhere([m.id], ch.capability.id).is_none())
-                .cloned()
-                .collect();
-            match post_rules::generic_anchor(r, lib, &here, posts, slots, &need, at).await? {
+            match post_rules::generic_anchor(r, lib, materials, posts, slots, &need, at).await? {
                 Some(m) => {
                     let mut q = self.request(
                         floor_package_key(ch.capability.id, post_rules::local_day(tz, now)),

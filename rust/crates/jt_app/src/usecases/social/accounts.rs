@@ -15,7 +15,6 @@ use crate::{
     usecases::{
         Deps,
         connector::{adapter_public, open_credential},
-        copies::{self, ScopeInput},
         ledger_entry,
         materials::gate,
         modules,
@@ -23,6 +22,7 @@ use crate::{
         studio::{
             chain::{self, ORGANIC_KINDS},
             control::human_approver,
+            work::EmptyInput,
         },
     },
 };
@@ -294,7 +294,7 @@ fn account_of(
 pub async fn accounts_list(
     d: &Deps,
     ctx: &Ctx,
-    i: ScopeInput,
+    _: EmptyInput,
 ) -> Result<Vec<SocialAccount>, AppError> {
     ctx.require(Permission::SocialWork)?;
     let mut r = d.uow.tenant(ctx.workspace_id).await?;
@@ -303,12 +303,8 @@ pub async fn accounts_list(
     let latest = r.studio_posts().latest_account_days().await?;
     let queue = social::posts::unsent(r.as_mut()).await?;
     let ready = super::ready::Reader::load(r.as_mut()).await?;
-    let scope = copies::Scope::read(r.as_mut(), i.module_id.as_deref()).await?;
     let mut out = Vec::new();
     for c in accounts(r.as_mut()).await? {
-        if !scope.has(c.id) {
-            continue;
-        }
         let stops = ready.account(d, &c, &[], ctx.now);
         out.push(account_of(
             &c,

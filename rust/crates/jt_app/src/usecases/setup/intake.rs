@@ -126,7 +126,7 @@ async fn opened(
         agent_connection_id: None,
     };
     ctx.require(Permission::TeamManage).map_err(|_| gone())?;
-    Ok((r, ctx, workspace.name))
+    Ok((r, ctx, workspace.business()))
 }
 
 fn page(business: String, sent: bool) -> IntakePageOut {

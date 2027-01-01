@@ -428,13 +428,12 @@ fn wait_key(code: WaitCode) -> String {
 
 /// The post rows' waits that only a person clears and that are no decision of the node (§3.2 rule
 /// 1).
-const BLOCKING_WAITS: [&str; 7] = [
+const BLOCKING_WAITS: [&str; 6] = [
     "no_account",
     "account_unavailable",
     "account_paused",
     "media",
     "material_removed",
-    "material_kept",
     "failed",
 ];
 

@@ -389,6 +389,7 @@ impl MemState {
             workspace_status: ws.status,
             role_key: role.key.clone(),
             permissions: role.permissions.clone(),
+            copy_of: None,
         })
     }
 }

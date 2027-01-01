@@ -223,6 +223,10 @@ const EXEMPT_IDS: &[&str] = &[
     "modules.remove",
     "modules.copy_save",
     "modules.copy_remove",
+    "modules.copies",
+    "modules.copy_restore",
+    // The tool it names meets its own gate, in the copy.
+    "modules.copy_do",
     "modules.snapshots",
     "modules.snapshot_take",
     "modules.snapshot_check",

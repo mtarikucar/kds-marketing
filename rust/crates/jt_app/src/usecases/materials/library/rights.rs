@@ -213,7 +213,7 @@ pub(crate) async fn mail_ending(
             json!({"materials": ending.len()}),
         )?)
         .await?;
-    let business = r.workspace().get().await?.name;
+    let business = r.workspace().get().await?.business();
     r.commit().await?;
 
     let mut text = String::from("Files whose permission is about to end:\n\n");

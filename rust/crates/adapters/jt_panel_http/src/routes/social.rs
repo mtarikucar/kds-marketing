@@ -7,7 +7,6 @@ use axum::{Json, extract::State};
 use jt_app::{
     ports::posts::PostingSettings,
     usecases::{
-        copies::ScopeInput,
         social::{
             self,
             accounts::{AccountDetail, SocialAccount},
@@ -15,6 +14,7 @@ use jt_app::{
             posts::PostOut,
             schedule::{VersionScheduleInput, VersionScheduleOut, WaitingPackage},
         },
+        studio::work::EmptyInput,
     },
 };
 use serde_json::{Value, json};
@@ -23,7 +23,7 @@ use uuid::Uuid;
 pub async fn accounts_list(
     State(s): State<AppState>,
     WorkspaceCtx(ctx): WorkspaceCtx,
-    ApiQuery(q): ApiQuery<ScopeInput>,
+    ApiQuery(q): ApiQuery<EmptyInput>,
 ) -> Result<Json<Vec<SocialAccount>>, ApiError> {
     Ok(Json(social::accounts_list(&s.deps, &ctx, q).await?))
 }
@@ -70,7 +70,7 @@ pub async fn time_check(
 pub async fn versions_waiting(
     State(s): State<AppState>,
     WorkspaceCtx(ctx): WorkspaceCtx,
-    ApiQuery(q): ApiQuery<ScopeInput>,
+    ApiQuery(q): ApiQuery<EmptyInput>,
 ) -> Result<Json<Vec<WaitingPackage>>, ApiError> {
     Ok(Json(social::versions_waiting(&s.deps, &ctx, q).await?))
 }

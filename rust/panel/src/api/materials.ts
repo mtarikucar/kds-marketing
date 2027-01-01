@@ -138,8 +138,6 @@ export interface Material {
   rights?: UsageRights | null;
   /** The product or character this picture is the fixed example of. */
   reference?: string | null;
-  /** The only calendar it may go out in; absent: in any. */
-  kept_for?: string | null;
 }
 /** Who gave the permission, for what, on which paper, and its last day (`YYYY-MM-DD`). */
 export interface UsageRights {
@@ -220,13 +218,11 @@ export interface MaterialTagInput {
   depicts?: Depicts[];
   /** The product or character the picture is the fixed example of; `null` takes it back. */
   reference?: string | null;
-  /** The only calendar it may go out in; empty: in any again. */
-  kept_for?: string;
   people?: string[];
 }
 export type MaterialState = 'live' | 'erased' | 'needs_review' | 'reference' | 'unshared' | 'shared' | 'postable' | 'all';
 /** `olay_id` or `genel`, a state (live unless said) and words to find: the server's, over the whole library. */
-export interface MaterialsFilter { olay_id?: string; genel?: boolean; state?: MaterialState; q?: string; mime?: string; module_id?: string }
+export interface MaterialsFilter { olay_id?: string; genel?: boolean; state?: MaterialState; q?: string; mime?: string }
 /** A page of the library: `total` counts all that fit, `next_after` is the next page's `after`. */
 export interface MaterialsPage {
   materials: Material[];

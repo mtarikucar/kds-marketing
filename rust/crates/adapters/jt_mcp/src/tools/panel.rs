@@ -11,17 +11,15 @@ use jt_app::catalog::Risk;
 use jt_app::ctx::Ctx;
 use jt_app::error::AppError;
 use jt_app::usecases::api_keys::AgentPrincipal;
-use jt_app::usecases::copies;
 use jt_app::usecases::panel_steps::{self, Answer, Caller, ListInput, Named, Needs};
 use jt_app::usecases::relay::{self, Money, Said};
-use jt_app::usecases::seats;
 use jt_tenancy::Permission;
 use schemars::Schema;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use super::{ToolDef, args, with_file, with_image};
-use crate::handler::McpHandler;
+use crate::handler::{Address, McpHandler};
 
 pub(crate) const STEPS: &str = "jeeta_panel_steps";
 pub(crate) const READ: &str = "jeeta_panel_read";
@@ -157,20 +155,20 @@ struct DoArgs {
     person: Option<Said>,
 }
 
-/// Runs the panel tool `tool` for `agent`, on `module`'s own address if there is one.
+/// Runs the panel tool `tool` for `agent`, on a module's own address (`at`) if there is one.
 pub(crate) async fn serve(
     handler: &McpHandler,
     tool: &str,
     agent: &AgentPrincipal,
     ctx: &Ctx,
-    module: Option<&str>,
+    at: Option<&Address>,
     arguments: Value,
 ) -> Result<Value, AppError> {
     match tool {
-        STEPS => list(handler, module, &args(arguments)?),
+        STEPS => list(handler, at, &args(arguments)?),
         READ => {
             let ReadArgs { step, input } = args(arguments)?;
-            let Named::Panel(uc, listed) = on_address(panel_steps::named(&step)?, module)? else {
+            let Named::Panel(uc, listed) = on_address(panel_steps::named(&step)?, at)? else {
                 return Err(wrong_tool(&step, "call the tool itself"));
             };
             if uc.risk != Risk::Read {
@@ -187,7 +185,7 @@ pub(crate) async fn serve(
                 input,
                 person,
             } = args(arguments)?;
-            let named = on_address(panel_steps::named(&step)?, module)?;
+            let named = on_address(panel_steps::named(&step)?, at)?;
             let (id, needs) = match named {
                 Named::Panel(uc, step) => (uc.id, step.needs),
                 Named::Tool(uc, _) => (uc.id, Needs::Person),
@@ -211,11 +209,14 @@ pub(crate) async fn serve(
                         .state()
                         .tool(name)
                         .ok_or_else(|| AppError::not_found("no such tool"))?;
-                    // At a calendar's own address the tool is about that calendar here too.
-                    let (deps, input) = (&handler.state().deps, Value::Object(input));
-                    let input =
-                        copies::arguments_at(deps, ctx.workspace_id, module, name, input).await?;
-                    handler.run_tool(tool, &caller, module, input).await
+                    handler
+                        .run_tool(
+                            tool,
+                            &caller,
+                            at.map(|a| a.module.as_str()),
+                            Value::Object(input),
+                        )
+                        .await
                 }
             }
         }
@@ -224,9 +225,9 @@ pub(crate) async fn serve(
 
 /// `jeeta_panel_steps`: the panel's steps; the tools the connection cannot see because only its
 /// person's words open them; and, when `input` names a tool, that tool's own input.
-fn list(handler: &McpHandler, module: Option<&str>, input: &ListInput) -> Result<Value, AppError> {
+fn list(handler: &McpHandler, at: Option<&Address>, input: &ListInput) -> Result<Value, AppError> {
     if let Some(step) = &input.step
-        && let Named::Tool(uc, name) = on_address(panel_steps::named(step)?, module)?
+        && let Named::Tool(uc, name) = on_address(panel_steps::named(step)?, at)?
     {
         let tool = handler
             .state()
@@ -237,10 +238,8 @@ fn list(handler: &McpHandler, module: Option<&str>, input: &ListInput) -> Result
             "input_schema": tool.spec.input_schema.as_value(),
         }] }));
     }
-    let mut out = panel_steps::list(input, |id| {
-        module.is_none_or(|m| seats::step_on_module(m, id))
-    })?;
-    if input.area.is_none() && input.step.is_none() && module.is_none() {
+    let mut out = panel_steps::list(input, |id| at.is_none_or(|a| a.step(id)))?;
+    if input.area.is_none() && input.step.is_none() && at.is_none() {
         out["persons_tools"] = jt_app::catalog::CATALOG
             .iter()
             .filter_map(|uc| handler.state().tool(uc.mcp_tool?))
@@ -285,11 +284,11 @@ fn wrong_tool(step: &str, next: &str) -> AppError {
     AppError::validation(next, json!({ "field": "step", "step": step }))
 }
 
-/// `named`, when it is taken on `module`'s own address (any, without one).
-fn on_address(named: Named, module: Option<&str>) -> Result<Named, AppError> {
-    let there = module.is_none_or(|m| match named {
-        Named::Panel(uc, _) => seats::step_on_module(m, uc.id),
-        Named::Tool(_, name) => seats::on_module(m, name).is_some(),
+/// `named`, when it is taken at `at` (any, without one).
+fn on_address(named: Named, at: Option<&Address>) -> Result<Named, AppError> {
+    let there = at.is_none_or(|a| match named {
+        Named::Panel(uc, _) => a.step(uc.id),
+        Named::Tool(_, name) => a.tool(name).is_some(),
     });
     if there {
         return Ok(named);

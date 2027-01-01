@@ -617,7 +617,7 @@ impl Live {
             .knowledge()
             .notes(Some(NoteStatus::Open), BRIEF_NOTES as u32)
             .await?;
-        let workspace_name = r.workspace().get().await?.name;
+        let workspace_name = r.workspace().get().await?.business();
         Ok(Some(Live {
             settings,
             cards,

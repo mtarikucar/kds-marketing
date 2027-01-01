@@ -24,7 +24,6 @@ import {
 } from './MaterialsShared';
 import { MaterialProduction } from './MaterialProduction';
 import { MaterialReference } from './MaterialReference';
-import { MaterialCalendar } from './MaterialCalendar';
 import { MaterialRights } from './MaterialRights';
 import { UsedInList } from './MaterialsUsedIn';
 
@@ -156,7 +155,6 @@ export function MaterialEditor({
                   {t('materials.editor.workbench.publishingHelp')}
                 </p>
                 <PermissionSection key={`share-${material.id}`} material={material} decider={decider} />
-                <MaterialCalendar material={material} />
                 {material.origin.kind === 'real' && <MaterialRights key={`rights-${material.id}-${material.rights?.at ?? ''}`} detail={detail.data!} />}
                 {decider && material.origin.kind === 'real' && <FreeSection material={material} />}
                 {decider && (

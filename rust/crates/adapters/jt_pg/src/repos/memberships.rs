@@ -122,6 +122,7 @@ impl MembershipViewRecord {
             )?,
             role_key,
             permissions: permissions_from(permissions, "roles.permissions"),
+            copy_of: None,
         })
     }
 }
@@ -274,7 +275,7 @@ impl MembershipRepo for PgTenantRepos {
              left join roles r on r.id = m.role_id and r.workspace_id = m.workspace_id \
              left join users u on u.id = m.user_id \
              left join user_two_step t on t.user_id = m.user_id \
-             where m.workspace_id = $1 and m.status <> 'removed' \
+             where m.workspace_id = home_of($1) and m.status <> 'removed' \
              order by m.created_at, m.id",
         )
         .bind(ws.as_uuid())
@@ -289,7 +290,7 @@ impl MembershipRepo for PgTenantRepos {
         let record: Option<MembershipRecord> = sqlx::query_as(
             "select id, workspace_id, user_id, role_id, status, invited_email, invite_token_hash, \
              invite_expires_at, invited_by, created_at from memberships \
-             where workspace_id = $1 and id = $2",
+             where workspace_id = home_of($1) and id = $2",
         )
         .bind(ws.as_uuid())
         .bind(id.as_uuid())
@@ -304,7 +305,7 @@ impl MembershipRepo for PgTenantRepos {
         let record: Option<MembershipRecord> = sqlx::query_as(
             "select id, workspace_id, user_id, role_id, status, invited_email, invite_token_hash, \
              invite_expires_at, invited_by, created_at from memberships \
-             where workspace_id = $1 and user_id = $2 and status <> 'removed'",
+             where workspace_id = home_of($1) and user_id = $2 and status <> 'removed'",
         )
         .bind(ws.as_uuid())
         .bind(user_id.as_uuid())
@@ -319,17 +320,19 @@ impl MembershipRepo for PgTenantRepos {
         // Lock membership first, then the role selected by the refreshed membership. This
         // avoids authorizing against a role from a stale join snapshot after a concurrent demotion.
         let record: Option<MembershipRecord> = sqlx::query_as(
-            "select id, workspace_id, user_id, role_id, status, invited_email, invite_token_hash, invite_expires_at, invited_by, created_at from memberships where workspace_id=$1 and user_id=$2 and status <> 'removed' for update",
+            "select id, workspace_id, user_id, role_id, status, invited_email, invite_token_hash, invite_expires_at, invited_by, created_at from memberships where workspace_id = home_of($1) and user_id=$2 and status <> 'removed' for update",
         ).bind(ws.as_uuid()).bind(user_id.as_uuid()).fetch_optional(self.tx.conn()).await
             .map_err(|e| map_sqlx(e, "lock membership"))?;
         let row = record.map(MembershipRecord::into_row).transpose()?;
         if let Some(row) = &row {
-            sqlx::query("select id from roles where workspace_id=$1 and id=$2 for update")
-                .bind(ws.as_uuid())
-                .bind(row.role_id.as_uuid())
-                .fetch_optional(self.tx.conn())
-                .await
-                .map_err(|e| map_sqlx(e, "lock membership role"))?;
+            sqlx::query(
+                "select id from roles where workspace_id = home_of($1) and id=$2 for update",
+            )
+            .bind(ws.as_uuid())
+            .bind(row.role_id.as_uuid())
+            .fetch_optional(self.tx.conn())
+            .await
+            .map_err(|e| map_sqlx(e, "lock membership role"))?;
         }
         Ok(row)
     }
@@ -414,7 +417,7 @@ impl MembershipRepo for PgTenantRepos {
         let owners: Vec<Uuid> = sqlx::query_scalar(
             "select m.id from memberships m \
              join roles r on r.id = m.role_id and r.workspace_id = m.workspace_id \
-             where m.workspace_id = $1 and m.status = 'active' and r.is_system and r.key = $2 \
+             where m.workspace_id = home_of($1) and m.status = 'active' and r.is_system and r.key = $2 \
              for update of m",
         )
         .bind(ws.as_uuid())

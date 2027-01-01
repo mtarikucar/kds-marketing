@@ -1017,6 +1017,8 @@ export interface AssetPublic {
 
 /** `jt_app::usecases::connector::PendingAssetsOut`. */
 export interface PendingAssetsOut {
+  /** Where the accounts are connected: the business, or the copy the sign-in was started for. */
+  workspace_id: Uuid;
   pending_id: Uuid;
   assets: AssetPublic[];
 }

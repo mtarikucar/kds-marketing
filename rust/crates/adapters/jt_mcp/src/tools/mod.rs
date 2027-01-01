@@ -22,7 +22,7 @@ mod flow;
 mod ideas;
 mod inbox;
 mod ledger;
-mod modules;
+pub(crate) mod modules;
 mod outreach;
 mod own_code;
 pub(crate) mod panel;

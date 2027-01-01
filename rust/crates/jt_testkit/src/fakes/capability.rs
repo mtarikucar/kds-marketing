@@ -65,12 +65,24 @@ impl MemState {
         status != StoredStatus::Retired
             && self.capabilities.iter().any(|s| {
                 let c = &s.capability;
-                c.workspace_id == ws
+                self.holds_accounts_with(ws, c.workspace_id)
                     && c.id != except
                     && c.kind_key == kind_key
                     && c.external_id.as_deref() == Some(external_id)
                     && c.status != StoredStatus::Retired
             })
+    }
+
+    /// Whether an account in `other` stands in the way of one in `ws`: a business and its open
+    /// rooms hold an account once between them (`capabilities_business_account`).
+    fn holds_accounts_with(&self, ws: WorkspaceId, other: WorkspaceId) -> bool {
+        let business = |id: WorkspaceId| {
+            self.workspace(id)
+                .and_then(|w| w.room.as_ref())
+                .filter(|r| r.closed_at.is_none())
+                .map_or(id, |r| r.parent_id)
+        };
+        ws == other || business(ws) == business(other)
     }
 
     fn group_in(&self, ws: WorkspaceId, id: CapabilityGroupId) -> Option<&StoredCapabilityGroup> {

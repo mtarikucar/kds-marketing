@@ -157,7 +157,7 @@ const SLACK: usize = 200;
 const LONG: &[(&str, usize)] = &[
     ("board.rs", 2537),
     ("calls.rs", 2540),
-    ("connector.rs", 4301),
+    ("connector.rs", 4299),
     ("content/posts.rs", 2850),
     ("content/studio/graph.rs", 2380),
     ("flow.rs", 2900),

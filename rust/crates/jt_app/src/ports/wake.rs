@@ -40,6 +40,8 @@ pub const WAKE_RETRY_FOR: Duration = Duration::minutes(30);
 pub const WAKE_REASONS_CAP: usize = 8;
 /// The most people a pending wake names as having caused it.
 pub const WAKE_CAUSED_BY_CAP: usize = 8;
+/// The most copies one pending wake names.
+pub const WAKE_COPIES_CAP: usize = 20;
 /// The most check-ins a row keeps for learning the agent's interval.
 pub const CHECKIN_MARKS_CAP: usize = 8;
 /// A check-in this soon after the last kept one is part of the same run: not kept.
@@ -194,8 +196,8 @@ impl WakeReason {
 pub const WAKE_TEXT_CLOSING: &str = "Check in now with jeeta_work_checkin and do the pending work.";
 
 /// The `text` sent to a routine for `reasons`: one sentence per distinct reason, then
-/// [`WAKE_TEXT_CLOSING`]. Far below the endpoint's 65,536 characters.
-pub fn wake_text(reasons: &[WakeReason]) -> String {
+/// [`WAKE_TEXT_CLOSING`], and how to reach the work that waits in `copies`. Far below the endpoint's 65,536 characters.
+pub fn wake_text(reasons: &[WakeReason], copies: &[String]) -> String {
     let mut out = String::new();
     let mut seen = Vec::new();
     for r in reasons {
@@ -206,6 +208,13 @@ pub fn wake_text(reasons: &[WakeReason]) -> String {
         }
     }
     out.push_str(WAKE_TEXT_CLOSING);
+    if !copies.is_empty() {
+        out.push_str(" Work waits in these copies of modules: ");
+        out.push_str(&copies.join(", "));
+        out.push_str(
+            ". Check in there too: jeeta_modules_copy_do runs jeeta_work_checkin in each.",
+        );
+    }
     out
 }
 
@@ -240,6 +249,10 @@ pub struct PendingWake {
     pub reasons: Vec<WakeReason>,
     /// The people whose actions asked for it, distinct, at most [`WAKE_CAUSED_BY_CAP`].
     pub caused_by: Vec<UserId>,
+    /// The copies of modules (`usecases::copies`) whose work asked for it, distinct, at most
+    /// [`WAKE_COPIES_CAP`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub copies: Vec<String>,
     /// A person pressed "run now": no settle time.
     #[serde(default)]
     pub manual: bool,
@@ -550,6 +563,9 @@ pub struct WebhookWake {
     /// The agent: its API key's id.
     pub agent_id: ApiKeyId,
     pub reasons: Vec<WakeReason>,
+    /// The copies of modules its work waits in.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub copies: Vec<String>,
     #[serde(with = "time::serde::rfc3339")]
     pub at: OffsetDateTime,
 }
@@ -588,6 +604,7 @@ mod tests {
             first_at: first,
             last_at: last,
             reasons: vec![WakeReason::ContentRevision],
+            copies: Vec::new(),
             caused_by: Vec::new(),
             manual: false,
             failures: 0,
@@ -707,11 +724,14 @@ mod tests {
 
     #[test]
     fn the_text_is_one_neutral_sentence_per_reason() {
-        let text = wake_text(&[
-            WakeReason::ContentRevision,
-            WakeReason::ContentRevision,
-            WakeReason::MaterialUploaded,
-        ]);
+        let text = wake_text(
+            &[
+                WakeReason::ContentRevision,
+                WakeReason::ContentRevision,
+                WakeReason::MaterialUploaded,
+            ],
+            &[],
+        );
         assert_eq!(
             text,
             "A person asked for a revision of a content. A person uploaded a file that waits \

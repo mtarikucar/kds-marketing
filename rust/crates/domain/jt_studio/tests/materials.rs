@@ -73,7 +73,6 @@ fn material(n: u128, binding: Binding) -> Material {
         rights: None,
         reference: None,
         brand_logo: false,
-        kept_for: None,
         unknown: Default::default(),
     }
 }
@@ -90,7 +89,6 @@ fn unknown_material_fields_are_kept_and_cannot_shadow_known_ones() {
         [
             "upload_for",
             "composition",
-            "kept_for",
             "rights",
             "reference",
             "brand_logo",

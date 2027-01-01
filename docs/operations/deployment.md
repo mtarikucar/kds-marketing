@@ -507,6 +507,29 @@ shows as text with no file; their kept bytes go with the file store's daily swee
 keeps, a day later at most. The other images and the documents of WhatsApp customers stay as they
 were.
 
+### Release note: module copies 0110 (going back to the release before it)
+
+`0110_module_copies` adds four columns to `workspaces` and the policies and the function that let a
+module's further installation, a workspace under the business's, read the business's people and keys.
+`capabilities` gets one column and an index that keep an outside account live once in a business.
+The release before refuses a database holding the migration (`VersionMissing`).
+
+To go back, after step 5's fence and recovery set, as the schema owner from a checkout of this
+release, in one transaction:
+
+```sql
+begin;
+\i rust/migrations/0110_module_copies.down.sql
+delete from _sqlx_migrations where version = 110;
+commit;
+```
+
+Then switch `current` to the release before and start it once; its migrator sees 109 applied. What is
+lost: which business each copy of a module belongs to. The copies and their records stay, each as a
+suspended workspace nobody is a member of, and nothing runs in them; coming forward again does not
+tie them back. Write the columns down first if there are copies:
+`select id, parent_id, module_id from workspaces where parent_id is not null`.
+
 ### Release note: held modules 0109 (going back to the release before it)
 
 `0109_module_holds` adds one table, the modules the showcase's reviewer keeps at an earlier version.

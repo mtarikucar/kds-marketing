@@ -720,11 +720,6 @@ pub(crate) async fn store_piece(
     let roles =
         crate::usecases::materials::gate::check_piece(r, &materials, &subject, s.scheduled_at)
             .await?;
-    let shown = materials.iter().map(|m| m.id);
-    let keeping = crate::usecases::copies::Keeping::load(r).await?;
-    if let Some(e) = keeping.elsewhere(shown, s.capability_id) {
-        return Err(e.error());
-    }
     r.studio()
         .save_piece(s.id, expected_revision, p.clone(), request_key)
         .await?;

@@ -1380,8 +1380,7 @@ fn consent_workspaces(
 ) -> Vec<ConsentWorkspace> {
     let grantable = grantable();
     principal
-        .memberships
-        .iter()
+        .businesses()
         .filter(|m| m.workspace_status == WorkspaceStatus::Active)
         .filter(|m| m.permissions.contains(&Permission::ApiKeysManage))
         .filter(|m| locked.is_none_or(|slug| m.workspace_slug == slug))

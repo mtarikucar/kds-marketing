@@ -128,7 +128,7 @@ pub async fn mail_week(d: &Deps, ws: WorkspaceId, now: OffsetDateTime) -> Result
     if report.is_empty() || to.is_empty() {
         return Ok(false);
     }
-    let business = r.workspace().get().await?.name;
+    let business = r.workspace().get().await?.business();
     // Claimed: from here the week counts as reported.
     let mark = r.studio_control().lock_control().await?.weekly_report;
     if !due(mark) {
@@ -252,7 +252,7 @@ pub(crate) async fn mail_about_post(
         }
         (
             recipients(r.as_mut()).await?,
-            r.workspace().get().await?.name,
+            r.workspace().get().await?.business(),
         )
     };
     let subject = format!("{business}: {what}");

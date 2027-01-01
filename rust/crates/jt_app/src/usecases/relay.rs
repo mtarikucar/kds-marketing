@@ -235,12 +235,8 @@ async fn over_oauth(deps: &Deps, agent: &AgentPrincipal) -> Result<bool, AppErro
 }
 
 async fn membership(deps: &Deps, ctx: &Ctx, user: UserId) -> Result<MembershipView, AppError> {
-    let mut repos = deps.uow.user().await?;
-    repos
-        .memberships_of_user(user)
+    super::copies::membership_of(deps, user, ctx.workspace_id)
         .await?
-        .into_iter()
-        .find(|m| m.workspace_id == ctx.workspace_id)
         .ok_or_else(|| AppError::forbidden("the person is no longer a member here"))
 }
 

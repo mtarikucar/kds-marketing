@@ -42,7 +42,18 @@ impl MemTx {
         )?;
         self.append_ledger(entry)?;
         self.write(move |s| {
-            s.workspaces.iter_mut().find(|w| w.id == ws).unwrap().status = status;
+            let stands_under = |w: &WorkspaceRow| {
+                w.room
+                    .as_ref()
+                    .is_some_and(|r| r.parent_id == ws && r.closed_at.is_none())
+            };
+            for w in s
+                .workspaces
+                .iter_mut()
+                .filter(|w| w.id == ws || stands_under(w))
+            {
+                w.status = status;
+            }
         });
         Ok(())
     }

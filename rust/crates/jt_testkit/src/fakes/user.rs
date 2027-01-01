@@ -436,6 +436,7 @@ impl UserRepos for MemUser {
                 slug: slug.to_owned(),
                 status,
                 created_at,
+                room: None,
             };
             this.tx.write(move |s| s.workspaces.push(row.clone()));
             Ok(())

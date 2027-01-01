@@ -315,7 +315,6 @@
     "unknownAccount": "Social account",
     "blocked": {
       "material_removed": "A file of this post was deleted. Ask for changes with a new file.",
-      "material_kept_elsewhere": "A file of this post goes out in another calendar only.",
       "no_approved_strategy": "The knowledge base is empty; no post can be planned. It goes on by itself once you write in it.",
       "no_connected_account": "No social account is connected and working. Connect one or renew its connection.",
       "account_paused": "Posting is paused on the accounts that could take it. Resume one and the agent picks a time.",
@@ -400,7 +399,6 @@
       "post_going_out": "the post is going out right now",
       "area_redo_open": "a change was asked for in the content",
       "too_many_hashtags": "this account takes at most 5 hashtags",
-      "material_kept_elsewhere": "a file is kept for another calendar",
       "version_made_for_another_account": "the post was made for another account",
       "account_paused": "posting is stopped on the account",
       "channel_unavailable": "the account is not connected right now"
@@ -5548,10 +5546,6 @@
         "status": "File deleted",
         "sentence": "A file of this post was deleted."
       },
-      "material_kept": {
-        "status": "File kept for another calendar",
-        "sentence": "A file of this post goes out in another calendar only."
-      },
       "knowledge_empty": {
         "status": "Knowledge base empty",
         "sentence": "The agents do not know you yet: the knowledge base is empty."
@@ -5681,27 +5675,6 @@
       "askWho_other": "{{count}} files show a person or a client. Open them to write who agreed.",
       "onlyFiled_one": "{{count}} file got the category, not the permission.",
       "onlyFiled_other": "{{count}} files got the category, not the permission."
-    },
-    "calendars": {
-      "label": "Calendars",
-      "all": "All",
-      "add": "Add a calendar",
-      "edit": "Change {{name}}",
-      "name": "Name",
-      "accounts": "Accounts",
-      "in": "In {{name}}",
-      "address": "MCP address of this calendar",
-      "save": "Save",
-      "create": "Add",
-      "remove": "Remove",
-      "removeTitle": "Remove {{name}}?",
-      "removeText": "Its accounts and posts move to {{name}}. Nothing is deleted.",
-      "taken": "Another calendar has this name.",
-      "moved": "An account chosen here now stands in {{name}}. Take it out there first.",
-      "changed": "Somebody changed this calendar meanwhile. Close it and open it again.",
-      "keep": "Goes out in",
-      "any": "Any calendar",
-      "noAccount": "This calendar has no account yet."
     },
     "accounts": {
       "title": "Accounts",

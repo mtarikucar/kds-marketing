@@ -33,6 +33,8 @@ use crate::uow::PgTenantRepos;
 
 /// The partial unique index that keeps one live capability per external account.
 const LIVE_EXTERNAL_ACCOUNT: &str = "capabilities_live_external_account";
+/// The same over a business and the open copies of its modules (migration 0110).
+pub(crate) const BUSINESS_ACCOUNT: &str = "capabilities_business_account";
 
 /// The columns every read selects, with the sealed blob reduced to whether there is one and the
 /// budget links gathered in id order. `c` is the capabilities table.
@@ -117,7 +119,7 @@ fn evidence_json(evidence: Option<&Evidence>) -> Result<Option<serde_json::Value
 /// `CONFLICT` for a write the partial unique index refused, else as [`map_sqlx`].
 fn map_write(err: sqlx::Error, what: &str) -> AppError {
     let constraint = err.as_database_error().and_then(|d| d.constraint());
-    if constraint == Some(LIVE_EXTERNAL_ACCOUNT) {
+    if constraint.is_some_and(|c| [LIVE_EXTERNAL_ACCOUNT, BUSINESS_ACCOUNT].contains(&c)) {
         AppError::conflict("a live capability of this kind already holds the same external account")
     } else {
         map_sqlx(err, what)

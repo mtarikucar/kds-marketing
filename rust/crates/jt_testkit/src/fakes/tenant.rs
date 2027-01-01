@@ -41,6 +41,28 @@ impl MemTenant {
     pub(super) fn state(&self) -> &MemState {
         &self.tx.work
     }
+
+    /// The workspace whose people, roles, keys and connections are read here (`home_of` of `jt_pg`).
+    pub(super) fn home(&self) -> WorkspaceId {
+        self.state()
+            .workspace(self.ws)
+            .map_or(self.ws, |w| w.home())
+    }
+}
+
+impl MemTenant {
+    /// The rooms under this workspace, oldest first.
+    fn rooms_here(&self) -> Vec<WorkspaceRow> {
+        let mut rooms: Vec<WorkspaceRow> = self
+            .state()
+            .workspaces
+            .iter()
+            .filter(|w| w.room.as_ref().is_some_and(|r| r.parent_id == self.ws))
+            .cloned()
+            .collect();
+        rooms.sort_by_key(|w| (w.created_at, w.id));
+        rooms
+    }
 }
 
 impl MemBundle for MemTenant {
@@ -367,7 +389,7 @@ impl RoleRepo for MemTenant {
             .state()
             .roles
             .iter()
-            .filter(|r| r.workspace_id == self.ws)
+            .filter(|r| r.workspace_id == self.home())
             .map(|r| r.role.clone())
             .collect())
     }
@@ -377,12 +399,12 @@ impl RoleRepo for MemTenant {
             .state()
             .roles
             .iter()
-            .find(|r| r.workspace_id == self.ws && r.role.key == key)
+            .find(|r| r.workspace_id == self.home() && r.role.key == key)
             .map(|r| r.role.clone()))
     }
 
     async fn find(&mut self, id: RoleId) -> Result<Option<RoleDef>, AppError> {
-        Ok(self.state().role_in(self.ws, id).cloned())
+        Ok(self.state().role_in(self.home(), id).cloned())
     }
 
     /// A role marked `is_system` is `INTERNAL`, as in `jt_pg`: system roles are created only with
@@ -488,7 +510,7 @@ impl RoleRepo for MemTenant {
 impl MembershipRepo for MemTenant {
     async fn list(&mut self) -> Result<Vec<MemberOut>, AppError> {
         self.call(|this| {
-            let (state, ws) = (this.state(), this.ws);
+            let (state, ws) = (this.state(), this.home());
             let mut rows: Vec<&MembershipRow> = state
                 .memberships
                 .iter()
@@ -530,7 +552,7 @@ impl MembershipRepo for MemTenant {
     }
 
     async fn find(&mut self, id: MembershipId) -> Result<Option<MembershipRow>, AppError> {
-        Ok(self.state().membership_in(self.ws, id).cloned())
+        Ok(self.state().membership_in(self.home(), id).cloned())
     }
 
     async fn find_by_user(&mut self, user_id: UserId) -> Result<Option<MembershipRow>, AppError> {
@@ -539,7 +561,7 @@ impl MembershipRepo for MemTenant {
             .memberships
             .iter()
             .find(|m| {
-                m.workspace_id == self.ws
+                m.workspace_id == self.home()
                     && m.user_id == Some(user_id)
                     && m.status != MembershipStatus::Removed
             })
@@ -603,7 +625,7 @@ impl MembershipRepo for MemTenant {
 
     async fn count_active_owners(&mut self) -> Result<i64, AppError> {
         self.tx.lock_studio().await;
-        Ok(self.state().active_owners(self.ws).len() as i64)
+        Ok(self.state().active_owners(self.home()).len() as i64)
     }
 }
 
@@ -635,7 +657,7 @@ impl ApiKeyRepo for MemTenant {
             .state()
             .api_keys
             .iter()
-            .filter(|k| k.workspace_id == self.ws)
+            .filter(|k| k.workspace_id == self.home())
             .cloned()
             .collect();
         keys.sort_by_key(|k| (k.created_at, k.id));
@@ -647,7 +669,7 @@ impl ApiKeyRepo for MemTenant {
             .state()
             .api_keys
             .iter()
-            .find(|k| k.workspace_id == self.ws && k.id == id)
+            .find(|k| k.workspace_id == self.home() && k.id == id)
             .cloned())
     }
 
@@ -813,7 +835,7 @@ impl AgentConnectionRepo for MemTenant {
             .state()
             .agent_connections
             .iter()
-            .filter(|c| c.workspace_id == self.ws)
+            .filter(|c| c.workspace_id == self.home())
             .cloned()
             .collect();
         rows.sort_by_key(|c| (c.first_seen_at, c.id));
@@ -828,7 +850,7 @@ impl AgentConnectionRepo for MemTenant {
             .state()
             .agent_connections
             .iter()
-            .find(|c| c.workspace_id == self.ws && c.id == id)
+            .find(|c| c.workspace_id == self.home() && c.id == id)
             .cloned())
     }
 
@@ -837,7 +859,7 @@ impl AgentConnectionRepo for MemTenant {
             .state()
             .agent_wakes
             .iter()
-            .filter(|w| w.workspace_id == self.ws)
+            .filter(|w| w.workspace_id == self.home())
             .map(|w| w.row.clone())
             .collect();
         rows.sort_by_key(|r| r.api_key_id);
@@ -852,13 +874,13 @@ impl AgentConnectionRepo for MemTenant {
             .state()
             .agent_wakes
             .iter()
-            .find(|w| w.workspace_id == self.ws && w.row.api_key_id == key)
+            .find(|w| w.workspace_id == self.home() && w.row.api_key_id == key)
             .map(|w| w.row.clone()))
     }
 
     async fn wake_save(&mut self, row: jt_app::ports::wake::AgentWakeRow) -> Result<(), AppError> {
         self.call(|this| {
-            let ws = this.ws;
+            let ws = this.home();
             exists(
                 this.state()
                     .api_keys
@@ -1159,6 +1181,70 @@ impl WorkspaceRepo for MemTenant {
                 .workspace(this.ws)
                 .cloned()
                 .ok_or_else(|| AppError::not_found("no such workspace"))
+        })
+    }
+
+    async fn rooms(
+        &mut self,
+        module: Option<&str>,
+        after: Option<WorkspaceId>,
+        limit: u32,
+    ) -> Result<Vec<WorkspaceRow>, AppError> {
+        self.call(|this| {
+            let mut rooms = this.rooms_here();
+            rooms.retain(|w| {
+                module.is_none_or(|m| w.room.as_ref().is_some_and(|r| r.module_id == m))
+            });
+            if let Some(after) = after {
+                let at = rooms.iter().position(|w| w.id == after);
+                rooms.drain(..at.map_or(rooms.len(), |i| i + 1));
+            }
+            rooms.truncate(limit as usize);
+            Ok(rooms)
+        })
+    }
+
+    async fn room(&mut self, slug: &str) -> Result<Option<WorkspaceRow>, AppError> {
+        self.call(|this| Ok(this.rooms_here().into_iter().find(|w| w.slug == slug)))
+    }
+
+    async fn rooms_opened_since(&mut self, since: OffsetDateTime) -> Result<i64, AppError> {
+        self.call(|this| {
+            let opened = this
+                .rooms_here()
+                .iter()
+                .filter(|w| w.created_at >= since)
+                .count();
+            Ok(opened as i64)
+        })
+    }
+
+    async fn save_room(&mut self, row: &WorkspaceRow) -> Result<(), AppError> {
+        self.call(|this| {
+            same_workspace(this.ws, row.id)?;
+            let room = row
+                .room
+                .as_ref()
+                .ok_or_else(|| AppError::internal("a room stands under a workspace"))?;
+            let taken = this.state().workspaces.iter().any(|w| {
+                let beside = w.room.as_ref().is_some_and(|r| {
+                    r.parent_id == room.parent_id
+                        && r.module_id == room.module_id
+                        && r.closed_at.is_none()
+                });
+                w.id != row.id
+                    && (w.slug == row.slug
+                        || (beside
+                            && room.closed_at.is_none()
+                            && w.name.to_lowercase() == row.name.to_lowercase()))
+            });
+            unique(!taken, "save a room: the value is already taken")?;
+            let row = row.clone();
+            this.tx.write(move |s| {
+                s.workspaces.retain(|w| w.id != row.id);
+                s.workspaces.push(row.clone());
+            });
+            Ok(())
         })
     }
 }

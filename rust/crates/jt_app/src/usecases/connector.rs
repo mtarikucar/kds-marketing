@@ -94,7 +94,7 @@ use jt_connector::{
     STATE_TTL, netsipp_account, pkce_challenge_s256, provider_for_kind, redact_reason,
     status_after_probe,
 };
-use jt_tenancy::Permission;
+use jt_tenancy::{Permission, WorkspaceId};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -104,13 +104,13 @@ use zeroize::Zeroizing;
 
 use super::auth::{self, Principal};
 use super::capabilities::{
-    CapabilityOut, append, capability_error, checked_external_id, checked_external_id_of, find,
-    locked, not_retired, version_in_force,
+    CapabilityOut, account_taken, append, capability_error, checked_external_id,
+    checked_external_id_of, find, locked, not_retired, version_in_force,
 };
 use super::webhook::{
     META_HOOK_PATH, NETGSM_HOOK_PATH, TIKTOK_DM_HOOK_PATH, TIKTOK_HOOK_PATH, netgsm_hook_token,
 };
-use super::{Deps, acting_user, hash_token, invalid, nothing_to_change};
+use super::{Deps, acting_user, copies, hash_token, invalid, nothing_to_change};
 use crate::ctx::Ctx;
 use crate::error::{AppError, ErrorCode};
 pub use crate::ports::connectors::OAuthCallback;
@@ -261,6 +261,8 @@ impl fmt::Debug for CompleteOAuth<'_> {
 /// The assets a completed flow found, as the owner chooses from them: never a credential.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct PendingAssetsOut {
+    /// Where the accounts are connected: the business, or the copy the sign-in was started for.
+    pub workspace_id: WorkspaceId,
     pub pending_id: OAuthPendingId,
     pub assets: Vec<AssetPublic>,
 }
@@ -743,11 +745,15 @@ pub async fn complete_oauth(
         code,
         principal,
     } = input;
-    let ws = principal
+    let standing = principal
         .current_workspace
         .ok_or_else(|| AppError::forbidden("no current workspace"))?;
     let now = deps.clock.now();
-    let ctx = auth::ctx_for(principal, ws, now)?;
+    // A copy's sign-in may come back in a tab of the business: it is completed in the copy, whose
+    // own key signed the state (checked below).
+    let named = OAuthState::workspace_named(&state).unwrap_or(standing);
+    let (ws, principal) = copies::where_named(deps, principal, standing, named).await?;
+    let ctx = auth::ctx_for(&principal, ws, now)?;
     ctx.require(Permission::CapabilitiesManage)?;
     let key = deps.seal.hmac_key(ws, OAUTH_STATE_PURPOSE)?;
     let signed = OAuthState::verify(&state, &key, now).map_err(|_| refused_state())?;
@@ -905,6 +911,7 @@ pub async fn complete_oauth(
     .await?;
     repos.commit().await?;
     Ok(PendingAssetsOut {
+        workspace_id: ws,
         pending_id: flow.id,
         assets: public,
     })
@@ -2768,15 +2775,6 @@ async fn held_page_siblings(
         .filter(|c| c.external_id == capability.external_id)
         .map(|c| c.kind_key)
         .collect())
-}
-
-/// `CONFLICT`: a live capability of `kind_key` already holds the account `external_id`.
-pub(crate) fn account_taken(kind_key: &str, external_id: &str) -> AppError {
-    AppError {
-        code: ErrorCode::Conflict,
-        message: "a capability of this kind already holds the account".into(),
-        details: json!({ "kind_key": kind_key, "external_id": external_id }),
-    }
 }
 
 /// A capability name from a provider's name of an account: control characters as spaces,

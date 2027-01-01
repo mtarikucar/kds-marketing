@@ -116,8 +116,8 @@ pub use crate::ports::wake::{
     WakeReason,
 };
 use crate::ports::wake::{
-    WAKE_CAUSED_BY_CAP, WAKE_REASONS_CAP, WAKE_RETRY_BASE, WAKE_RETRY_FOR, WAKE_RETRY_MAX_DELAY,
-    WakeAddress, WebhookWake, wake_text,
+    WAKE_CAUSED_BY_CAP, WAKE_COPIES_CAP, WAKE_REASONS_CAP, WAKE_RETRY_BASE, WAKE_RETRY_FOR,
+    WAKE_RETRY_MAX_DELAY, WakeAddress, WebhookWake, wake_text,
 };
 use crate::ports::{
     AgentConnectionRow, ApiKeyRow, ApiKeyStatus, MAX_AGENT_CHECKIN_INTERVAL_MINUTES,
@@ -242,7 +242,6 @@ struct Offered {
 impl Offered {
     async fn read(repos: &mut dyn TenantRepos, now: OffsetDateTime) -> Result<Offered, AppError> {
         let mut registry = super::modules::resolve(repos.workspace().module_registry().await?)?;
-        registry.seat_copies_on_modules();
         super::seats::release_absent(repos, &mut registry.modules, now).await?;
         Ok(Offered {
             modules: registry
@@ -362,6 +361,8 @@ async fn request_as(
     }
     let agents = agents_in(repos).await?;
     let offered = Offered::read(repos, ctx.now).await?;
+    let workspace = repos.workspace().get().await?;
+    let copy = workspace.room.is_some().then_some(workspace.slug);
     for row in rows.iter().filter(|r| r.usable()) {
         let takes = agents
             .iter()
@@ -379,6 +380,12 @@ async fn request_as(
             continue;
         };
         add_request(&mut row, ctx.now, reason, Some(user), false);
+        if let (Some(copy), Some(p)) = (&copy, row.pending.as_mut())
+            && !p.copies.contains(copy)
+            && p.copies.len() < WAKE_COPIES_CAP
+        {
+            p.copies.push(copy.clone());
+        }
         repos.agent_connections().wake_save(row).await?;
     }
     Ok(())
@@ -398,6 +405,7 @@ fn add_request(
         last_at: now,
         reasons: Vec::new(),
         caused_by: Vec::new(),
+        copies: Vec::new(),
         manual: false,
         failures: 0,
         first_failure_at: None,
@@ -433,7 +441,11 @@ pub(crate) async fn checkin_began(
         None => (AgentWakeRow::new(key), true),
     };
     let marked = row.mark_checkin(now);
-    let pending = row.pending.as_ref().map(|_| row.seq);
+    // Work that waits in a copy was not read by a check-in elsewhere: the wake that names the copy
+    // still goes out.
+    let pending = (row.pending.as_ref())
+        .filter(|p| p.copies.is_empty())
+        .map(|_| row.seq);
     if marked || new {
         repos.agent_connections().wake_save(row).await?;
     }
@@ -1376,7 +1388,11 @@ pub(crate) async fn send_one(
         WakeKind::ClaudeRoutine => match &secret {
             Some(token) => {
                 waker
-                    .fire_routine(&address.target, token, &wake_text(&pending.reasons))
+                    .fire_routine(
+                        &address.target,
+                        token,
+                        &wake_text(&pending.reasons, &pending.copies),
+                    )
                     .await
             }
             None => WakeAnswer::Refused { status: None },
@@ -1386,6 +1402,7 @@ pub(crate) async fn send_one(
                 workspace_id: ws,
                 agent_id: key,
                 reasons: pending.reasons.clone(),
+                copies: pending.copies.clone(),
                 at: now,
             };
             waker

@@ -414,7 +414,7 @@ pub(crate) async fn trials_over(
 /// What the active businesses have of the showcase.
 pub(crate) async fn in_use(tx: &mut PlatformTx<'_>) -> Result<Use, AppError> {
     // archtest: platform-wide
-    let registries: Vec<(Uuid, Option<serde_json::Value>)> = sqlx::query_as("select w.id, m.data from workspaces w left join workspace_modules m on m.workspace_id=w.id where w.status='active'")
+    let registries: Vec<(Uuid, Option<serde_json::Value>)> = sqlx::query_as("select w.id, m.data from workspaces w left join workspace_modules m on m.workspace_id=w.id where w.status='active' and w.parent_id is null")
         .fetch_all(tx.conn())
         .await
         .map_err(|e| map_sqlx(e, "registries in use"))?;

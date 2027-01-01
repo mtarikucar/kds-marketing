@@ -591,6 +591,106 @@ async fn a_tab_stays_in_its_own_workspace_when_another_tab_switches() {
     }
 }
 
+/// A tab opens a copy of a module by naming its workspace: the person is there with what they hold
+/// in the business, while the session stays in the business. A copy taken away opens nothing, nor
+/// does another business's.
+#[tokio::test]
+async fn a_tab_opens_a_copy_of_a_module_and_the_session_stays_in_the_business() {
+    let in_tab = |mut req: Request<Body>, workspace: &str| {
+        req.headers_mut()
+            .insert("x-jeeta-workspace", workspace.parse().unwrap());
+        req
+    };
+    let p = Panel::new().await;
+    let (cookie, me) = p.register("owner@alpha.example", "Alpha Ajans").await;
+    let alpha = me["current_workspace"].as_str().unwrap().to_owned();
+    let (stranger, _) = p.register("owner@beta.example", "Beta").await;
+    let install = request(
+        Method::PUT,
+        "/api/workspace/modules/inbox",
+        Some(&cookie),
+        Some(REQUESTED_WITH),
+        "{}".into(),
+    );
+    let installed = p.call(install).await;
+    assert!(
+        installed.status().is_success(),
+        "{}",
+        body_json(installed).await
+    );
+    let opened = p
+        .call(post(
+            "/api/workspace/modules/inbox/copies",
+            Some(&cookie),
+            json!({ "name": "Second" }),
+        ))
+        .await;
+    assert!(opened.status().is_success(), "{}", opened.status());
+    let opened = body_json(opened).await;
+    let copy = opened["workspace_id"].as_str().unwrap();
+
+    let read = |cookie: &str| in_tab(get("/api/workspace", Some(cookie)), copy);
+    let there = body_json(p.call(read(&cookie)).await).await;
+    assert_eq!(there["id"], copy);
+    assert_eq!(there["name"], "Second");
+    let here = body_json(p.call(get("/api/workspace", Some(&cookie))).await).await;
+    assert_eq!(here["id"], alpha);
+    // The copy is part of the business, not one more of the person's businesses.
+    let all = in_tab(get("/api/workspace/customers", Some(&cookie)), copy);
+    let all = body_json(p.call(all).await).await;
+    assert_eq!(all.as_array().unwrap().len(), 1, "{all}");
+    assert_eq!(all[0]["id"], alpha);
+
+    // What runs the business is not done from the copy; the copy's own work and setting up are.
+    for (path, body) in [
+        ("/api/api-keys", json!({ "name": "Hidden" })),
+        (
+            "/api/roles",
+            json!({ "key": "k", "name": "K", "permissions": [] }),
+        ),
+        ("/api/workspace/requests", json!({ "kind": "x" })),
+        (
+            "/api/workspace/modules/inbox/copies",
+            json!({ "name": "Third" }),
+        ),
+    ] {
+        let refused = p.call(in_tab(post(path, Some(&cookie), body), copy)).await;
+        assert_eq!(refused.status(), StatusCode::CONFLICT, "{path}");
+        let refused = body_json(refused).await;
+        assert_eq!(refused["details"]["reason"], "at_home", "{path}: {refused}");
+    }
+    let own = json!({ "kind_key": "facebook_page", "name": "The copy's own" });
+    let own = p
+        .call(in_tab(post("/api/capabilities", Some(&cookie), own), copy))
+        .await;
+    assert!(own.status().is_success(), "{}", body_json(own).await);
+    expect_error(
+        p.call(read(&stranger)).await,
+        StatusCode::CONFLICT,
+        "CONFLICT",
+    )
+    .await;
+
+    let away = request(
+        Method::DELETE,
+        &format!(
+            "/api/workspace/copies/{}",
+            opened["copy_id"].as_str().unwrap()
+        ),
+        Some(&cookie),
+        Some(REQUESTED_WITH),
+        String::new(),
+    );
+    let away = p.call(away).await;
+    assert!(away.status().is_success(), "{}", away.status());
+    expect_error(
+        p.call(read(&cookie)).await,
+        StatusCode::CONFLICT,
+        "CONFLICT",
+    )
+    .await;
+}
+
 #[tokio::test]
 async fn workspace_routes_need_a_current_workspace() {
     let p = Panel::new().await;

@@ -10,6 +10,8 @@ use axum::http::{HeaderMap, HeaderValue, Method, header};
 use jt_app::ctx::Ctx;
 use jt_app::error::AppError;
 use jt_app::usecases::auth::{self, Principal, SESSION_LIFETIME};
+use jt_app::usecases::copies;
+use jt_tenancy::WorkspaceId;
 
 use crate::error::ApiError;
 use crate::gate::current_workspace;
@@ -96,7 +98,7 @@ fn tab_workspace(parts: &Parts) -> Option<&str> {
 
 /// The signed-in user behind the request's session cookie, in the workspace of the tab that asks
 /// ([`TAB_WORKSPACE_HEADER`]; the session's own when it says none, and none at all when it names
-/// one that is not theirs, so nothing is written in a workspace nobody chose). A missing, unknown, revoked or
+/// one that is neither theirs nor a copy in one of theirs (`usecases::copies`), so nothing is written in a workspace nobody chose). A missing, unknown, revoked or
 /// expired session is `401 UNAUTHENTICATED`. A step an agent takes ([`crate::in_process`]) has no
 /// cookie: the person behind it stands in the request already.
 #[derive(Clone, Debug)]
@@ -120,11 +122,10 @@ impl FromRequestParts<AppState> for Authed {
             .ok_or_else(|| AppError::unauthenticated("not signed in"))?;
         let mut principal = auth::resolve_session(&state.deps, token).await?;
         if let Some(asked) = tab_workspace(parts) {
-            principal.current_workspace = principal
-                .memberships
-                .iter()
-                .map(|m| m.workspace_id)
-                .find(|ws| ws.to_string() == asked);
+            match asked.parse().map(WorkspaceId) {
+                Ok(ws) => copies::stand_in(&state.deps, &mut principal, ws).await?,
+                Err(_) => principal.current_workspace = None,
+            }
         }
         parts.extensions.insert(Resolved(principal.clone()));
         Ok(Authed(principal))

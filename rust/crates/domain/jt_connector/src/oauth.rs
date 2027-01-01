@@ -66,6 +66,14 @@ impl OAuthState {
         )
     }
 
+    /// The workspace `token` says it was made for, its signature unchecked: whose key to
+    /// [`Self::verify`] it with.
+    pub fn workspace_named(token: &str) -> Option<WorkspaceId> {
+        let payload = URL_SAFE_NO_PAD.decode(token.split_once('.')?.0).ok()?;
+        let state: OAuthState = serde_json::from_slice(&payload).ok()?;
+        Some(state.workspace_id)
+    }
+
     /// The state in `token`, once its signature matches under `key` (compared in constant time)
     /// and it is no older than [`STATE_TTL`] at `now`. Nothing in the payload is read before the
     /// signature is checked. Refuses with `Malformed` (not `payload.signature`, payload not

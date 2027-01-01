@@ -1959,9 +1959,6 @@ async fn pending_as_seen(
     });
     if !seats.is_empty() {
         items.retain(|item| super::seats::keeps(&seats, item, &installed));
-        let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
-        let who = super::copies::Reading::Seated(&seats);
-        super::copies::narrow(deps, repos.as_mut(), who, &mut items, ctx.now).await?;
     }
     let agent_reads = ctx.agent_connection_id.is_some();
     items.sort_by_key(|item| {
@@ -2955,9 +2952,7 @@ struct OfferedWork {
 
 impl OfferedWork {
     async fn read(r: &mut dyn TenantRepos, ctx: &Ctx) -> Result<OfferedWork, AppError> {
-        let mut registry = super::modules::load(r).await?;
-        registry.seat_copies_on_modules();
-        let mut modules = registry.modules;
+        let mut modules = super::modules::load(r).await?.modules;
         let connection = ctx.agent_connection_id.filter(|id| !id.as_uuid().is_nil());
         let Some(connection) = connection else {
             return Ok(OfferedWork {

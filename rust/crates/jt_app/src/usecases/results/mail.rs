@@ -63,7 +63,7 @@ pub(crate) async fn run(d: &Deps, ws: WorkspaceId, now: OffsetDateTime) -> Resul
     if to.is_empty() {
         return Ok(0);
     }
-    let business = r.workspace().get().await?.name;
+    let business = r.workspace().get().await?.business();
     let reports: Vec<ReviewRow> = r
         .results()
         .reviews(20)

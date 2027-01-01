@@ -118,7 +118,7 @@ pub static STEPS: &[Step] = &[
     person("content.delivery_accept", "Accept a delivery that was sent back three times and now waits for a person.", r#"{"project_id":"<project_id>","expected_revision":1}"#),
     person("content.version_cancel", "Take a scheduled version off the plan.", r#"{"project_id":"<project_id>","version_id":"<version_id>","package_revision":1,"reason":"The shop is closed that day"}"#),
     person("studio.project_production", "Ask for one more file for a piece of content: kind edit, crop or poster.", r#"{"project_id":"<project_id>","expected_revision":1,"request_key":"crop-1","kind":"crop","instructions":"The same picture, upright","material_ids":["<material_id>"]}"#),
-    read("content.posts", "The posts, planned and out, as the calendar lists them; filter, cursor, limit and, where several calendars stand, module_id of one are optional.", r#"{"limit":20}"#),
+    read("content.posts", "The posts, planned and out, as the calendar lists them; filter, cursor and limit are optional.", r#"{"limit":20}"#),
     read("content.post_get", "One of those posts in full, by its row_id.", r#"{"row_id":"slot-1"}"#),
     person("content.post_request", "Ask for a post in the person's own words, with files if they gave any.", r#"{"request_key":"ask-1","text":"A post about the winter opening hours","file_ids":[]}"#),
     person("content.own_make", "Put in a finished post of the person's own: their words and their files, as they are.", r#"{"request_key":"own-1","text":"We are open on Sunday","material_ids":["<material_id>"]}"#),

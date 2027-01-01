@@ -236,6 +236,14 @@ pub struct Principal {
     pub memberships: Vec<MembershipView>,
 }
 
+impl Principal {
+    /// The businesses the person works in: their memberships without the copy of a module they
+    /// may stand in, which is part of one of them.
+    pub fn businesses(&self) -> impl Iterator<Item = &MembershipView> {
+        self.memberships.iter().filter(|m| m.copy_of.is_none())
+    }
+}
+
 // ---------------------------------------------------------------------------------------------
 // Use cases
 // ---------------------------------------------------------------------------------------------

@@ -140,7 +140,7 @@ impl AgentConnectionRepo for PgTenantRepos {
         let records: Vec<AgentConnectionRecord> = sqlx::query_as(
             "select id, workspace_id, api_key_id, client_name, client_version, protocol_version, \
              first_seen_at, last_seen_at, tool_calls from agent_connections \
-             where workspace_id = $1 order by first_seen_at, id",
+             where workspace_id = home_of($1) order by first_seen_at, id",
         )
         .bind(ws.as_uuid())
         .fetch_all(self.tx.conn())
@@ -157,7 +157,7 @@ impl AgentConnectionRepo for PgTenantRepos {
         let record: Option<AgentConnectionRecord> = sqlx::query_as(
             "select id, workspace_id, api_key_id, client_name, client_version, protocol_version, \
              first_seen_at, last_seen_at, tool_calls from agent_connections \
-             where workspace_id = $1 and id = $2",
+             where workspace_id = home_of($1) and id = $2",
         )
         .bind(ws.as_uuid())
         .bind(id.as_uuid())
@@ -170,7 +170,7 @@ impl AgentConnectionRepo for PgTenantRepos {
     async fn wakes(&mut self) -> Result<Vec<AgentWakeRow>, AppError> {
         let ws = self.workspace_id();
         let data: Vec<serde_json::Value> = sqlx::query_scalar(
-            "select data from agent_wakes where workspace_id = $1 order by api_key_id",
+            "select data from agent_wakes where workspace_id = home_of($1) order by api_key_id",
         )
         .bind(ws.as_uuid())
         .fetch_all(self.tx.conn())
@@ -182,7 +182,7 @@ impl AgentConnectionRepo for PgTenantRepos {
     async fn wake_lock(&mut self, key: ApiKeyId) -> Result<Option<AgentWakeRow>, AppError> {
         let ws = self.workspace_id();
         let data: Option<serde_json::Value> = sqlx::query_scalar(
-            "select data from agent_wakes where workspace_id = $1 and api_key_id = $2              for update",
+            "select data from agent_wakes where workspace_id = home_of($1) and api_key_id = $2              for update",
         )
         .bind(ws.as_uuid())
         .bind(key.as_uuid())
@@ -192,24 +192,25 @@ impl AgentConnectionRepo for PgTenantRepos {
         data.map(wake_of).transpose()
     }
 
-    /// The key must be this workspace's (a foreign key ignores row-level security), else
+    /// The key must be this workspace's or, in a room, its business's (a foreign key ignores row-level security), else
     /// `INTERNAL`.
     async fn wake_save(&mut self, row: AgentWakeRow) -> Result<(), AppError> {
         let ws = self.workspace_id();
-        let key: Option<i32> =
-            sqlx::query_scalar("select 1 from api_keys where workspace_id = $1 and id = $2")
-                .bind(ws.as_uuid())
-                .bind(row.api_key_id.as_uuid())
-                .fetch_optional(self.tx.conn())
-                .await
-                .map_err(|e| map_sqlx(e, "find API key"))?;
+        let key: Option<i32> = sqlx::query_scalar(
+            "select 1 from api_keys where workspace_id = home_of($1) and id = $2",
+        )
+        .bind(ws.as_uuid())
+        .bind(row.api_key_id.as_uuid())
+        .fetch_optional(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "find API key"))?;
         if key.is_none() {
             return Err(dangling("agent_wakes.api_key_id"));
         }
         let data = serde_json::to_value(&row)
             .map_err(|_| AppError::internal("the agent wake cannot be stored"))?;
         sqlx::query(
-            "insert into agent_wakes (workspace_id, api_key_id, data, due_at)              values ($1, $2, $3, $4)              on conflict (workspace_id, api_key_id) do update              set data = excluded.data, due_at = excluded.due_at",
+            "insert into agent_wakes (workspace_id, api_key_id, data, due_at)              values (home_of($1), $2, $3, $4)              on conflict (workspace_id, api_key_id) do update              set data = excluded.data, due_at = excluded.due_at",
         )
         .bind(ws.as_uuid())
         .bind(row.api_key_id.as_uuid())

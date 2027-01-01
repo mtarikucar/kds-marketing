@@ -227,7 +227,6 @@ pub async fn run_acceptance() {
         lane: None,
         from: published_at - Duration::days(1),
         until: published_at + Duration::days(8),
-        module_id: None,
     };
     let overview = views::overview(&w.d, &w.ctx, q.clone()).await.unwrap();
     assert_eq!(overview.strategy.id, approved.id);

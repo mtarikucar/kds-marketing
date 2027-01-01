@@ -317,7 +317,7 @@ export function OAuthCallbackPage() {
       if (new Set(out.assets.map((asset) => asset.external_id)).size === 1) {
         setSelected([out.assets[0].external_id]);
         // A signed-in mailbox is the one account it can be: it connects straight away.
-        if (MAIL_CALLBACKS.includes(provider)) confirm.mutate({ pendingId: out.pending_id, ids: [out.assets[0].external_id] });
+        if (MAIL_CALLBACKS.includes(provider)) confirm.mutate({ found: out, ids: [out.assets[0].external_id] });
       }
       complete.reset();
     },
@@ -327,7 +327,7 @@ export function OAuthCallbackPage() {
     },
   });
   const confirm = useMutation({
-    mutationFn: ({ pendingId, ids }: { pendingId: string; ids: string[] }) => confirmAssets(pendingId, ids),
+    mutationFn: ({ found, ids }: { found: PendingAssetsOut; ids: string[] }) => confirmAssets(found.pending_id, ids, found.workspace_id),
     onSuccess: async (connected) => {
       forgetFlow();
       toast.success(t('oauthCallback.connected', { count: connected.length }));
@@ -382,7 +382,7 @@ export function OAuthCallbackPage() {
       setSelected((now) => (on ? [...now.filter((s) => s !== id), id] : now.filter((s) => s !== id)));
     const onSubmit = (e: FormEvent) => {
       e.preventDefault();
-      if (selected.length > 0) confirm.mutate({ pendingId: pending.pending_id, ids: selected });
+      if (selected.length > 0) confirm.mutate({ found: pending, ids: selected });
     };
     body = (
       <Card className="w-full max-w-3xl">

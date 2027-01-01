@@ -121,6 +121,18 @@ pub struct DeclareInput {
     pub policy: Option<Policy>,
 }
 
+/// `CONFLICT`: a live capability of `kind_key` already holds the account `external_id`.
+pub(crate) fn account_taken(kind_key: &str, external_id: &str) -> AppError {
+    AppError {
+        code: ErrorCode::Conflict,
+        message:
+            "a capability of this kind already holds the account, here or in another copy of a \
+                  module: retire that one first"
+                .into(),
+        details: json!({ "kind_key": kind_key, "external_id": external_id }),
+    }
+}
+
 /// What an edit of a capability changes: each field given replaces the capability's, each left
 /// out (or `null`) stays. Its kind, reach, public connector fields and policy are not edited here
 /// (the policy has `capability.set_policy`). From JSON, an unknown field is refused, so a body
@@ -473,7 +485,7 @@ async fn update_with_hosts(
         }
         Some(account) => {
             if connector::account_held_elsewhere(repos.as_mut(), &capability, &account).await? {
-                return Err(connector::account_taken(&capability.kind_key, &account));
+                return Err(account_taken(&capability.kind_key, &account));
             }
             capability.external_id = Some(account);
             repos.capabilities().update(capability.clone()).await?;

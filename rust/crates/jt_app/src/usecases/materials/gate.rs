@@ -184,9 +184,6 @@ pub struct HardFinding {
     pub code: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub material_id: Option<MaterialId>,
-    /// The calendar a material is kept for, when it stands in another's post.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub name: Option<String>,
 }
 
 /// The truth check of the piece revision a slot shows (spec §5.5, §5.6, §7): `studio.slot_get`'s
@@ -218,13 +215,7 @@ impl MaterialCheck {
         let mut out: Vec<Value> = self
             .hard
             .iter()
-            .map(|h| {
-                let mut f = json!({"kind": "hard", "code": h.code, "material_id": h.material_id});
-                if let Some(name) = &h.name {
-                    f["name"] = json!(name);
-                }
-                f
-            })
+            .map(|h| json!({"kind": "hard", "code": h.code, "material_id": h.material_id}))
             .collect();
         if !self.released {
             out.extend(self.findings.iter().map(|f| {
@@ -319,19 +310,7 @@ pub(crate) async fn material_check(
     {
         texts.clear();
     }
-    let (mut hard, findings) = check_content(r, &materials, &recorded.subject, &texts, at).await?;
-    if let Some(s) = r.studio().get_slot(slot).await? {
-        let keeping = crate::usecases::copies::Keeping::load(r).await?;
-        hard.extend(materials.iter().filter_map(|m| {
-            keeping
-                .elsewhere([m.id], s.capability_id)
-                .map(|e| HardFinding {
-                    code: crate::usecases::copies::KEPT_ELSEWHERE.into(),
-                    material_id: Some(m.id),
-                    name: Some(e.kept_for_name),
-                })
-        }));
-    }
+    let (hard, findings) = check_content(r, &materials, &recorded.subject, &texts, at).await?;
     let digest = findings_digest(&findings);
     let released = r
         .studio_materials()
@@ -507,14 +486,12 @@ pub(crate) async fn check_content(
         Err(PieceRefusal::NoAnchor) => vec![HardFinding {
             code: "no_eligible_material".into(),
             material_id: None,
-            name: None,
         }],
         Err(PieceRefusal::Refused(list)) => list
             .iter()
             .map(|(id, refusal)| HardFinding {
                 code: refusal.code().into(),
                 material_id: Some(*id),
-                name: None,
             })
             .collect(),
     };
@@ -526,7 +503,6 @@ pub(crate) async fn check_content(
             .map(|m| HardFinding {
                 code: "source_permission_restricted".into(),
                 material_id: Some(m.id),
-                name: None,
             }),
     );
     let names = client_names(r, &lib.olays).await?;

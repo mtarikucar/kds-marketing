@@ -225,7 +225,7 @@ pub(crate) async fn apply_locked(
         BTreeSet::new()
     };
     let cards = r.knowledge().cards().await?;
-    let workspace_name = r.workspace().get().await?.name;
+    let workspace_name = r.workspace().get().await?.business();
     let owner = owner_request::id(ws);
     let input = |retire_closing: bool| MergeInput {
         cause,

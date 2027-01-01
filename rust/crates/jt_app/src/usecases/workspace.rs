@@ -98,7 +98,7 @@ pub async fn customers(
     now: OffsetDateTime,
 ) -> Result<Vec<CustomerOut>, AppError> {
     let mut out = Vec::with_capacity(principal.memberships.len());
-    for m in &principal.memberships {
+    for m in principal.businesses() {
         let ctx = ctx_for(principal, m.workspace_id, now)?;
         let week = if m.workspace_status == WorkspaceStatus::Active
             && ctx.permissions.contains(&Permission::FlowWork)
