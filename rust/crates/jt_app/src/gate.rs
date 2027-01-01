@@ -6,7 +6,9 @@ use jt_tenancy::{WorkspaceId, WorkspaceStatus};
 
 use crate::catalog::{GateMode, UseCase};
 use crate::error::AppError;
-use crate::usecases::modules::{ADS, CONTENT, DESIGN, MATERIALS, SOCIAL, stops_when_removed};
+use crate::usecases::modules::{
+    ADS, CONTENT, DESIGN, MATERIALS, SOCIAL, STRATEGY, stops_when_removed,
+};
 use crate::usecases::seats;
 
 /// Answers whether a workspace has an approved strategy, and which capability requirements of a
@@ -304,6 +306,52 @@ pub fn module_of_step(step: &str) -> Option<&'static str> {
         .iter()
         .find(|uc| uc.id == step || uc.mcp_tool == Some(tool.as_ref()))
         .map(|uc| module_of(uc.id))
+}
+
+/// The module a ledger line is about, read from the line itself so that every line ever written
+/// has one, whoever did the step: what the line names (an agent's call, a module that was set up),
+/// else what its action is ([`CORE`] for Jeeta's own work).
+pub fn module_of_line(action: &str, payload: &serde_json::Value) -> String {
+    let said = |key: &str| payload.get(key).and_then(serde_json::Value::as_str);
+    if action == crate::ports::TOOL_CALL_ACTION {
+        let owner = said("owner_module").or_else(|| module_of_step(said("tool")?));
+        return owner.unwrap_or(CORE).to_owned();
+    }
+    if action == "person.said" {
+        let step = said("step").and_then(module_of_step);
+        return step.unwrap_or(CORE).to_owned();
+    }
+    let mut parts = action.split('.');
+    let (area, what) = (
+        parts.next().unwrap_or_default(),
+        parts.next().unwrap_or_default(),
+    );
+    if matches!(area, "modules" | "module_copy" | "module")
+        && let Some(id) = said("module_id").or_else(|| said("module"))
+    {
+        return crate::usecases::modules::today(id.to_owned());
+    }
+    if area == "studio" {
+        return studio_line(what).unwrap_or(CORE).to_owned();
+    }
+    module_of(action).to_owned()
+}
+
+/// The module of a `studio.*` ledger line by its second word: the lines are named after what they
+/// are about (`studio.material.tagged`), the use cases after what they do (`studio.material_tag`).
+/// `None`: what spans the modules of the Studio, and a word nobody gave a module (a test looks that
+/// the code writes none).
+fn studio_line(what: &str) -> Option<&'static str> {
+    Some(match what {
+        "material" | "olay" | "shoot" | "shoot_link" => MATERIALS,
+        "project" | "piece" | "brand" | "calendar" | "post" | "package" => CONTENT,
+        "publish" | "slot" | "posting_policy" | "replan" => SOCIAL,
+        "adset_bind" | "binding_refused" | "binding_status" | "budget_rollover"
+        | "external_drift" | "paid" | "reweight" => ADS,
+        "measurement" => crate::usecases::modules::RESULTS,
+        "hypothesis_propose" | "judgment_record" | "trend_record" => STRATEGY,
+        _ => return studio_module(&format!("studio.{what}")),
+    })
 }
 
 /// Every name [`module_of`] and `Job::reported_under` answer with.

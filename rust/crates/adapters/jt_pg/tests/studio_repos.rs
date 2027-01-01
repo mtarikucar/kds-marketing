@@ -72,7 +72,7 @@ async fn studio_schema_exact_table_delta() {
     // that came in (0084_call_inbound) and the stored call recordings (0085_call_recordings) and the
     // community records (0088_community) and the past-results module's three
     // (0090_results_reviews) and the site counts and the cards' checks (0091_agency_numbers) and the ideas' board (0092_board) and the two-step
-    // sign-ins and the businesses' setups (0093_business_setup) and what is kept about the advertising (0094_ads_book) and the showcase's four (0099_showcase) and its two of the sales (0100_module_sales) and the services' calls (0101_service_calls) and the stopped versions (0103_module_stops) and the checked sellers (0106_seller_checks) and the kept modules (0108_module_snapshots) and the held ones (0109_module_holds), less the
+    // sign-ins and the businesses' setups (0093_business_setup) and what is kept about the advertising (0094_ads_book) and the showcase's four (0099_showcase) and its two of the sales (0100_module_sales) and the services' calls (0101_service_calls) and the stopped versions (0103_module_stops) and the checked sellers (0106_seller_checks) and the kept modules (0108_module_snapshots) and the held ones (0109_module_holds) and the business's own fields' two (0111_own_fields), less the
     // three commission tables of 0008 that
     // 0033_drop_commissions drops.
     assert_eq!(
@@ -131,6 +131,7 @@ async fn studio_schema_exact_table_delta() {
             + 2
             + 1
             + 1
+            + 2
             - 3
     );
 }
@@ -168,6 +169,12 @@ async fn control_is_durable_and_tenant_scoped() {
     );
 }
 
+#[tokio::test]
+async fn an_erased_material_forgets_its_own_fields() {
+    let db = jt_testkit::TestDb::new().await;
+    let uow = jt_pg::PgUnitOfWork::new(db.pool.clone());
+    jt_testkit::studio_contract::an_erased_material_forgets_its_own_fields(&uow).await;
+}
 #[tokio::test]
 async fn request_key_payload_mismatch_conflicts() {
     let db = jt_testkit::TestDb::new().await;

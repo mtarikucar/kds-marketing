@@ -350,6 +350,8 @@ export interface LedgerEntry {
 /** `jt_app::usecases::ledger::LedgerEntryOut`. */
 export interface LedgerEntryOut {
   id: number;
+  /** The module whose work it was; a person's own page of lines leaves it out. */
+  module?: string;
   entry: LedgerEntry;
 }
 

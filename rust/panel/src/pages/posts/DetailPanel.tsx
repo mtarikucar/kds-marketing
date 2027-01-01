@@ -4,6 +4,7 @@ import { Clapperboard, ExternalLink, Info } from 'lucide-react';
 import { isApiError } from '@/api/client';
 import type { BrakeState, PostDetail, PostRow, Sibling } from '@/api/postsPage';
 import { RunNowButton } from '@/components/AgentWakeLine';
+import { OwnFields } from '@/components/OwnFields';
 import { Button, Callout, cn, Skeleton } from '@/components/ui';
 import { useNeedWake, useNow } from '@/lib/wake';
 import { RowActionBar } from './actions';
@@ -190,6 +191,7 @@ export function DetailPanel({
   // Inside the studio the post is a node of it already: no way back in to say.
   const inStudio = !!useSearchParams()[0].get('studio');
   if (markedGone || isGone(detail, detailError)) return <GonePanel onClose={onClose} />;
+  const project = row.actions.studio?.project_id ?? row.area_id;
   const ai = row.ai_illustration || !!detail?.materials.some((c) => c.ai_generated);
   const before = row.kind === 'content';
   const given = versions?.some((v) => v.id === row.id) ? versions : [{ id: row.id, row, sibling: null }, ...(versions ?? [])];
@@ -246,6 +248,8 @@ export function DetailPanel({
           />
         ))}
       </ul>
+      {project && <OwnFields module="content" record={project} />}
+      {row.slot_id && <OwnFields module="social" record={row.slot_id} />}
     </div>
   );
 }

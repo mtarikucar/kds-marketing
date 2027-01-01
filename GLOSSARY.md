@@ -38,6 +38,11 @@ Bir **Konuya** yazılan, **Türü** belli tek iş parçası (fikir, materyal, ad
 okuyacağını yazan bilmez.
 _Avoid_: event, mesaj
 
+**Kendi alanı** (`own field`):
+İşletmenin bir **Modülün** kaydına eklediği alan: adı, türü ve sırası. Modülün kodu onu tanımaz; listeden
+çıkarılan alanın yazılmış değerleri durur, geri konunca geri gelir.
+_Avoid_: özel alan, etiket
+
 **Konu** (`topic`):
 **Kayıtların** yazıldığı adlı kanal (Aday, Ham aday, Fuar ziyaretçisi…). İsteyen **Modül** yazar,
 isteyen dinler; yazan ile dinleyen birbirini adıyla tanımaz. Bir türün birden çok konusu olabilir.

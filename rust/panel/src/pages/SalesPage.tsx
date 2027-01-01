@@ -7,6 +7,7 @@ import {
   type ApprovalAnswer, type Blocker, type CameBy, type HeardFrom, type ListedStage, type OrderOut, type StageRow, type StagesOut,
 } from '@/api/sales';
 import { isApiError } from '@/api/client';
+import { OwnFields } from '@/components/OwnFields';
 import { QueryState } from '@/components/QueryState';
 import { say } from '@/lib/said';
 import {
@@ -264,6 +265,7 @@ function OrderSheet({ item, stages, onClose }: { item: OrderOut | null; stages: 
                   : <span className="text-foreground">{cameBy(item.came_by)}</span>}
               </p>
             )}
+            <OwnFields module="sales" record={order.id} />
             {order.closed_at && !order.cancelled && <OrderThanks key={order.id} order={order} />}
             <section aria-label={t('sales.history')}>
               <h3 className="text-sm font-semibold">{t('sales.history')}</h3>

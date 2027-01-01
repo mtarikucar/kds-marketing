@@ -1,3 +1,4 @@
+import { OwnFields } from '@/components/OwnFields';
 import { KeepForm } from '@/lib/keepForm';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
@@ -647,6 +648,7 @@ export function Cards({
         setRemoving(card);
       }}
     />
+    {card && <OwnFields module="strategy" record={card.id} className="mt-3" />}
     {card?.check && <CardUpkeep card={card} check={card.check} names={names} />}
   </>);
   const sheet = phone && editable && (open || creating);

@@ -58,6 +58,8 @@ pub const SHARED_TOOLS: &[&str] = &[
     "jeeta_modules_list",
     "jeeta_modules_guide",
     "jeeta_modules_quality",
+    "jeeta_modules_fields",
+    "jeeta_modules_field_values_save",
     "jeeta_flow_graph",
     "jeeta_flow_module_context",
     "jeeta_flow_records",

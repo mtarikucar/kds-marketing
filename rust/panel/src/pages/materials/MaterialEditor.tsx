@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import * as m from '@/api/materials';
 import { getPerson, searchPeople } from '@/api/inbox';
+import { OwnFields } from '@/components/OwnFields';
 import { ConfirmDialog } from '@/components/ui';
 import {
   asksWho,
@@ -141,6 +142,7 @@ export function MaterialEditor({
               <div hidden={group !== 'content'} className="space-y-4">
                 <IntelligenceSection key={`intelligence-${material.id}`} material={material} />
                 {material.mime.startsWith('image/') && <MaterialReference key={`reference-${material.id}-${material.reference ?? ''}`} material={material} />}
+                <OwnFields module="materials" record={material.id} />
                 <MaterialProduction material={material} onOpen={onOpenMaterial} />
               </div>
               <div hidden={group !== 'review'} className="space-y-4">

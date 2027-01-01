@@ -195,3 +195,20 @@ async fn inactive_workspace_can_read_navigation_but_cannot_install_modules() {
         .await;
     }
 }
+
+#[tokio::test]
+async fn a_person_chooses_a_records_fields_and_fills_them() {
+    let p = Panel::new().await;
+    let (cookie, _) = p.register("own-fields@example.test", "Fields").await;
+    let at = "/api/workspace/modules/strategy/fields";
+    let body = json!({"fields":[{"name":"Invoice no","type":"text"}]});
+    let out = ok_json(p.send(Method::PUT, at, Some(&cookie), Some(body)).await).await;
+    let key = out["fields"][0]["key"].as_str().unwrap().to_owned();
+    let kb = ok_json(p.get("/api/knowledge", &cookie).await).await;
+    let record = kb["cards"][0]["id"].as_str().unwrap();
+    let body = json!({"values":{key.clone():"A-1"}});
+    let path = format!("{at}/{record}");
+    ok_json(p.send(Method::PUT, &path, Some(&cookie), Some(body)).await).await;
+    let read = ok_json(p.get(&format!("{at}?record_id={record}"), &cookie).await).await;
+    assert_eq!(read["records"][0]["values"][&key], "A-1", "{read}");
+}

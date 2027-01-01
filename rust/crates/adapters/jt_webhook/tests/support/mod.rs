@@ -416,6 +416,9 @@ impl TenantRepos for FailingTenant {
     fn showcase(&mut self) -> &mut dyn jt_app::ports::showcase::ShowcaseRepo {
         self.0.showcase()
     }
+    fn own_fields(&mut self) -> &mut dyn jt_app::ports::own_fields::OwnFieldsRepo {
+        self.0.own_fields()
+    }
     fn snapshots(&mut self) -> &mut dyn jt_app::ports::snapshots::SnapshotRepo {
         self.0.snapshots()
     }

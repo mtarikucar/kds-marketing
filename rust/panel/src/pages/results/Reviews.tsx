@@ -7,6 +7,7 @@ import { ArrowLeft, CalendarClock, ChevronRight, MessageSquareReply, Share2, Ale
 import { answerReview, getReview, getReviews, reportLink, type Notice, type ReviewLine, type ReviewOut } from '@/api/reviews';
 import { useSession } from '@/auth/useSession';
 import { CopyField } from '@/components/CopyField';
+import { OwnFields } from '@/components/OwnFields';
 import { ErrorCallout } from '@/components/ErrorCallout';
 import { QueryState } from '@/components/QueryState';
 import { Button, cn, Popover, PopoverContent, PopoverTrigger, Textarea } from '@/components/ui';
@@ -236,6 +237,7 @@ export function ReviewDetail({ id, onBack }: { id: string; onBack: () => void })
               {runs && r.report && <Share review={r} onDone={lists} />}
             </header>
             <ReportBody body={r} />
+            <OwnFields module="results" record={id} />
             {runs && r.report && <Answer review={r} onDone={(next) => { client.setQueryData(key, next); lists(); }} />}
           </article>
         )}

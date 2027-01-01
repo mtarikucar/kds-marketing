@@ -345,6 +345,12 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("POST", "/api/workspace/modules/{module_id}/copies"),
     ("GET", "/api/workspace/modules/{module_id}/snapshots"),
     ("POST", "/api/workspace/modules/{module_id}/snapshots"),
+    ("GET", "/api/workspace/modules/{module_id}/fields"),
+    ("PUT", "/api/workspace/modules/{module_id}/fields"),
+    (
+        "PUT",
+        "/api/workspace/modules/{module_id}/fields/{record_id}",
+    ),
     ("GET", "/api/workspace/modules/{module_id}/version"),
     ("PUT", "/api/workspace/modules/{module_id}/version"),
     ("PUT", "/api/workspace/modules/{module_id}/hold"),
@@ -2039,6 +2045,24 @@ pub fn api_routes() -> Vec<ApiRoute> {
             "/workspace/modules/{module_id}/snapshots",
             "modules.snapshot_take",
             modules::snapshot_take,
+        ),
+        api_route(
+            "GET",
+            "/workspace/modules/{module_id}/fields",
+            "modules.fields",
+            modules::fields,
+        ),
+        api_route(
+            "PUT",
+            "/workspace/modules/{module_id}/fields",
+            "modules.fields_save",
+            modules::fields_save,
+        ),
+        api_route(
+            "PUT",
+            "/workspace/modules/{module_id}/fields/{record_id}",
+            "modules.field_values_save",
+            modules::field_values_save,
         ),
         api_route(
             "GET",

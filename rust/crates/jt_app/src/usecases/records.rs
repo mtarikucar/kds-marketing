@@ -260,6 +260,9 @@ pub const TABLES: &[Table] = &[
     shared("mcp_oauth_grants"),
     shared("mcp_oauth_tokens"),
     shared("memberships"),
+    // Read out with the module each row is of (`read`).
+    shared(OWN_FIELDS),
+    shared(OWN_VALUES),
     shared("module_offer_versions"),
     shared("module_offers"),
     shared("module_orders"),
@@ -289,6 +292,9 @@ pub const TABLES: &[Table] = &[
 
 /// Put back by the knowledge base itself: a card's change moves the frame made from it.
 const KNOWLEDGE_CARDS: &str = "knowledge_cards";
+/// What the business added to the modules' records (`usecases::own_fields`).
+const OWN_FIELDS: &str = "module_fields";
+const OWN_VALUES: &str = "module_field_values";
 const BOARD: &str = "board_records";
 const MATERIAL_ROWS: &str = "studio_materials";
 const OLAYS: &str = "studio_olays";
@@ -1035,9 +1041,33 @@ pub async fn read(deps: &Deps, ctx: &Ctx, id: &str, input: ReadInput) -> Result<
         let rows = r.snapshots().count(t.name).await?;
         out.tables.push(Counted { name, rows });
     }
+    let (own, said) = (
+        r.own_fields().fields(module, false).await?,
+        r.own_fields().count_values(module).await?,
+    );
+    for (name, rows) in [(OWN_FIELDS, own.len() as u64), (OWN_VALUES, said)] {
+        if rows > 0 && input.table.as_ref().is_none_or(|t| t == name) {
+            let name = name.to_owned();
+            out.tables.push(Counted { name, rows });
+        }
+    }
     let Some(name) = input.table else {
         return Ok(out);
     };
+    let more = |rows: &[Value]| (rows.len() as u64 == limit).then_some(input.after + limit);
+    if name == OWN_FIELDS {
+        let page = own.iter().skip(input.after as usize).take(limit as usize);
+        out.rows = page.map(|f| json!(f)).collect();
+        out.next = more(&out.rows);
+        return Ok(out);
+    }
+    if name == OWN_VALUES {
+        let page = r.own_fields().page_of_values(module, input.after, limit);
+        let row = |(id, values)| json!({ "record_id": id, "values": values });
+        out.rows = page.await?.into_iter().map(row).collect();
+        out.next = more(&out.rows);
+        return Ok(out);
+    }
     let Some(table) = of_module(module).filter(read).find(|t| t.name == name) else {
         return Err(invalid(
             "table",
@@ -1046,7 +1076,7 @@ pub async fn read(deps: &Deps, ctx: &Ctx, id: &str, input: ReadInput) -> Result<
     };
     out.rows = r.snapshots().rows(table.name, input.after, limit).await?;
     out.rows.iter_mut().for_each(without_secrets);
-    out.next = (out.rows.len() as u64 == limit).then_some(input.after + limit);
+    out.next = more(&out.rows);
     Ok(out)
 }
 

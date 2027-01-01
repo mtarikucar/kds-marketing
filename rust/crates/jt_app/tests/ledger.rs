@@ -235,3 +235,96 @@ async fn entries_serialise_with_their_id_and_the_redacted_entry() {
     assert_eq!(v["entry"]["action"], "test.x");
     assert_eq!(v["entry"]["payload"], json!({ "secret": "***" }));
 }
+
+/// Each line says whose work it was, a person's and the system's too: read from the line, so the
+/// old ones say it as well.
+#[tokio::test]
+async fn every_line_names_the_module_whoever_did_it() {
+    let (uow, deps, ctx) = owner().await;
+    let lines = [
+        ("sales.order.moved", json!({}), "sales"),
+        ("studio.material.tagged", json!({}), "materials"),
+        ("studio.publish.finished", json!({}), "social"),
+        ("studio.project.created", json!({}), "content"),
+        ("studio.measurement.recorded", json!({}), "results"),
+        ("research.task_created", json!({}), "prospects"),
+        (
+            "modules.version_set",
+            json!({"module_id": "calls"}),
+            "calls",
+        ),
+        ("person.said", json!({"step": "ideas.decide"}), "ideas"),
+        (
+            "mcp.tool_call",
+            json!({"tool": "jeeta_design_send"}),
+            "design",
+        ),
+        (
+            "mcp.tool_call",
+            json!({"tool": "jeeta_gone", "owner_module": "inbox"}),
+            "inbox",
+        ),
+        ("team.invite", json!({}), "jeeta"),
+    ];
+    let wrote: Vec<_> = lines.iter().map(|(a, p, _)| (*a, p.clone())).collect();
+    append(&uow, ctx.workspace_id, &wrote).await;
+    let limit = u32::try_from(lines.len()).unwrap();
+    let mut read = ledger::list(&deps, &ctx, filter(limit)).await.unwrap();
+    read.reverse();
+    for (row, (action, _, module)) in read.iter().zip(&lines) {
+        assert_eq!(
+            (row.entry.action.as_str(), row.module.as_str()),
+            (*action, *module)
+        );
+    }
+}
+
+/// The Studio's lines are named after things, not after use cases, so a new kind of line has to be
+/// given to a module. These alone span them.
+#[test]
+fn every_studio_line_the_code_writes_has_a_module() {
+    const SPAN: &[&str] = &[
+        "approve",
+        "brake",
+        "policy_set",
+        "control",
+        "overview",
+        "pending",
+        "learned",
+        "ledger",
+        "ledger_export",
+        "publisher",
+    ];
+    let mut dirs = vec![std::path::PathBuf::from(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/src/usecases"
+    ))];
+    let (mut seen, mut left) = (0, BTreeSet::new());
+    while let Some(dir) = dirs.pop() {
+        for file in std::fs::read_dir(dir).unwrap() {
+            let path = file.unwrap().path();
+            if path.is_dir() {
+                dirs.push(path);
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            for at in text.split("\"studio.").skip(1) {
+                let name = at.split('"').next().unwrap();
+                if !name.bytes().all(|b| matches!(b, b'a'..=b'z' | b'_' | b'.')) {
+                    continue;
+                }
+                let what = name.split('.').next().unwrap();
+                seen += 1;
+                let line = jt_app::gate::module_of_line(&format!("studio.{name}"), &json!({}));
+                if line == jt_app::gate::CORE && !what.is_empty() && !SPAN.contains(&what) {
+                    left.insert(name.to_owned());
+                }
+            }
+        }
+    }
+    assert!(seen > 100, "the scan reads the use cases");
+    assert!(
+        left.is_empty(),
+        "no module for {left:?} (`gate::studio_line`)"
+    );
+}

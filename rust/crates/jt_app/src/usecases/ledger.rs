@@ -23,7 +23,16 @@ pub const ACTOR_KINDS: &[&str] = &["human", "agent", "system"];
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct LedgerEntryOut {
     pub id: i64,
+    /// The module whose work it was ([`crate::gate::module_of_line`]).
+    pub module: String,
     pub entry: LedgerEntry,
+}
+
+impl LedgerEntryOut {
+    pub fn new(id: i64, entry: LedgerEntry) -> Self {
+        let module = crate::gate::module_of_line(entry.action.as_str(), &entry.payload);
+        LedgerEntryOut { id, module, entry }
+    }
 }
 
 /// The context's ledger entries matching `filter`, newest first. Needs `ledger.read`.
@@ -54,9 +63,6 @@ pub async fn list(
     let rows = repos.ledger().list(filter).await?;
     Ok(rows
         .into_iter()
-        .map(|row| LedgerEntryOut {
-            id: row.id,
-            entry: row.entry.redacted(),
-        })
+        .map(|row| LedgerEntryOut::new(row.id, row.entry.redacted()))
         .collect())
 }

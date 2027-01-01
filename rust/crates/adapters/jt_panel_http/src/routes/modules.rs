@@ -10,6 +10,9 @@ use jt_app::ports::{own_code::Records, snapshots::Snapshot};
 use jt_app::usecases::copies::{self, CopiesOut, CopyOut, ListInput, RestoreInput, SaveInput};
 use jt_app::usecases::guide::{self, CloseInput, GuideOut};
 use jt_app::usecases::modules::{self, InstallInput, ModulesOut, PinInput, UpdateInput};
+use jt_app::usecases::own_fields::{
+    self, FieldsInput, FieldsOut, FieldsSaveInput, ValuesSaveInput,
+};
 use jt_app::usecases::quality;
 use jt_app::usecases::records::{self, PutBackOut, ReadInput, SnapshotsOut};
 use jt_app::usecases::releases::{self, HoldInput, HoldsOut, VersionInput, VersionsOut};
@@ -136,6 +139,39 @@ pub async fn put_back(
     ApiPath(id): ApiPath<Uuid>,
 ) -> Result<Json<PutBackOut>, ApiError> {
     Ok(Json(records::put_back(&s.deps, &c, id).await?))
+}
+/// One record's values come with the fields when it is named.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FieldsOf {
+    record_id: Option<Uuid>,
+}
+pub async fn fields(
+    State(s): State<AppState>,
+    WorkspaceCtx(c): WorkspaceCtx,
+    ApiPath(id): ApiPath<String>,
+    ApiQuery(q): ApiQuery<FieldsOf>,
+) -> Result<Json<FieldsOut>, ApiError> {
+    let record_ids = q.record_id.into_iter().collect();
+    let input = FieldsInput { record_ids };
+    Ok(Json(own_fields::read(&s.deps, &c, &id, input).await?))
+}
+pub async fn fields_save(
+    State(s): State<AppState>,
+    WorkspaceCtx(c): WorkspaceCtx,
+    ApiPath(id): ApiPath<String>,
+    ApiJson(body): ApiJson<FieldsSaveInput>,
+) -> Result<Json<FieldsOut>, ApiError> {
+    Ok(Json(own_fields::save(&s.deps, &c, &id, body).await?))
+}
+pub async fn field_values_save(
+    State(s): State<AppState>,
+    WorkspaceCtx(c): WorkspaceCtx,
+    ApiPath((id, record)): ApiPath<(String, Uuid)>,
+    ApiJson(body): ApiJson<ValuesSaveInput>,
+) -> Result<Json<FieldsOut>, ApiError> {
+    let saved = own_fields::save_values(&s.deps, &c, &id, record, body).await?;
+    Ok(Json(saved))
 }
 pub async fn versions(
     State(s): State<AppState>,

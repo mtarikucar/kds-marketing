@@ -437,6 +437,10 @@ impl ErasureRepo for MemTenant {
                             }
                         }
                     }
+                    let of_person = |module: &str, id| module == "inbox" && id == person.as_uuid();
+                    s.own_fields
+                        .values
+                        .retain(|(w, m, id), _| *w != ws || !of_person(m, *id));
                     super::erasure::scrub(s, ws, person);
                     if let Some(p) = s
                         .inbox

@@ -47,6 +47,7 @@ pub mod order_work;
 pub mod outreach;
 pub mod outside;
 pub mod own_code;
+pub mod own_fields;
 pub(crate) mod page_link;
 pub(crate) mod pages;
 pub mod panel_steps;

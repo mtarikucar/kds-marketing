@@ -18,7 +18,8 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         description: "List the workspace's ledger, the append-only record of everything done in \
                       it, newest first, with secret values masked. Filter by action prefix or \
                       actor kind; page back with before_id set to the last id of the previous \
-                      page. Returns {entries: [{id, entry}]}. [risk: READ]",
+                      page. Returns {entries: [{id, module, entry}]}; module is the one whose work it \
+                      was, whoever did it (jeeta: Jeeta's own). [risk: READ]",
         permissions: &[Permission::LedgerRead],
         schema: schema_for::<ListArgs>,
         run: list,

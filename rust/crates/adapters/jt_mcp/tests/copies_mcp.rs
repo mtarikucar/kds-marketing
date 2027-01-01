@@ -636,3 +636,36 @@ async fn work_in_a_copy_wakes_the_business_agents_and_names_the_copy() {
         ok(&call(&home, "jeeta_work_checkin", json!({})).await);
     }
 }
+
+/// The fields a business adds to a module's record are added, filled and read by its agent, and a
+/// copy of the module has its own.
+#[tokio::test]
+async fn an_agent_adds_fields_to_a_record_and_fills_them_and_a_copy_has_its_own() {
+    let w = World::new().await;
+    let (home, _, _) = with_module(&w, "prospects").await;
+    let (write, args, _, _) = own_work("prospects", 1);
+    let made = ok(&call(&home, write, args).await);
+    let id = made["prospect"]["id"]
+        .as_str()
+        .or(made["id"].as_str())
+        .unwrap_or_else(|| panic!("the prospect's id: {made}"));
+
+    let fields = json!({"module_id":"prospects","fields":[{"name":"Fair","type":"text"}]});
+    let out = ok(&call(&home, "jeeta_modules_fields_save", fields).await);
+    let field = out["fields"][0]["key"].as_str().unwrap();
+    let values = json!({"module_id":"prospects","record_id":id,"values":{field:"Hall 3"}});
+    ok(&call(&home, "jeeta_modules_field_values_save", values).await);
+    let read = json!({"module_id":"prospects","record_ids":[id]});
+    let seen = ok(&call(&home, "jeeta_modules_fields", read).await);
+    assert_eq!(seen["records"][0]["values"][field], "Hall 3", "{seen}");
+
+    // An agent that reads the module's box sees the fields there.
+    let module = json!({"module_id":"prospects"});
+    let context = ok(&call(&home, "jeeta_flow_module_context", module).await);
+    assert_eq!(context["own_fields"][0]["name"], "Fair", "{context}");
+
+    let copy = open(&home, "prospects", "Second").await;
+    let read = json!({"module_id":"prospects"});
+    let there = ok(&copy_do(&home, &copy, "jeeta_modules_fields", read).await);
+    assert_eq!(there["fields"], json!([]), "{there}");
+}

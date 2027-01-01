@@ -6538,6 +6538,40 @@
   "setup": {
     "back": "Back"
   },
+  "ownFields": {
+    "title": "Your fields",
+    "add": "Add a field",
+    "choose": "Choose the fields",
+    "edit": "Your fields on each {{record}}",
+    "of": "Your fields of {{name}}",
+    "name": "Name",
+    "type": "Type",
+    "choices": "Choices, one on each line",
+    "up": "Move {{name}} up",
+    "down": "Move {{name}} down",
+    "takeOff": "Take {{name}} off",
+    "putBack": "Put {{name}} back",
+    "takenOff": "Taken off",
+    "open": "Open {{name}}",
+    "yes": "Yes",
+    "no": "No",
+    "types": {
+      "text": "Text",
+      "number": "Number",
+      "date": "Date",
+      "yes_no": "Yes or no",
+      "choice": "Choice",
+      "link": "Link"
+    },
+    "wrong": {
+      "text": "Not saved. Try again.",
+      "number": "Write a number.",
+      "date": "Write a date.",
+      "yes_no": "Not saved. Try again.",
+      "choice": "Pick one of the choices.",
+      "link": "Write a whole address, with https://"
+    }
+  },
   "copies": {
     "label": "Copies of {{name}}",
     "main": "Main",

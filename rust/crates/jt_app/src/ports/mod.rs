@@ -48,6 +48,7 @@ pub mod message_media;
 pub mod notices;
 pub mod outreach;
 pub mod own_code;
+pub mod own_fields;
 pub mod payments;
 pub mod posts;
 pub mod production_projects;
@@ -2176,6 +2177,8 @@ pub trait TenantRepos: Send + Sync {
     fn results(&mut self) -> &mut dyn crate::ports::results::ResultsRepo;
     fn community(&mut self) -> &mut dyn crate::ports::community::CommunityRepo;
     fn board(&mut self) -> &mut dyn crate::ports::board::BoardRepo;
+    /// The fields a business adds to the modules' records (`0111_own_fields`).
+    fn own_fields(&mut self) -> &mut dyn crate::ports::own_fields::OwnFieldsRepo;
     /// One module's records taken and put back (`0108_module_snapshots`).
     fn snapshots(&mut self) -> &mut dyn crate::ports::snapshots::SnapshotRepo;
     /// The modules businesses offer to one another (`0099_showcase`).

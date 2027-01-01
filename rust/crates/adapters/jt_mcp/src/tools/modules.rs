@@ -4,7 +4,7 @@ use crate::registry::{ToolFuture, schema_for};
 use jt_app::{
     ctx::Ctx,
     error::AppError,
-    usecases::{Deps, copies, guide, modules, quality, records, releases},
+    usecases::{Deps, copies, guide, modules, own_fields, quality, records, releases},
 };
 use jt_capability::CapabilityId;
 use jt_tenancy::{AgentConnectionId, Permission, UserId};
@@ -107,6 +107,27 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             run: snapshot_check,
         },
         ToolDef {
+            use_case: "modules.fields",
+            description: "The fields this business added to the main record of one of Jeeta's modules (record: what that record is, such as person, order, file, idea), in order: key, name, type (text, number, date, yes_no, choice with its choices, link). taken_off: fields that were taken off, their values kept. With record_ids (at most 100, ids as the module's own tools give them) also records: what each of them says, by key. [risk: READ]",
+            permissions: &[Permission::WorkspaceRead],
+            schema: schema_for::<FieldsArgs>,
+            run: fields,
+        },
+        ToolDef {
+            use_case: "modules.fields_save",
+            description: "Add, rename, order or take off the fields of a module's main record: fields is the whole list as it shall be, at most 20. One with a key is that field (jeeta_modules_fields), renamed or moved, and one that was taken off comes back with what the records said in it. One without a key is new and needs name and type; the type never changes later. A field left out of the list is taken off: it is hidden and its values are kept. Everything to put right is told at once (details.problems). Returns the fields. [risk: WRITE]",
+            permissions: &[Permission::CapabilitiesManage],
+            schema: schema_for::<FieldsSaveArgs>,
+            run: fields_save,
+        },
+        ToolDef {
+            use_case: "modules.field_values_save",
+            description: "Write what one record of a module says in the fields the business added (jeeta_modules_fields): values by the field's key; a field left out stays as it is and null empties it. text at most 2000 characters, number, date as 2027-01-31, yes_no true or false, choice one of its choices, link an http or https address. Needs the permission to work in that module. Everything to put right is told at once (details.problems). Returns the record as it stands. [risk: WRITE]",
+            permissions: own_fields::ANY_WORK,
+            schema: schema_for::<FieldValuesArgs>,
+            run: field_values_save,
+        },
+        ToolDef {
             use_case: "modules.versions",
             description: "The versions of one of Jeeta's own modules: what each changed (versions, newest first; version 1 is the module before them), which one is in force here (version), the lowest it can go back to, the one this business chose to stay at (chosen; null: it follows the newest) and, when Jeeta holds it back, at which one and why (held). A module goes back alone, without the others: a person decides it, the step modules.version_set with jeeta_panel_do. [risk: READ]",
             permissions: &[Permission::WorkspaceRead],
@@ -133,6 +154,76 @@ pub(super) fn definitions() -> Vec<ToolDef> {
 #[serde(deny_unknown_fields)]
 struct IdArgs {
     module_id: String,
+}
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct FieldsArgs {
+    module_id: String,
+    /// The records whose values are read, at most 100.
+    #[serde(default)]
+    record_ids: Vec<Uuid>,
+}
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct FieldsSaveArgs {
+    module_id: String,
+    /// The whole list, in order.
+    fields: Vec<OwnFieldArgs>,
+}
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(inline)]
+struct OwnFieldArgs {
+    /// A field that is there or was taken off; left out: a new one.
+    #[serde(default)]
+    key: Option<String>,
+    /// 1 to 60 characters, unlike any other field's.
+    name: String,
+    /// Needed for a new field.
+    #[serde(default, rename = "type")]
+    kind: Option<OwnFieldTypeArg>,
+    /// What a field of type choice offers, 1 to 50; left out: as it is.
+    #[serde(default)]
+    choices: Option<Vec<String>>,
+}
+#[derive(Clone, Copy, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[schemars(inline)]
+enum OwnFieldTypeArg {
+    Text,
+    Number,
+    Date,
+    YesNo,
+    Choice,
+    Link,
+}
+impl From<OwnFieldArgs> for own_fields::FieldInput {
+    fn from(f: OwnFieldArgs) -> Self {
+        use own_fields::FieldType as T;
+        let kind = |k| match k {
+            OwnFieldTypeArg::Text => T::Text,
+            OwnFieldTypeArg::Number => T::Number,
+            OwnFieldTypeArg::Date => T::Date,
+            OwnFieldTypeArg::YesNo => T::YesNo,
+            OwnFieldTypeArg::Choice => T::Choice,
+            OwnFieldTypeArg::Link => T::Link,
+        };
+        Self {
+            key: f.key,
+            name: f.name,
+            kind: f.kind.map(kind),
+            choices: f.choices,
+        }
+    }
+}
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct FieldValuesArgs {
+    module_id: String,
+    /// The record, by the id the module's own tools give it.
+    record_id: Uuid,
+    /// By the field's key.
+    values: serde_json::Map<String, Value>,
 }
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -521,6 +612,31 @@ fn snapshot_check<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
     Box::pin(async move {
         let SnapshotArgs { snapshot_id } = args(v)?;
         to_json(&records::snapshot_check(d, c, snapshot_id).await?)
+    })
+}
+fn fields<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let FieldsArgs {
+            module_id,
+            record_ids,
+        } = args(v)?;
+        let input = own_fields::FieldsInput { record_ids };
+        to_json(&own_fields::read(d, c, &module_id, input).await?)
+    })
+}
+fn fields_save<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let FieldsSaveArgs { module_id, fields } = args(v)?;
+        let fields = fields.into_iter().map(Into::into).collect();
+        let input = own_fields::FieldsSaveInput { fields };
+        to_json(&own_fields::save(d, c, &module_id, input).await?)
+    })
+}
+fn field_values_save<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let a: FieldValuesArgs = args(v)?;
+        let input = own_fields::ValuesSaveInput { values: a.values };
+        to_json(&own_fields::save_values(d, c, &a.module_id, a.record_id, input).await?)
     })
 }
 fn versions<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
