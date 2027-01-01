@@ -8,7 +8,7 @@ import { actionCodes, useHomeCopy } from './copy';
 /** Where the use cases write their ledger entries. */
 const USE_CASES = resolve(__dirname, '../../../../crates/jt_app/src');
 /** Files that list use-case names, which look like actions but are not written to the ledger. */
-const NAME_TABLES = new Set(['catalog.rs', 'gate.rs']);
+const NAME_TABLES = new Set(['catalog.rs', 'gate.rs'].map(name => resolve(USE_CASES, name)));
 /** Actions the server names at run time (`inbox.<job name>`, `usecases/jobs.rs`). */
 const ASSEMBLED = new Set(['inbox.response_sla', 'inbox.snooze_wake']);
 /**
@@ -26,7 +26,7 @@ function rustSources(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
     const path = resolve(dir, entry.name);
     if (entry.isDirectory()) return entry.name === 'tests' ? [] : rustSources(path);
-    return entry.name.endsWith('.rs') && !NAME_TABLES.has(entry.name) ? [readFileSync(path, 'utf8')] : [];
+    return entry.name.endsWith('.rs') && !NAME_TABLES.has(path) ? [readFileSync(path, 'utf8')] : [];
   });
 }
 
