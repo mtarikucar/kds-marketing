@@ -597,7 +597,7 @@ pub(crate) async fn check_seller(
     .map_err(|e| map_sqlx(e, "check a seller"))
 }
 
-/// Writes the reviewer's answer ([`jt_app::ports::PlatformRepos::showcase_decide`]).
+/// Keeps what the inspection found ([`jt_app::ports::PlatformRepos::showcase_inspected`]).
 pub(crate) async fn inspected(
     conn: &mut PgConnection,
     offer: Uuid,
@@ -615,6 +615,7 @@ pub(crate) async fn inspected(
     Ok(())
 }
 
+/// Writes the reviewer's answer ([`jt_app::ports::PlatformRepos::showcase_decide`]).
 pub(crate) async fn decide(conn: &mut PgConnection, v: &OfferVersion) -> Result<(), AppError> {
     let ws = v.workspace_id.as_uuid();
     sqlx::query(

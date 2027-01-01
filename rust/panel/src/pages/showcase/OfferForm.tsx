@@ -8,10 +8,10 @@ import { QueryState } from '@/components/QueryState';
 import { Button, Callout, Checkbox, Field, Input, SegmentedControl, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Textarea, toast } from '@/components/ui';
 import { errorMessage } from '@/lib/errors';
 import { minorDigits, minorToInput, parseMinor } from '@/lib/format';
-import { MakerAnswers, complete, type Given } from '@/pages/quality/MakerAnswers';
+import { MakerAnswers, answered, complete, type Given } from '@/pages/quality/MakerAnswers';
 import { useModuleQuality } from '@/pages/quality/Quality';
 import { InspectionList } from './Inspection';
-import { EMPTY, MakingFields } from './MakingFields';
+import { EMPTY, MakingFields, filled } from './MakingFields';
 import { useDeal } from './shared';
 
 /** Sending a module to the showcase: how it reads there and how it is given. An offer whose own module is gone goes on under one of `choices`. */
@@ -38,10 +38,12 @@ export function OfferForm({ data, choices, before, onDone }: { data: Showcase; c
   const said = asked.data ? complete(questions, given) : null;
   const [making, setMaking] = useState(before?.making ?? EMPTY);
   const body = {
-    module_id: module.id, ...(before ? { offer_id: before.offer_id } : {}), title: title.trim(), summary: summary.trim(), note: note.trim(), making,
-    answers: said ?? {}, ...(code && health ? { health_records: health === 'yes' } : {}),
+    module_id: module.id, ...(before ? { offer_id: before.offer_id } : {}), title: title.trim(), summary: summary.trim(), note: note.trim(), making: filled(making),
+    answers: answered(questions, given), ...(code && health ? { health_records: health === 'yes' } : {}),
   };
-  const check = useMutation({ mutationFn: () => checkOffer(body), onError: (e) => { toast.error(errorMessage(t, e)); } });
+  const check = useMutation({ mutationFn: checkOffer, onError: (e) => { toast.error(errorMessage(t, e)); } });
+  // What was found says nothing of what was typed since.
+  const found = JSON.stringify(check.variables) === JSON.stringify(body) ? check.data : undefined;
   const ready = !!said && !!title.trim() && !!summary.trim() && !!pricing && (!code || (read && !!health));
   return (
     <KeepForm
@@ -50,7 +52,7 @@ export function OfferForm({ data, choices, before, onDone }: { data: Showcase; c
         e.preventDefault();
         if (!ready || !pricing) return;
         // What falls short stays here, with what it lacks beside it.
-        check.mutate(undefined, { onSuccess: (found) => { if (found.ready) send.mutate({ ...body, pricing, ...(code ? { code_is_read: true } : {}) }); } });
+        check.mutate(body, { onSuccess: (seen) => { if (seen.ready) send.mutate({ ...body, pricing, ...(code ? { code_is_read: true } : {}) }); } });
       }}
     >
       {module.id !== before?.module_id && before && (
@@ -85,10 +87,10 @@ export function OfferForm({ data, choices, before, onDone }: { data: Showcase; c
       )}
       {code && !data.seller_known && <Callout tone="info">{t('showcase.sellerFirst')}</Callout>}
       {code && <label className="flex items-start gap-2 text-sm"><Checkbox className="mt-0.5" checked={read} onCheckedChange={(v) => setRead(v === true)} /><span>{t('showcase.codeIsRead')}</span></label>}
-      {check.data && <InspectionList of={check.data.inspection} problems={check.data.problems} />}
+      {found && <InspectionList of={found.inspection} problems={found.problems} />}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" loading={send.isPending || check.isPending} disabled={!ready}>{t('showcase.send')}</Button>
-        <Button type="button" variant="outline" disabled={check.isPending || send.isPending} onClick={() => check.mutate()}>{t('showcase.check')}</Button>
+        <Button type="button" variant="outline" disabled={check.isPending || send.isPending} onClick={() => check.mutate(body)}>{t('showcase.check')}</Button>
       </div>
     </KeepForm>
   );

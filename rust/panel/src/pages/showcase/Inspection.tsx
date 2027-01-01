@@ -4,6 +4,9 @@ import { Disclosure } from '@/components/ui';
 
 const ORDER: Verdict[] = ['failed', 'look', 'jeetas', 'passed'];
 
+/** What was found, without the field names in brackets that an agent reads. */
+const plain = (found: string) => found.replace(/ \[[^\]]*\]/g, '');
+
 function Checks({ of }: { of: InspectionCheck[] }) {
   const { t } = useTranslation();
   return (
@@ -11,7 +14,7 @@ function Checks({ of }: { of: InspectionCheck[] }) {
       {of.map((c) => (
         <li key={c.id} className="space-y-1 py-2 [overflow-wrap:anywhere]">
           <p className="flex flex-wrap items-baseline justify-between gap-x-3"><span className="font-medium">{c.asks}</span><span className="text-caption text-muted-foreground">{t(`showcase.criteria.${c.criteria}`)}</span></p>
-          {c.found.map((f) => <p key={f} className="text-muted-foreground">{f}</p>)}
+          {c.found.map((f) => <p key={f} className="text-muted-foreground">{plain(f)}</p>)}
         </li>
       ))}
     </ul>

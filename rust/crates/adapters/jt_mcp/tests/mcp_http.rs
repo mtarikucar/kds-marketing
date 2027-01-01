@@ -739,7 +739,6 @@ async fn tools_list_hides_tools_the_key_cannot_use() {
         "jeeta_showcase_list",
         "jeeta_showcase_get",
         "jeeta_showcase_numbers",
-        "jeeta_showcase_check",
         "jeeta_showcase_reviews",
         "jeeta_showcase_review",
         "jeeta_showcase_check_seller",

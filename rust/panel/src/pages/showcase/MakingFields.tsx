@@ -8,6 +8,9 @@ export const EMPTY: Making = {
   review: { rules: '', request: '' }, support: '', sources: '',
 };
 
+/** What was written, without the rows left empty. */
+export const filled = (m: Making): Making => ({ ...m, decisions: m.decisions.filter((d) => d.asked.trim() || d.decided.trim()), stories: m.stories.filter((s) => s.wants.trim() || s.proof.trim()) });
+
 /** How the module was made, which the inspection asks of every one: an agent that made it fills it in over MCP. */
 export function MakingFields({ value, onChange, code, defaultOpen }: { value: Making; onChange: (m: Making) => void; code: boolean; defaultOpen: boolean }) {
   const { t } = useTranslation();

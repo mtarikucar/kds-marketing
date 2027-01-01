@@ -51,7 +51,7 @@ const quality = (maker: MakerAnswer | null) => [{ module_id: 'stock-count', name
 const checked = (ready: boolean): CheckResult => ({
   module_id: 'stock-count', ready, jeetas_own: false, problems: [],
   inspection: { rules: 1, at: '2027-01-01T10:00:00Z', passed: ready, checks: [
-    { id: 'joins_by_topic', criteria: 'architecture', asks: 'Can other modules be joined to it through topics?', verdict: ready ? 'passed' : 'failed', found: ready ? [] : ['it takes no topic and gives none'] },
+    { id: 'joins_by_topic', criteria: 'architecture', asks: 'Can other modules be joined to it through topics?', verdict: ready ? 'passed' : 'failed', found: ready ? [] : ['it takes no topic and gives none [consumes, produces]'] },
     { id: 'proven', criteria: 'method', asks: 'Does something show each of them?', verdict: 'look', found: ['Count the shelves: 12 were counted'] },
   ] },
 });
@@ -424,7 +424,7 @@ describe('ShowcasePage', () => {
     await userEvent.click(within(sheet).getByRole('button', { name: 'Send for review' }));
     await waitFor(() => expect(sent(calls, '/api/showcase/offers')?.body).toEqual({
       module_id: 'stock-count', title: 'Stok sayımı', summary: 'Rafları haftalık sayar.', pricing: { kind: 'quote' }, note: '', answers: { usability: said, fault_tolerance: said },
-      making: { problem: '', decisions: [{ asked: '', decided: '' }], stories: [{ wants: '', proof: '' }], out_of_scope: '', review: { rules: '', request: '' }, support: '', sources: '' },
+      making: { problem: '', decisions: [], stories: [], out_of_scope: '', review: { rules: '', request: '' }, support: '', sources: '' },
     }));
   });
 
@@ -437,6 +437,7 @@ describe('ShowcasePage', () => {
     const found = await sheet.findByRole('status', { name: 'Automatic inspection' });
     expect(found).toHaveTextContent('It cannot go to review yet');
     expect(found).toHaveTextContent('it takes no topic and gives none');
+    expect(found).not.toHaveTextContent('[');
     expect(sent(calls, '/api/showcase/check')?.body).toMatchObject({ module_id: 'stock-count', making: { problem: 'Shelves run empty' } });
     expect(sent(calls, '/api/showcase/offers')).toBeUndefined();
   });

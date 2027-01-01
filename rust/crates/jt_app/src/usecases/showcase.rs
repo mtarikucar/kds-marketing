@@ -1785,7 +1785,7 @@ pub async fn review(
             "not_inspected",
             "this version has not passed the automatic inspection, so it cannot be listed: read its \
              inspection, and refuse it with what it lacks. One that was not inspected yet is \
-             within some minutes, by itself",
+             inspected by itself: look again later",
         ));
     }
     version.state = if input.list {

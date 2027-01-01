@@ -10,13 +10,14 @@ use uuid::Uuid;
 
 use jt_tenancy::Permission;
 
+use super::jobs::JobReport;
 use super::knowledge::conflict;
 use super::modules::{self, Registry};
 use super::own_code::{self, Offered};
 use super::showcase::{
     MIN_PRICE_MINOR, OwnOut, gone, latest, listed_before, own_out, price, seller, speaks, text,
 };
-use super::showcase_gate::{self, RULES, Subject};
+use super::showcase_gate::{self, Subject};
 use super::{Deps, hash_token, invalid, ledger_entry, quality};
 use crate::ctx::Ctx;
 use crate::error::AppError;
@@ -101,8 +102,9 @@ struct Draft {
     digest: String,
     before: Option<Offer>,
     listed: Option<OfferVersion>,
-    /// The workspace's modules, this one with its answers as they go out; `true`: they changed.
-    registry: (Registry, bool),
+    /// The workspace's modules, this one with its answers as they go out.
+    registry: Registry,
+    answers_changed: bool,
 }
 
 impl Draft {
@@ -117,6 +119,26 @@ impl Draft {
         };
         showcase_gate::inspect(deps, of, ctx.now).await
     }
+}
+
+/// What only the person can say of a module with its own code, before it goes out.
+fn agreed(input: &OfferInput) -> Vec<AppError> {
+    let mut problems = Vec::new();
+    if !input.code_is_read {
+        problems.push(conflict(
+            "code_is_read",
+            "this module runs its own code, and whoever takes it can read that code: say so to \
+             the person and send code_is_read when they agree",
+        ));
+    }
+    if input.health_records.is_none() {
+        problems.push(conflict(
+            "health_records",
+            "say whether this module keeps records of people's health: ask the person and send \
+             health_records, true or false",
+        ));
+    }
+    problems
 }
 
 /// Puts together what `input` would send, under the business's lock.
@@ -156,22 +178,8 @@ async fn draft(
         Some(o) => (Some(o.packed), o.in_a_page),
         None => (None, None),
     };
-    if code.is_some() && !input.code_is_read {
-        problems.push(conflict(
-            "code_is_read",
-            "this module runs its own code, and whoever takes it can read that code: say so to \
-             the person and send code_is_read when they agree",
-        ));
-    }
     if let Some(code) = &mut code {
-        match input.health_records {
-            Some(kept) => code.health_records = kept,
-            None => problems.push(conflict(
-                "health_records",
-                "say whether this module keeps records of people's health: ask the person and send \
-                 health_records, true or false",
-            )),
-        }
+        code.health_records = input.health_records.unwrap_or(false);
     }
     let seller = repos.workspace().lock().await?;
     if matches!(input.pricing, Pricing::Price { .. }) && repos.showcase().payout().await?.is_none()
@@ -252,6 +260,13 @@ async fn draft(
             ));
         }
         let keeps = |p: &Package| p.code.as_ref().is_some_and(|c| c.health_records);
+        if let Some(code) = package
+            .code
+            .as_mut()
+            .filter(|_| input.health_records.is_none())
+        {
+            code.health_records = keeps(&last);
+        }
         if keeps(&last) && !keeps(&package) {
             return Err(conflict(
                 "keeps_health_records",
@@ -264,11 +279,11 @@ async fn draft(
     said.extend(std::mem::take(&mut package.blueprint.answers));
     said.extend(input.answers.clone());
     problems.extend(quality::problems(&said));
-    let mut changed = false;
+    let mut answers_changed = false;
     // Its own page here says what its buyers read.
     if let Some(m) = module.as_mut().filter(|m| m.blueprint.answers != said) {
         m.blueprint.answers.clone_from(&said);
-        changed = true;
+        answers_changed = true;
     }
     package.blueprint.answers = said;
     package.making = making;
@@ -285,7 +300,8 @@ async fn draft(
         digest,
         before,
         listed,
-        registry: (registry, changed),
+        registry,
+        answers_changed,
     })
 }
 
@@ -302,10 +318,15 @@ pub async fn offer(deps: &Deps, ctx: &Ctx, input: OfferInput) -> Result<OwnOut, 
     drop(repos);
     let inspection = looked_at.inspected(deps, ctx).await?;
     // Everything the offer lacks at once; nobody learns it one refusal at a time.
-    let mut problems = std::mem::take(&mut looked_at.problems);
+    let mut problems = match code {
+        Some(_) => agreed(&input),
+        None => vec![],
+    };
+    problems.append(&mut looked_at.problems);
     problems.extend(inspection.refusals());
     AppError::all_of(problems)?;
 
+    let code = own_code::offered(deps, ctx, &input.module_id).await?;
     let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
     let Draft {
         title,
@@ -316,7 +337,8 @@ pub async fn offer(deps: &Deps, ctx: &Ctx, input: OfferInput) -> Result<OwnOut, 
         digest,
         before,
         listed,
-        registry: (registry, answered),
+        registry,
+        answers_changed,
         ..
     } = draft(deps, repos.as_mut(), &input, code).await?;
     let version_of = |o: &Option<Offer>| o.as_ref().map(|o| (o.id, o.latest_version));
@@ -326,7 +348,7 @@ pub async fn offer(deps: &Deps, ctx: &Ctx, input: OfferInput) -> Result<OwnOut, 
             "the module or its offer changed while it was inspected: send it again",
         ));
     }
-    if answered {
+    if answers_changed {
         modules::save(
             repos.as_mut(),
             ctx,
@@ -440,8 +462,8 @@ pub async fn check(deps: &Deps, ctx: &Ctx, input: CheckInput) -> Result<CheckOut
         pricing: Pricing::Free,
         note: input.note,
         // What the person agrees to is asked when it is sent.
-        code_is_read: true,
-        health_records: input.health_records.or(Some(false)),
+        code_is_read: false,
+        health_records: input.health_records,
         answers: input.answers,
         making: input.making,
     };
@@ -458,32 +480,51 @@ pub async fn check(deps: &Deps, ctx: &Ctx, input: CheckInput) -> Result<CheckOut
 }
 
 /// Inspects what waits for the reviewer or is listed and was never held against the rules of
-/// today, a few at a time. Answers how many were, and how many could not be looked at. It takes
-/// nothing off the showcase: the reviewer reads what was found.
-pub async fn catch_up(deps: &Deps, now: OffsetDateTime) -> Result<(u64, u64), AppError> {
+/// today, a few at a time, and counts them in `report`. It takes nothing off the showcase: the
+/// reviewer reads what was found.
+pub async fn catch_up(deps: &Deps, now: OffsetDateTime, report: &mut JobReport) {
+    match uninspected(deps, now).await {
+        Ok(old) => {
+            for v in old {
+                let seen = again(deps, &v, now).await;
+                report.touched += 1;
+                report.changed += u64::from(seen.is_ok());
+                if let Err(e) = seen {
+                    not_looked_at(report, &e, Some(&v));
+                }
+            }
+        }
+        Err(e) => not_looked_at(report, &e, None),
+    }
+}
+
+fn not_looked_at(report: &mut JobReport, e: &AppError, of: Option<&OfferVersion>) {
+    report.failed += 1;
+    tracing::error!(
+        tags.module = crate::gate::CORE,
+        offer = ?of.map(|v| v.offer_id),
+        code = e.code.as_str(),
+        error = %e,
+        "the showcase's modules could not be inspected"
+    );
+}
+
+async fn uninspected(deps: &Deps, now: OffsetDateTime) -> Result<Vec<OfferVersion>, AppError> {
     let mut platform = deps.uow.platform().await?;
     let mut all = platform.showcase_pending().await?;
     all.extend(platform.showcase_listed().await?);
     drop(platform);
     let old = all.into_iter().map(|(_, v)| v);
-    let old = old.filter(|v| v.inspection.as_ref().is_none_or(|i| i.rules != RULES));
-    let (mut done, mut failed) = (0, 0);
-    for v in old.take(AT_ONCE) {
-        match again(deps, &v, now).await {
-            Ok(()) => done += 1,
-            Err(e) => {
-                failed += 1;
-                tracing::error!(
-                    tags.module = crate::gate::CORE,
-                    offer = %v.offer_id,
-                    code = e.code.as_str(),
-                    error = %e,
-                    "a module of the showcase could not be inspected"
-                );
-            }
-        }
+    let old = old.filter(|v| v.inspection.as_ref().is_none_or(|i| i.is_old(now)));
+    let mut old: Vec<OfferVersion> = old.collect();
+    // Each pass begins elsewhere, so that one that cannot be looked at holds up no other.
+    if !old.is_empty() {
+        let pass = now.unix_timestamp().unsigned_abs() / 600;
+        let first = usize::try_from(pass).unwrap_or(0) % old.len();
+        old.rotate_left(first);
     }
-    Ok((done, failed))
+    old.truncate(AT_ONCE);
+    Ok(old)
 }
 
 async fn again(deps: &Deps, v: &OfferVersion, now: OffsetDateTime) -> Result<(), AppError> {

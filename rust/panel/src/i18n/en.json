@@ -6686,11 +6686,7 @@
     "taken": "Kept for 30 days",
     "all": "Show all {{n}}",
     "rows": "{{n}} records",
-    "cause": {
-      "asked": "Kept by hand",
-      "nightly": "Daily",
-      "before_put_back": "Before going back"
-    },
+    "cause": { "asked": "Kept by hand", "nightly": "Daily", "before_put_back": "Before going back" },
     "putBack": "Go back",
     "putBackOf": "Go back to {{when}}",
     "ask": "Go back to this state?",
@@ -7113,7 +7109,7 @@
     "passes": "It passes the inspection",
     "fallsShort": "It cannot go to review yet",
     "passedOf": "{{n}} of {{of}} met",
-    "notInspected": "It is being inspected. This takes a few minutes.",
+    "notInspected": "It waits for its inspection, which runs by itself. Look again later.",
     "verdict": {
       "failed": "To put right first",
       "look": "For the reviewer to read",
