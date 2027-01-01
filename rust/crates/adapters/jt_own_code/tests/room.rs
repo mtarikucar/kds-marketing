@@ -794,6 +794,7 @@ fn the_box_stays_closed_and_ends() {
             "memory",
         ),
         ("return (function f() { return f() + 1; })()", "stack"),
+        ("throw null", "memory"),
         ("return fetch('https://example.com')", "fetch"),
         ("return process.env", "process"),
         (

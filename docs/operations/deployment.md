@@ -507,6 +507,25 @@ shows as text with no file; their kept bytes go with the file store's daily swee
 keeps, a day later at most. The other images and the documents of WhatsApp customers stay as they
 were.
 
+### Release note: module inspections 0112 (going back to the release before it)
+
+`0112_module_inspections` adds one column to `module_offer_versions`: what the automatic inspection
+found in an offered module. The release before refuses a database holding the migration
+(`VersionMissing`).
+
+To go back, after step 5's fence and recovery set, as the schema owner from a checkout of this
+release, in one transaction:
+
+```sql
+begin;
+\i rust/migrations/0112_module_inspections.down.sql
+delete from _sqlx_migrations where version = 112;
+commit;
+```
+
+Then switch `current` to the release before and start it once; its migrator sees 111 applied. What is
+lost: what the inspections found. They run again by themselves after the next upgrade.
+
 ### Release note: own fields 0111 (going back to the release before it)
 
 `0111_own_fields` adds two tables, the fields a business added to the modules' records and what the
