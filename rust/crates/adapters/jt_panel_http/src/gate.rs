@@ -21,6 +21,7 @@ use jt_app::catalog::{GateMode, StatusExemption, UseCase};
 use jt_app::error::AppError;
 use jt_app::gate::check_gate;
 use jt_app::usecases::auth::Principal;
+use jt_app::usecases::copies;
 use jt_tenancy::{WorkspaceId, WorkspaceStatus};
 
 use crate::bearer;
@@ -82,12 +83,29 @@ pub fn current_workspace(
         .ok_or_else(|| AppError::conflict("no current workspace"))
 }
 
+/// `CONFLICT` (`at_home`) for what runs the business itself, asked for from a copy of a module.
+fn done_here(principal: &Principal, uc: &UseCase) -> Result<(), AppError> {
+    let standing = principal
+        .current_workspace
+        .and_then(|ws| principal.memberships.iter().find(|m| m.workspace_id == ws));
+    match standing.and_then(|m| m.copy_of.as_deref()) {
+        Some(module) if !copies::served(module, uc) => Err(copies::at_home()),
+        _ => Ok(()),
+    }
+}
+
 /// Middleware: lets the request on to the handler, or answers the gate's structured error.
 pub async fn require_gate(State(route): State<RouteGate>, req: Request, next: Next) -> Response {
-    if !applies(&route.use_case) {
-        return next.run(req).await;
-    }
     let (mut parts, body) = req.into_parts();
+    if !applies(&route.use_case) {
+        // No session, or none that stands in a copy: the handler says what it needs.
+        if let Ok(Authed(principal)) = Authed::from_request_parts(&mut parts, &route.state).await
+            && let Err(err) = done_here(&principal, &route.use_case)
+        {
+            return ApiError::from(err).into_response();
+        }
+        return next.run(Request::from_parts(parts, body)).await;
+    }
     let checked = async {
         let (ws, status) = if bearer::takes_bearer_key(&route.use_case) {
             let ws = bearer::principal(&mut parts, &route.state)
@@ -97,6 +115,7 @@ pub async fn require_gate(State(route): State<RouteGate>, req: Request, next: Ne
             (ws, repos.workspace().get().await?.status)
         } else {
             let Authed(principal) = Authed::from_request_parts(&mut parts, &route.state).await?;
+            done_here(&principal, &route.use_case)?;
             current_workspace(&principal)?
         };
         check_gate(&route.use_case, status, route.state.gate.as_ref(), ws).await?;

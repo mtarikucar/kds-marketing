@@ -4,7 +4,7 @@
 use async_trait::async_trait;
 use jt_app::error::AppError;
 use jt_app::ports::setup::SetupState;
-use jt_app::ports::{GuideFacts, ModuleHold, WorkspaceRepo, WorkspaceRow};
+use jt_app::ports::{GuideFacts, ModuleHold, Room, WorkspaceRepo, WorkspaceRow};
 use jt_inbox::PersonId;
 use jt_tenancy::{Email, SystemRole, WorkspaceId, WorkspaceStatus};
 use sqlx::PgConnection;
@@ -22,6 +22,17 @@ struct WorkspaceRecord {
     slug: String,
     status: String,
     created_at: OffsetDateTime,
+    parent_id: Option<Uuid>,
+    module_id: Option<String>,
+    business_name: Option<String>,
+    closed_at: Option<OffsetDateTime>,
+}
+
+/// The columns of [`WorkspaceRecord`].
+macro_rules! columns {
+    () => {
+        "id, name, slug, status, created_at, parent_id, module_id, business_name, closed_at"
+    };
 }
 
 impl WorkspaceRecord {
@@ -32,6 +43,16 @@ impl WorkspaceRecord {
             slug: self.slug,
             status: stored(WorkspaceStatus::parse(&self.status), "workspaces.status")?,
             created_at: self.created_at,
+            room: self
+                .parent_id
+                .zip(self.module_id)
+                .zip(self.business_name)
+                .map(|((parent, module_id), business_name)| Room {
+                    parent_id: WorkspaceId(parent),
+                    module_id,
+                    business_name,
+                    closed_at: self.closed_at,
+                }),
         })
     }
 }
@@ -68,7 +89,11 @@ pub(crate) async fn create(
 pub(crate) async fn list(tx: &mut PlatformTx<'_>) -> Result<Vec<WorkspaceRow>, AppError> {
     let records: Vec<WorkspaceRecord> = sqlx::query_as(
         // archtest: platform-wide
-        "select id, name, slug, status, created_at from workspaces order by created_at, id",
+        concat!(
+            "select ",
+            columns!(),
+            " from workspaces order by created_at, id"
+        ),
     )
     .fetch_all(tx.conn())
     .await
@@ -82,7 +107,7 @@ pub(crate) async fn get(
 ) -> Result<Option<WorkspaceRow>, AppError> {
     let record: Option<WorkspaceRecord> = sqlx::query_as(
         // archtest: platform-wide
-        "select id, name, slug, status, created_at from workspaces where id = $1",
+        concat!("select ", columns!(), " from workspaces where id = $1"),
     )
     .bind(ws.as_uuid())
     .fetch_optional(tx.conn())
@@ -97,9 +122,11 @@ pub(crate) async fn lock(
     conn: &mut sqlx::PgConnection,
     ws: WorkspaceId,
 ) -> Result<WorkspaceRow, AppError> {
-    let row: Option<WorkspaceRecord> = sqlx::query_as(
-        "select id,name,slug,status,created_at from workspaces where id=$1 for no key update",
-    )
+    let row: Option<WorkspaceRecord> = sqlx::query_as(concat!(
+        "select ",
+        columns!(),
+        " from workspaces where id = $1 for no key update"
+    ))
     .bind(ws.as_uuid())
     .fetch_optional(conn)
     .await
@@ -131,12 +158,15 @@ pub(crate) async fn set_status(
         .map_err(|e| map_sqlx(e, "status audit time"))?;
     let entry =
         jt_app::usecases::billing::schema::status_entry(ws, row.status, status, reason, by, at)?;
-    sqlx::query("update workspaces set status=$2 where id=$1")
-        .bind(ws.as_uuid())
-        .bind(status.key())
-        .execute(&mut *conn)
-        .await
-        .map_err(|e| map_sqlx(e, "set workspace status"))?;
+    // The rooms standing under it are paid for, stopped and started with it.
+    sqlx::query(
+        "update workspaces set status=$2 where id=$1 or (parent_id=$1 and closed_at is null)",
+    )
+    .bind(ws.as_uuid())
+    .bind(status.key())
+    .execute(&mut *conn)
+    .await
+    .map_err(|e| map_sqlx(e, "set workspace status"))?;
     super::ledger::insert(conn, &entry).await?;
     Ok(())
 }
@@ -151,7 +181,7 @@ pub(crate) async fn owner_email(
         "select u.email from memberships m \
          join roles r on r.id = m.role_id and r.workspace_id = m.workspace_id \
          join users u on u.id = m.user_id \
-         where m.workspace_id = $1 and m.status = 'active' and r.is_system and r.key = $2 \
+         where m.workspace_id = home_of($1) and m.status = 'active' and r.is_system and r.key = $2 \
          order by m.created_at, m.id limit 1",
     )
     .bind(ws.as_uuid())
@@ -397,9 +427,11 @@ impl WorkspaceRepo for PgTenantRepos {
 
     async fn get(&mut self) -> Result<WorkspaceRow, AppError> {
         let ws = self.workspace_id();
-        let record: Option<WorkspaceRecord> = sqlx::query_as(
-            "select id, name, slug, status, created_at from workspaces where id = $1",
-        )
+        let record: Option<WorkspaceRecord> = sqlx::query_as(concat!(
+            "select ",
+            columns!(),
+            " from workspaces where id = $1"
+        ))
         .bind(ws.as_uuid())
         .fetch_optional(self.tx.conn())
         .await
@@ -407,5 +439,95 @@ impl WorkspaceRepo for PgTenantRepos {
         record
             .ok_or_else(|| AppError::not_found("no such workspace"))?
             .into_row()
+    }
+
+    async fn rooms(
+        &mut self,
+        module: Option<&str>,
+        after: Option<WorkspaceId>,
+        limit: u32,
+    ) -> Result<Vec<WorkspaceRow>, AppError> {
+        let records: Vec<WorkspaceRecord> = sqlx::query_as(concat!(
+            "select ",
+            columns!(),
+            " from workspaces w where parent_id = $1 and ($2::text is null or module_id = $2) \
+             and ($3::uuid is null or (created_at, id) > \
+                 (select a.created_at, a.id from workspaces a where a.id = $3)) \
+             order by created_at, id limit $4"
+        ))
+        .bind(self.workspace_id().as_uuid())
+        .bind(module)
+        .bind(after.map(|ws| ws.as_uuid()))
+        .bind(i64::from(limit))
+        .fetch_all(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "list the rooms of a workspace"))?;
+        records.into_iter().map(WorkspaceRecord::into_row).collect()
+    }
+
+    async fn room(&mut self, slug: &str) -> Result<Option<WorkspaceRow>, AppError> {
+        let record: Option<WorkspaceRecord> = sqlx::query_as(concat!(
+            "select ",
+            columns!(),
+            " from workspaces where parent_id = $1 and slug = $2"
+        ))
+        .bind(self.workspace_id().as_uuid())
+        .bind(slug)
+        .fetch_optional(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "find a room"))?;
+        record.map(WorkspaceRecord::into_row).transpose()
+    }
+
+    async fn rooms_opened_since(&mut self, since: OffsetDateTime) -> Result<i64, AppError> {
+        sqlx::query_scalar(
+            "select count(*) from workspaces where parent_id = $1 and created_at >= $2",
+        )
+        .bind(self.workspace_id().as_uuid())
+        .bind(since)
+        .fetch_one(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "count the rooms opened"))
+    }
+
+    async fn save_room(&mut self, row: &WorkspaceRow) -> Result<(), AppError> {
+        super::same_workspace(self.workspace_id(), row.id)?;
+        let room = row
+            .room
+            .as_ref()
+            .ok_or_else(|| AppError::internal("a room stands under a workspace"))?;
+        sqlx::query(
+            "insert into workspaces (id, name, slug, status, created_at, parent_id, module_id, \
+             closed_at, business_name) values ($1, $2, $3, $4, $5, $6, $7, $8, $9) \
+             on conflict (id) do update set name = $2, status = $4, closed_at = $8, \
+             business_name = $9 where workspaces.id = $1",
+        )
+        .bind(row.id.as_uuid())
+        .bind(&row.name)
+        .bind(&row.slug)
+        .bind(row.status.key())
+        .bind(row.created_at)
+        .bind(room.parent_id.as_uuid())
+        .bind(&room.module_id)
+        .bind(room.closed_at)
+        .bind(&room.business_name)
+        .execute(self.tx.conn())
+        .await
+        .map_err(|e| {
+            let constraint = e.as_database_error().and_then(|d| d.constraint());
+            if constraint == Some(super::capabilities::BUSINESS_ACCOUNT) {
+                // Put back, its accounts stand in the business again.
+                return AppError {
+                    details: serde_json::json!({
+                        "reason": "account_held",
+                        "next": "one of this copy's accounts was connected elsewhere in the \
+                                 business meanwhile: retire that capability, then put the copy back",
+                    }),
+                    ..AppError::conflict("an account of this copy is connected elsewhere")
+                };
+            }
+            map_sqlx(e, "save a room")
+        })?;
+        Ok(())
     }
 }

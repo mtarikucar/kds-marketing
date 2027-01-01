@@ -86,6 +86,7 @@ fn mcp_only_use_cases_have_no_panel_route() {
             "inbox.comment_rules.due",
             "inbox.community.check",
             "inbox.ad_share.record",
+            "modules.copy_do",
             "agents.seat",
             "strategy.frame_apply",
             "strategy.note_claim",
@@ -482,6 +483,7 @@ fn catalog_is_the_release_table() {
         ("modules.pin", Some("jeeta_modules_pin"), Some(("PUT", "/api/workspace/pins")), false, Risk::Write),
         ("modules.remove", Some("jeeta_modules_remove"), Some(("DELETE", "/api/workspace/modules/{module_id}")), false, Risk::Write),
         ("modules.copy_save", Some("jeeta_modules_copy_save"), Some(("POST", "/api/workspace/modules/{module_id}/copies")), false, Risk::Write),
+        ("modules.copies", Some("jeeta_modules_copies"), Some(("GET", "/api/workspace/copies")), false, Risk::Read),
         ("modules.snapshots", Some("jeeta_modules_snapshots"), Some(("GET", "/api/workspace/modules/{module_id}/snapshots")), false, Risk::Read),
         ("modules.snapshot_take", Some("jeeta_modules_snapshot_take"), Some(("POST", "/api/workspace/modules/{module_id}/snapshots")), false, Risk::Write),
         ("modules.snapshot_check", Some("jeeta_modules_snapshot_check"), Some(("GET", "/api/workspace/snapshots/{snapshot_id}")), false, Risk::Read),
@@ -491,6 +493,8 @@ fn catalog_is_the_release_table() {
         ("modules.put_back", None, Some(("PUT", "/api/workspace/snapshots/{snapshot_id}")), true, Risk::Write),
         ("modules.records_read", None, Some(("GET", "/api/workspace/modules/{module_id}/records")), true, Risk::Read),
         ("modules.copy_remove", Some("jeeta_modules_copy_remove"), Some(("DELETE", "/api/workspace/copies/{copy_id}")), false, Risk::Write),
+        ("modules.copy_restore", Some("jeeta_modules_copy_restore"), Some(("PUT", "/api/workspace/copies/{copy_id}")), false, Risk::Write),
+        ("modules.copy_do", Some("jeeta_modules_copy_do"), None, false, Risk::Destructive),
         ("code.list", Some("jeeta_code_list"), Some(("GET", "/api/code")), false, Risk::Read),
         ("code.state", Some("jeeta_code_state"), Some(("GET", "/api/code/state")), false, Risk::Read),
         ("code.guide", Some("jeeta_code_guide"), Some(("GET", "/api/code/guide")), false, Risk::Read),
@@ -801,7 +805,7 @@ fn catalog_is_the_release_table() {
         ("panel.do", Some("jeeta_panel_do"), None, false, Risk::Destructive),
     ];
     assert_eq!(rows, expected);
-    assert_eq!(CATALOG.len(), 574);
+    assert_eq!(CATALOG.len(), 577);
     for uc in CATALOG {
         assert_eq!(uc.gate, if ["ads.campaign_update", "ads.campaign_propose", "ads.campaign_approve", "ads.plan_submit", "ads.campaign_move", "ads.campaign_resume"].contains(&uc.id) || uc.id == "content.area_deliver" || uc.id == "content.delivery_accept" || uc.id == "content.own_make" || uc.id == "social.version_schedule" || uc.id == "social.post_plan" || uc.id == "social.time_check" || uc.id == "social.post_check" || uc.id == "inbox.send" || (uc.id.starts_with("studio.") && !["studio.brake", "studio.ledger", "studio.ledger_export", "studio.posting_policy_set"].contains(&uc.id) && !STUDIO_LIBRARY.contains(&uc.id)) || (uc.id.starts_with("calls.") && !["calls.policy_get", "calls.end", "calls.transfer"].contains(&uc.id) && !uc.id.starts_with("calls.bridge.") && !uc.id.starts_with("calls.line_")) || (uc.id.starts_with("prospects.") && !jt_app::catalog::OBJECTION_USE_CASES.contains(&uc.id)) || uc.id.starts_with("research.") || uc.id.starts_with("distribution.") || (uc.id.starts_with("outreach.") && !["outreach.campaigns_control", "outreach.enrollments_stop"].contains(&uc.id)) { GateMode::Gated } else { GateMode::Exempt }, "{}", uc.id);
     }

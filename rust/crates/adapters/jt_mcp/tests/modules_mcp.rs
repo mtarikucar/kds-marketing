@@ -7,7 +7,7 @@ fn module_tools_are_discoverable_with_strict_schemas_and_explicit_permissions() 
         .into_iter()
         .filter(|tool| tool.name.starts_with("jeeta_modules_"))
         .collect();
-    assert_eq!(tools.len(), 13);
+    assert_eq!(tools.len(), 16);
     for tool in tools {
         assert_eq!(
             tool.permissions,
@@ -18,6 +18,8 @@ fn module_tools_are_discoverable_with_strict_schemas_and_explicit_permissions() 
                         | "jeeta_modules_guide"
                         | "jeeta_modules_quality"
                         | "jeeta_modules_versions"
+                        | "jeeta_modules_copies"
+                        | "jeeta_modules_copy_do"
                 ) {
                     Permission::WorkspaceRead
                 } else {

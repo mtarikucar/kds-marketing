@@ -1223,6 +1223,7 @@ async fn user_bundle_registers_a_workspace_in_one_transaction() {
             workspace_status: WorkspaceStatus::PendingPayment,
             role_key: "owner".into(),
             permissions: SystemRole::Owner.permissions(),
+            copy_of: None,
         }]
     );
     // A taken slug is CONFLICT and does not poison the transaction.
@@ -1686,6 +1687,7 @@ async fn agent_wakes_round_trip_keep_the_token_apart_and_are_found_when_due() {
         first_at: T0,
         last_at: T0,
         reasons: vec![WakeReason::ContentRevision],
+        copies: Vec::new(),
         caused_by: vec![owner],
         manual: false,
         failures: 0,
@@ -1711,6 +1713,33 @@ async fn agent_wakes_round_trip_keep_the_token_apart_and_are_found_when_due() {
     assert_eq!(
         t.agent_connections().wake_sealed(key.id).await.unwrap(),
         Some(b"sealed-bytes".to_vec())
+    );
+    drop(t);
+    // A copy of a module opened by the business reads and asks for the same wake.
+    let room = WorkspaceId::new_v7();
+    let mut tx = TenantTx::begin(&db.pool, room).await.unwrap();
+    sqlx::query(
+        "insert into workspaces (id, name, slug, status, parent_id, module_id, business_name) \
+         values ($1, 'acme-second', 'acme-second', 'active', $2, 'content', 'acme')",
+    )
+    .bind(room.as_uuid())
+    .bind(ws.as_uuid())
+    .execute(tx.conn())
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let mut t = uow.tenant(room).await.unwrap();
+    assert_eq!(
+        t.agent_connections().wake_lock(key.id).await.unwrap(),
+        Some(row.clone())
+    );
+    row.pending.as_mut().unwrap().copies = vec!["acme-second".into()];
+    t.agent_connections().wake_save(row.clone()).await.unwrap();
+    t.commit().await.unwrap();
+    let mut t = uow.tenant(ws).await.unwrap();
+    assert_eq!(
+        t.agent_connections().wakes().await.unwrap(),
+        vec![row.clone()]
     );
     // The document never holds the sealed bytes.
     drop(t);

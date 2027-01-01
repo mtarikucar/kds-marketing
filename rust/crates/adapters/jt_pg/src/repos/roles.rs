@@ -90,7 +90,7 @@ impl RoleRepo for PgTenantRepos {
         let ws = self.workspace_id();
         let records: Vec<RoleRecord> = sqlx::query_as(
             "select id, key, name, permissions, is_system from roles \
-             where workspace_id = $1 order by id",
+             where workspace_id = home_of($1) order by id",
         )
         .bind(ws.as_uuid())
         .fetch_all(self.tx.conn())
@@ -103,7 +103,7 @@ impl RoleRepo for PgTenantRepos {
         let ws = self.workspace_id();
         let record: Option<RoleRecord> = sqlx::query_as(
             "select id, key, name, permissions, is_system from roles \
-             where workspace_id = $1 and key = $2",
+             where workspace_id = home_of($1) and key = $2",
         )
         .bind(ws.as_uuid())
         .bind(key)
@@ -117,7 +117,7 @@ impl RoleRepo for PgTenantRepos {
         let ws = self.workspace_id();
         let record: Option<RoleRecord> = sqlx::query_as(
             "select id, key, name, permissions, is_system from roles \
-             where workspace_id = $1 and id = $2",
+             where workspace_id = home_of($1) and id = $2",
         )
         .bind(ws.as_uuid())
         .bind(id.as_uuid())

@@ -305,7 +305,7 @@ pub async fn plan_page(
     let (ctx, may_approve) = holder(d, gate, "plan.page", token).await?;
     let business = {
         let mut r = d.uow.tenant(ctx.workspace_id).await?;
-        r.workspace().get().await?.name
+        r.workspace().get().await?.business()
     };
     let mut items = Vec::new();
     let mut cursor = None;
@@ -317,7 +317,6 @@ pub async fn plan_page(
                 filter: None,
                 cursor,
                 limit: Some(ROWS_PER_READ),
-                module_id: None,
             },
         )
         .await?;

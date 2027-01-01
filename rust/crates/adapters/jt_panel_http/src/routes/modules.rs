@@ -7,7 +7,7 @@ use crate::{
 };
 use axum::{Json, extract::State};
 use jt_app::ports::{own_code::Records, snapshots::Snapshot};
-use jt_app::usecases::copies;
+use jt_app::usecases::copies::{self, CopiesOut, CopyOut, ListInput, RestoreInput, SaveInput};
 use jt_app::usecases::guide::{self, CloseInput, GuideOut};
 use jt_app::usecases::modules::{self, InstallInput, ModulesOut, PinInput, UpdateInput};
 use jt_app::usecases::quality;
@@ -83,17 +83,30 @@ pub async fn copy_save(
     State(s): State<AppState>,
     WorkspaceCtx(c): WorkspaceCtx,
     ApiPath(id): ApiPath<String>,
-    ApiJson(body): ApiJson<copies::SaveInput>,
-) -> Result<Json<ModulesOut>, ApiError> {
-    Ok(Json(
-        copies::save(&s.deps, &c, &id, body, Default::default()).await?,
-    ))
+    ApiJson(body): ApiJson<SaveInput>,
+) -> Result<Json<CopyOut>, ApiError> {
+    Ok(Json(copies::save(&s.deps, &c, &id, body).await?))
+}
+pub async fn copies(
+    State(s): State<AppState>,
+    WorkspaceCtx(c): WorkspaceCtx,
+    ApiQuery(q): ApiQuery<ListInput>,
+) -> Result<Json<CopiesOut>, ApiError> {
+    Ok(Json(copies::list(&s.deps, &c, q).await?))
+}
+pub async fn copy_restore(
+    State(s): State<AppState>,
+    WorkspaceCtx(c): WorkspaceCtx,
+    ApiPath(id): ApiPath<String>,
+    ApiJson(body): ApiJson<RestoreInput>,
+) -> Result<Json<CopyOut>, ApiError> {
+    Ok(Json(copies::restore(&s.deps, &c, &id, body).await?))
 }
 pub async fn copy_remove(
     State(s): State<AppState>,
     WorkspaceCtx(c): WorkspaceCtx,
     ApiPath(id): ApiPath<String>,
-) -> Result<Json<ModulesOut>, ApiError> {
+) -> Result<Json<CopyOut>, ApiError> {
     Ok(Json(copies::remove(&s.deps, &c, &id).await?))
 }
 pub async fn snapshots(

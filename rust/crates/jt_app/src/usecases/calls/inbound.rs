@@ -413,7 +413,7 @@ pub(crate) async fn rang(
         },
     };
     let taken = !plan.opening.is_empty();
-    let business = r.workspace().get().await?.name;
+    let business = r.workspace().get().await?.business();
     let script = super::dial_script(&policy, &plan.hotwords, &business);
     let recording = if taken && pbx_policy_of(bridge).recording_allowed && policy.may_record() {
         RecordingState::Pending

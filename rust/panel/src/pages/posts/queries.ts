@@ -21,11 +21,11 @@ function useWorkspace() {
  * The counts, the special days, the composer's state and the brake come with every page; the
  * first page's are the page's.
  */
-export function usePosts(filter: PostsFilter | undefined, enabled = true, calendar?: string) {
+export function usePosts(filter: PostsFilter | undefined, enabled = true) {
   const workspace = useWorkspace();
   return useInfiniteQuery({
-    queryKey: [...POSTS_KEY, workspace, 'list', filter ?? 'all', calendar ?? 'all'],
-    queryFn: ({ pageParam }) => postsRead({ filter, cursor: pageParam, module_id: calendar }),
+    queryKey: [...POSTS_KEY, workspace, 'list', filter ?? 'all'],
+    queryFn: ({ pageParam }) => postsRead({ filter, cursor: pageParam }),
     initialPageParam: null as string | null,
     getNextPageParam: (last: PostsOut) => last.next_cursor ?? undefined,
     enabled: enabled && !!workspace,

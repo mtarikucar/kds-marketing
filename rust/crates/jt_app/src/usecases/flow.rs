@@ -1276,23 +1276,13 @@ pub(crate) async fn assigned(
     if !own && !super::seats::works(&m, agent, key) {
         super::seats::release_absent(repos, [&mut m], ctx.now).await?;
     }
-    if super::seats::works(&m, agent, key) {
-        return Ok(());
+    match super::seats::works(&m, agent, key) {
+        false => Err(AppError {
+            details: json!({"reason":"module_not_assigned","module":m.blueprint.id}),
+            ..AppError::forbidden("this agent is not assigned to the module")
+        }),
+        true => Ok(()),
     }
-    // Whoever sits on a copy of the module works its records too.
-    let standing = modules::load(repos).await?.all_standing();
-    let on_a_copy = standing.iter().any(|(id, c)| {
-        super::copies::is_copy(id)
-            && c.blueprint.id == m.blueprint.id
-            && super::seats::seated(c, agent, key)
-    });
-    if on_a_copy {
-        return Ok(());
-    }
-    Err(AppError {
-        details: json!({"reason":"module_not_assigned","module":m.blueprint.id}),
-        ..AppError::forbidden("this agent is not assigned to the module")
-    })
 }
 
 /// A module's inbox, what it produced, or what it marked. Needs `workspace.read`.

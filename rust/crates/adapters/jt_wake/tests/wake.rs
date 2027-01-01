@@ -122,6 +122,7 @@ async fn a_webhook_to_a_private_or_plain_http_host_is_never_sent() {
         workspace_id: WorkspaceId::new_v7(),
         agent_id: ApiKeyId::new_v7(),
         reasons: vec![WakeReason::MaterialUploaded],
+        copies: Vec::new(),
         at: time::OffsetDateTime::UNIX_EPOCH,
     };
     for url in [

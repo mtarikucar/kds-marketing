@@ -11,7 +11,6 @@ fn query() -> StudioQuery {
         lane: None,
         from: jt_testkit::fakes::FIXED_NOW - Duration::days(1),
         until: jt_testkit::fakes::FIXED_NOW + Duration::days(7),
-        module_id: None,
     }
 }
 fn filter() -> StudioLedgerQuery {

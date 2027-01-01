@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useState } from 'react';
+import { Fragment, Suspense, useEffect, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   BellRing,
@@ -56,11 +56,12 @@ import {
   toast,
   PageFrameContext,
 } from '@/components/ui';
-import { can, currentMembership } from '@/lib/roles';
+import { businesses, can, currentMembership, homeMembership } from '@/lib/roles';
 import { ownAt, useOwnCode, useOwnCodeState } from '@/lib/ownCode';
 import { useOwnWords } from '@/pages/own/words';
 import { TourButton, TourProvider } from '@/tour/TourProvider';
 import { Brand } from './Brand';
+import { Copies } from './Copies';
 import { Jump, JumpButton, type JumpTo } from './Jump';
 import { MODULE_ICONS, PlaceContext, elsewhereWords, pageIcon, waitingWords, type Place } from './place';
 import { ReleaseLine, ReleaseNews, useReleaseNews } from './ReleaseLine';
@@ -112,6 +113,9 @@ const SETTINGS = [
   ['/budget', 'nav.budget', Wallet],
   ['/setup', 'nav.setup', ClipboardCheck],
 ] as const;
+
+/** Those of them a copy of a module has of its own. */
+const IN_A_COPY: string[] = ['/capabilities', '/budget'];
 
 /** The menu's entries; `collapsed` draws icons only (the label stays for screen readers and as a tooltip). */
 function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; collapsed?: boolean }) {
@@ -203,12 +207,18 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
     setByHand(true);
     pin.mutate([...pinned.filter((id) => !item.ids.includes(id)), ...(on ? item.ids.slice(0, 1) : [])]);
   };
-  const moduleRow = (item: NavItem & { ids: string[] }) => {
+  // In a copy of a module: the way back stays in sight, and what runs the business is not offered.
+  const copyOf = currentMembership(me)?.copy_of;
+  const moduleRow = (item: NavItem & { ids: string[] }) => <Fragment key={item.to}>
+    {entry(item)}
+    {!collapsed && (copyOf ? item.ids.includes(copyOf) : isHere(item.to, item.ids)) && <Copies moduleId={copyOf ?? item.ids[0]} name={item.label} path={item.to} onNavigate={onNavigate} />}
+  </Fragment>;
+  const entry = (item: NavItem & { ids: string[] }) => {
     if (!open || collapsed || !canPin) return link(item);
     const on = shown.includes(item);
     const words = t(on ? 'place.unpin' : 'place.pin', { name: item.label });
     return (
-      <div key={item.to} className="flex min-w-0 items-center gap-0.5">
+      <div className="flex min-w-0 items-center gap-0.5">
         <div className="min-w-0 flex-1">{link(item)}</div>
         <button type="button" aria-label={words} title={words} disabled={pin.isPending} onClick={() => move(item, !on)}
           className="flex h-11 w-9 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-surface-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 md:h-8 md:w-8 touch:min-h-11">
@@ -220,11 +230,12 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
   // What waits in the modules out of sight stays in sight; a module not ready yet says so itself.
   const restWaits = open ? '' : waitsIn(rest.filter((i) => !i.locked && !i.way).flatMap((i) => i.ids));
   const proposals = ownState?.waiting.length ?? 0;
-  const inSettings = SETTINGS.some(([to]) => isHere(to));
+  const settings = SETTINGS.filter(([to]) => !copyOf || IN_A_COPY.includes(to));
+  const inSettings = settings.some(([to]) => isHere(to));
   return <>
     <div className="space-y-0.5">
       {link({ to: '/', label: t('nav.flow'), Icon: Workflow })}
-      {link({ to: '/showcase', label: t('nav.showcase'), Icon: Store, waiting: proposals ? fill(ownWords.proposals, { n: proposals }) : '' })}
+      {!copyOf && link({ to: '/showcase', label: t('nav.showcase'), Icon: Store, waiting: proposals ? fill(ownWords.proposals, { n: proposals }) : '' })}
     </div>
     <div className="space-y-0.5">
       {collapsed ? <div className="mx-2 border-t border-border pt-3" /> : <p className="px-2.5 pb-1 text-xs font-medium text-muted-foreground">{t('place.modules')}</p>}
@@ -245,7 +256,7 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
       <DropdownMenu>
         <DropdownMenuTrigger asChild><button type="button" title={collapsed ? t('nav.settings') : undefined} className={linkClass(inSettings)}>{rowBody({ label: t('nav.settings'), Icon: Settings })}</button></DropdownMenuTrigger>
         <DropdownMenuContent side="top" align="start" className="min-w-[13rem]">
-          {SETTINGS.map(([to, label, Icon]) => (
+          {settings.map(([to, label, Icon]) => (
             <DropdownMenuItem key={to} asChild>
               <Link to={to} onClick={onNavigate} aria-current={pathname === to ? 'page' : undefined}><Icon className="h-4 w-4 text-muted-foreground" aria-hidden="true" />{t(label)}</Link>
             </DropdownMenuItem>
@@ -260,13 +271,14 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
 function Businesses({ me, collapsed = false }: { me: MeOut; collapsed?: boolean }) {
   const { t } = useTranslation();
   const switching = useSwitchWorkspace();
-  if (me.memberships.length < 2) return null;
+  const mine = businesses(me);
+  if (mine.length < 2) return null;
   if (!collapsed) return <WorkspaceSwitcher me={me} />;
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild><Button variant="ghost" size="sm" disabled={switching.isPending} className="mx-auto flex h-9 w-9 px-0" aria-label={t('shell.switchWorkspace')} title={currentMembership(me)?.workspace_name ?? t('shell.switchWorkspace')}><Building2 className="h-4 w-4" aria-hidden="true" /></Button></DropdownMenuTrigger>
+      <DropdownMenuTrigger asChild><Button variant="ghost" size="sm" disabled={switching.isPending} className="mx-auto flex h-9 w-9 px-0" aria-label={t('shell.switchWorkspace')} title={homeMembership(me)?.workspace_name ?? t('shell.switchWorkspace')}><Building2 className="h-4 w-4" aria-hidden="true" /></Button></DropdownMenuTrigger>
       <DropdownMenuContent side="right" align="start" className="min-w-[13rem]">
-        {me.memberships.map((m) => <DropdownMenuItem key={m.workspace_id} aria-current={m.workspace_id === me.current_workspace || undefined} className={cn(m.workspace_id === me.current_workspace && 'font-semibold')} onSelect={() => m.workspace_id !== me.current_workspace && switching.mutate(m.workspace_id)}>{m.workspace_name}</DropdownMenuItem>)}
+        {mine.map((m) => <DropdownMenuItem key={m.workspace_id} aria-current={m === homeMembership(me) || undefined} className={cn(m === homeMembership(me) && 'font-semibold')} onSelect={() => m.workspace_id !== me.current_workspace && switching.mutate(m.workspace_id)}>{m.workspace_name}</DropdownMenuItem>)}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -275,11 +287,12 @@ function Businesses({ me, collapsed = false }: { me: MeOut; collapsed?: boolean 
 function WorkspaceSwitcher({ me }: { me: MeOut }) {
   const { t } = useTranslation();
   const switching = useSwitchWorkspace();
-  const current = currentMembership(me);
+  const mine = businesses(me);
+  const current = homeMembership(me);
   // A choice is offered whenever there is one to make: several workspaces, or memberships but no
   // current workspace (e.g. after accepting an invitation while signed in elsewhere), which would
   // otherwise leave the user with nothing to open.
-  const canChoose = me.memberships.length > 1 || (current == null && me.memberships.length > 0);
+  const canChoose = mine.length > 1 || (current == null && mine.length > 0);
 
   if (!canChoose) {
     return (
@@ -298,7 +311,7 @@ function WorkspaceSwitcher({ me }: { me: MeOut }) {
         <SelectValue placeholder={t('shell.noWorkspace')} />
       </SelectTrigger>
       <SelectContent>
-        {me.memberships.map((m) => (
+        {mine.map((m) => (
           <SelectItem key={m.workspace_id} value={m.workspace_id}>
             {m.workspace_name}
           </SelectItem>
@@ -427,14 +440,14 @@ export function Shell() {
             <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface-muted text-sm font-semibold">{me.display_name.trim().slice(0, 1).toLocaleUpperCase()}</span>
             <div className={collapsed ? 'sr-only' : 'min-w-0 flex-1'}>
               <p className="truncate text-sm font-medium leading-5">{me.display_name}</p>
-              <p className="truncate text-xs text-muted-foreground" title={me.email}>{me.memberships.length > 1 ? me.email : current?.workspace_name ?? me.email}</p>
+              <p className="truncate text-xs text-muted-foreground" title={me.email}>{businesses(me).length > 1 ? me.email : homeMembership(me)?.workspace_name ?? me.email}</p>
             </div>
             <TourButton className="h-8 w-8 min-h-0 min-w-0" />
             <DropdownMenu>
               <DropdownMenuTrigger asChild><Button variant="ghost" size="sm" className="h-8 w-8 px-0 touch:min-w-11" aria-label={t('shell.account')}><MoreHorizontal className="h-4 w-4" aria-hidden="true" /></Button></DropdownMenuTrigger>
               <DropdownMenuContent align="end" side="top" className="min-w-[14rem]">
                 {current && <div className="flex items-center justify-between px-2 py-1.5"><span className="text-sm">{t('shell.workspace')}</span><WorkspaceStatusBadge status={current.workspace_status} /></div>}
-                {collapsed && me.memberships.length > 1 && <div className="px-1 pb-1"><WorkspaceSwitcher me={me} /></div>}
+                {collapsed && businesses(me).length > 1 && <div className="px-1 pb-1"><WorkspaceSwitcher me={me} /></div>}
                 <div className="flex items-center justify-between px-1 py-1"><ThemeToggle /></div>
                 <DropdownMenuItem onSelect={toggleSidebar}>{collapsed ? <PanelLeftOpen className="h-4 w-4" aria-hidden="true" /> : <PanelLeftClose className="h-4 w-4" aria-hidden="true" />}{t(collapsed ? 'nav.expand' : 'nav.collapse')}</DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => signOut.mutate()}><LogOut className="h-4 w-4" aria-hidden="true" />{t('shell.logout')}</DropdownMenuItem>

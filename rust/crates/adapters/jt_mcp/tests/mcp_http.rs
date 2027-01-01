@@ -750,6 +750,8 @@ async fn tools_list_hides_tools_the_key_cannot_use() {
         "jeeta_flow_job_cancel",
         "jeeta_flow_service_provide",
         "jeeta_modules_versions",
+        "jeeta_modules_copies",
+        "jeeta_modules_copy_do",
     ]
     .into_iter()
     .map(str::to_owned)
@@ -1730,7 +1732,7 @@ async fn stdio_transport_serves_the_same_handler_for_a_fixed_principal() {
         .expect("the client initialises over the pipe");
 
     let tools = client.list_all_tools().await.unwrap();
-    assert_eq!(tools.len(), 53, "only the workspace.read tools");
+    assert_eq!(tools.len(), 55, "only the workspace.read tools");
     let me = ok(&call(&client, "jeeta_agent_whoami", json!({})).await);
     assert_eq!(me["permissions"], json!(["workspace.read"]));
     let listed = agents::list(&w.deps, &w.owner_ctx(w.a)).await.unwrap();
@@ -1828,74 +1830,6 @@ async fn a_module_has_its_own_address_with_its_tools_under_its_name() {
     // A module the workspace does not have has no address.
     let nobody = connect(&format!("{url}/m/no-such-module"), &key.plaintext, "camera").await;
     assert!(nobody.list_all_tools().await.is_err());
-}
-
-/// A second calendar has an address of its own: an agent there reads and touches that calendar's
-/// accounts only, one at the calendar's address no longer sees them, and without an address both
-/// are read together.
-#[tokio::test]
-async fn a_second_calendar_has_its_own_address() {
-    use jt_app::usecases::modules::{self, InstallInput};
-    let w = World::new().await;
-    let blueprint = InstallInput { blueprint: None };
-    modules::install(&w.deps, &w.owner_ctx(w.a), "social", blueprint)
-        .await
-        .unwrap();
-    let key = w.key(w.a, &[]).await;
-    let url = serve(w.state()).await;
-    let client = connect(&url, &key.plaintext, "planner").await;
-    let mut ids = Vec::new();
-    for name in ["figures", "prints"] {
-        let account = json!({"kind_key": "x", "name": name, "external_id": name});
-        let out = ok(&call(&client, "jeeta_capability_declare", account).await);
-        ids.push(out["capability"]["id"].clone());
-    }
-    let config = json!({"brief": "", "agent_ids": [], "capability_ids": [ids[1]]});
-    let copy = json!({"module_id": "social", "name": "Prints", "config": config});
-    let out = ok(&call(&client, "jeeta_modules_copy_save", copy).await);
-    let copy = out["copies"][0]["id"].as_str().unwrap().to_owned();
-
-    let names = async |client: &Client| -> Vec<String> {
-        let out = ok(&call(client, "jeeta_social_accounts_list", json!({})).await);
-        let out = out["accounts"].as_array().or(out.as_array()).unwrap();
-        let mut names: Vec<String> = out
-            .iter()
-            .map(|a| a["name"].as_str().unwrap().to_owned())
-            .collect();
-        names.sort();
-        names
-    };
-    let second = connect(&format!("{url}/m/{copy}"), &key.plaintext, "prints").await;
-    let first = connect(&format!("{url}/m/social"), &key.plaintext, "figures").await;
-    let said = second.peer_info().and_then(|i| i.instructions.clone());
-    assert!(said.unwrap_or_default().contains("Prints"));
-    assert!(tool_names(&second).await.contains("jeeta_social_post_plan"));
-    assert_eq!(names(&second).await, ["prints"]);
-    assert_eq!(names(&first).await, ["figures"]);
-    assert_eq!(names(&client).await, ["figures", "prints"]);
-    let other = json!({"capability_id": ids[0], "format": "feed_post",
-        "publish_at": "2030-01-01T10:00:00Z"});
-    let refused = err(&call(&second, "jeeta_social_time_check", other).await);
-    assert_eq!(refused["details"]["reason"], "other_calendar");
-    // A tool run as a panel step is about the calendar of the address too.
-    let step = json!({"step": "social.accounts_list", "input": {"module_id": "social"},
-        "person": {"said": "Yes, read them please"}});
-    let refused = err(&call(&second, "jeeta_panel_do", step).await);
-    assert_eq!(refused["details"]["reason"], "other_calendar");
-    // The call is the module's in the ledger.
-    let calls = w.entries(w.a, "mcp.tool_call").await;
-    assert!(calls.iter().all(|c| c.payload["module"] != json!(copy)));
-
-    // Taken away, its address is gone and the accounts are the calendar's own.
-    ok(&call(
-        &client,
-        "jeeta_modules_copy_remove",
-        json!({"copy_id": copy}),
-    )
-    .await);
-    assert_eq!(names(&first).await, ["figures", "prints"]);
-    let gone = connect(&format!("{url}/m/{copy}"), &key.plaintext, "prints").await;
-    assert!(gone.list_all_tools().await.is_err());
 }
 
 /// A module's own address reads the knowledge base while its line from the knowledge base is on

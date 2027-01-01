@@ -60,8 +60,8 @@ export function completeOAuth(provider: string, state: string, code: string): Pr
 }
 
 /** `POST /api/connectors/oauth/{pending_id}/confirm`: the chosen assets become capabilities. */
-export function confirmAssets(pendingId: string, selected: string[]): Promise<CapabilityOut[]> {
-  return request('POST', `/api/connectors/oauth/${seg(pendingId)}/confirm`, { body: { selected } });
+export function confirmAssets(pendingId: string, selected: string[], workspace?: string): Promise<CapabilityOut[]> {
+  return request('POST', `/api/connectors/oauth/${seg(pendingId)}/confirm`, { body: { selected }, workspace });
 }
 
 /** The credential exactly as the server reads it: its kind and fields, an optional one only when set. */

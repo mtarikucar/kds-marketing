@@ -374,6 +374,7 @@ async fn the_rollback_script_strips_newer_wake_reasons_and_is_repeatable() {
             first_at: FIXED_NOW,
             last_at: FIXED_NOW,
             reasons: vec![WakeReason::ContentRevision],
+            copies: Vec::new(),
             caused_by: vec![user],
             manual: false,
             failures: 0,

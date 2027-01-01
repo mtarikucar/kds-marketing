@@ -8,8 +8,6 @@ import { STAGE_KEYS, type PostsFilter } from '@/api/postsPage';
  * `need`), the TikTok posting dialog over it, and the three header drawers with their own place.
  */
 export interface PostsPlace {
-  /** The one of several calendars that is shown; all of them when absent. */
-  calendar?: string;
   f?: PostsFilter;
   slot?: string;
   version?: string;
@@ -54,7 +52,6 @@ export function readPlace(params: URLSearchParams): PostsPlace {
   const year = Number(params.get('year'));
   const section = params.get('section');
   return {
-    calendar: params.get('calendar') || undefined,
     f: FILTERS.find((x) => x === f),
     slot: params.get('slot') || undefined,
     version: params.get('version') || undefined,
@@ -84,7 +81,6 @@ export function placeSearch(place: PostsPlace): string {
     if (value === undefined || value === false || value === '') return;
     params.set(key, value === true ? '1' : String(value));
   };
-  put('calendar', place.calendar);
   put('f', place.f);
   put('slot', place.slot);
   put('version', place.version);
@@ -124,7 +120,7 @@ export function placePath(place: PostsPlace): '/content' | '/social' | '/materia
   if (place.settings && place.section === 'files') return '/materials';
   if (place.files || place.file) return '/materials';
   if (place.studio || place.content || place.need) return '/content';
-  if (place.calendar || place.accounts || place.tiktok || place.slot || place.version) return '/social';
+  if (place.accounts || place.tiktok || place.slot || place.version) return '/social';
   if (place.settings && place.section === 'rules') return '/social';
   return '/content';
 }
@@ -157,7 +153,7 @@ export function withRow(place: PostsPlace, id: string | undefined): PostsPlace {
 /** No drawer, dialog or file open over the page; the studio and its node stay. */
 export const closedPlace = (place: PostsPlace): PostsPlace => ({
   f: place.f, slot: place.slot, version: place.version, content: place.content, need: place.need,
-  studio: place.studio, node: place.node, calendar: place.calendar,
+  studio: place.studio, node: place.node,
 });
 
 /** The studio of `area`, `node` selected when given (design 2026-11-29 §11.1). */

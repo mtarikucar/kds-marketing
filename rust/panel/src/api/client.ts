@@ -1,4 +1,4 @@
-import { tabHeaders } from './tab';
+import { TAB_WORKSPACE_HEADER, tabHeaders } from './tab';
 import type { ErrorBody } from './types';
 
 // The one place the panel talks HTTP. Every request is same-origin JSON with the session cookie
@@ -40,6 +40,8 @@ export interface RequestOptions {
    * "am I signed in?" probes pass `false` and handle the 401 themselves.
    */
   redirectOn401?: boolean;
+  /** The workspace the request is for when it is not this tab's (a copy of a module). */
+  workspace?: string;
   signal?: AbortSignal;
   /**
    * Sent as the raw body instead of JSON (a file streamed as it is), with its own content type and
@@ -106,6 +108,7 @@ async function errorFrom(res: Response): Promise<ApiError> {
 /** Sends one request to the server and returns its JSON body (`undefined` for an empty one). */
 export async function request<T>(method: Method, path: string, options: RequestOptions = {}): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json', ...tabHeaders() };
+  if (options.workspace) headers[TAB_WORKSPACE_HEADER] = options.workspace;
   if (MUTATING.has(method)) headers[REQUESTED_WITH_HEADER] = REQUESTED_WITH_VALUE;
   const init: RequestInit = { method, headers, credentials: 'same-origin', signal: options.signal };
   if (options.raw) {

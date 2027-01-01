@@ -280,7 +280,7 @@ pub async fn shoot_page(
 ) -> Result<ShootPageOut, AppError> {
     let ctx = holder(d, gate, "shoot.page", token).await?;
     let mut r = d.uow.tenant(ctx.workspace_id).await?;
-    let business = r.workspace().get().await?.name;
+    let business = r.workspace().get().await?.business();
     let requests = super::library::to_film(r.as_mut()).await?;
     let materials = if requests.is_empty() {
         Vec::new()

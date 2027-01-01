@@ -97,6 +97,7 @@ const MEASURED: &str = "docs/operations/module-quality.md#Measured";
 const SIZE: &str = "docs/operations/module-quality.md#Size";
 const ROLLED_BACK: &str = "rust/crates/adapters/jt_pg/tests/repos.rs#uow_tenant_commit_persists_and_rollback_on_drop_discards";
 const APART: &str = "rust/crates/adapters/jt_pg/tests/rls.rs#tenant_tx_sees_only_its_workspace";
+const COPIES: &str = "rust/crates/adapters/jt_mcp/tests/copies_mcp.rs#no_copy_of_any_module_sees_another_or_the_module";
 const BY_TOPIC: &str =
     "rust/crates/jt_app/tests/topics.rs#a_topic_of_a_type_is_another_channel_with_the_same_fields";
 const PUT_BACK: &str = "rust/crates/adapters/jt_pg/tests/records.rs#a_change_goes_back_what_went_on_stays_and_the_whole_can_be_undone";
@@ -110,7 +111,7 @@ const QUESTIONS: &[Question] = &[
         id: "scalability",
         asks: "Does it have its own share when the load grows?",
         base: partly(
-            "It has its own share of the database connections, so one overloaded module does not hold it up, but several at once still can, and it was never tried under real load.",
+            "It has its own share of the database connections, so one overloaded module does not hold it up, but several at once still can. 200 idle installations did not slow an agent's reads on a test machine; it was never tried under real load.",
         ),
         but: &[],
         made: made(
@@ -343,18 +344,18 @@ const QUESTIONS: &[Question] = &[
     },
     Question {
         id: "reusability",
-        asks: "Can it be installed a second time in one workspace?",
-        base: missing("A workspace holds one of it."),
-        but: &[(
-            &[SOCIAL],
-            met(
-                "Several stand side by side, each with its own accounts, posts and agents, and are read together too; the posting rules are shared.",
-                "rust/crates/jt_app/tests/copies.rs#two_calendars_stand_side_by_side_and_together",
-            ),
-        )],
+        asks: "Can it be installed any number of times in one workspace, each apart?",
+        base: met(
+            "Can be installed any number of times, each with its own records, people and rules.",
+            COPIES,
+        ),
+        but: &[],
         made: made(
-            missing("A workspace holds one of it."),
-            missing("A workspace holds one of it."),
+            missing("A module with code of its own is installed once."),
+            met(
+                "Can be installed any number of times, each with its own records.",
+                COPIES,
+            ),
         ),
     },
     Question {
@@ -699,6 +700,21 @@ mod tests {
                 assert_eq!(a.state == Some(State::Met), a.proof.is_some());
             }
         }
+    }
+
+    #[test]
+    fn a_module_that_runs_code_says_it_is_installed_once() {
+        let mut made = modules::catalog().remove(0);
+        made.builtin = false;
+        let said = |runs_code| {
+            let all = answers_of(&made, runs_code);
+            all.iter()
+                .find(|a| a.question == "reusability")
+                .unwrap()
+                .state
+        };
+        assert_eq!(said(true), Some(State::Missing));
+        assert_eq!(said(false), Some(State::Met));
     }
 
     /// A new module of Jeeta answers for itself: it must not inherit "seen in real use".

@@ -10,7 +10,6 @@ use crate::{
     },
     usecases::{Deps, ledger_entry},
 };
-use jt_capability::CapabilityId;
 use jt_strategy::{Hypothesis, Identity, StrategyVersion};
 use jt_studio::*;
 use jt_tenancy::Permission;
@@ -95,22 +94,6 @@ pub struct PendingStudioOut {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub post_requests: Vec<jt_studio::PackageRequest>,
 }
-impl PendingStudioOut {
-    /// Leaves out the posts on accounts `mine` does not take, with their approvals and blockers.
-    pub(crate) fn keep(&mut self, mine: impl Fn(CapabilityId) -> bool) {
-        self.slots.retain(|s| mine(s.slot.capability_id));
-        self.post_requests
-            .retain(|q| q.capability_id.is_none_or(&mine));
-        let slots: std::collections::BTreeSet<SlotId> =
-            self.slots.iter().map(|s| s.slot.id).collect();
-        let kept = |t: &ApprovalTarget| match t {
-            ApprovalTarget::Slot(id) => slots.contains(id),
-            ApprovalTarget::BudgetMove(_) => true,
-        };
-        self.approvals.retain(&kept);
-        self.blockers.retain(|b| kept(&b.target));
-    }
-}
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SlotInput {
@@ -141,16 +124,7 @@ pub(crate) async fn gated(
     active(r).await?;
     Ok(frame)
 }
-/// Every calendar's pending studio work.
 pub async fn pending(d: &Deps, ctx: &Ctx) -> Result<PendingStudioOut, AppError> {
-    pending_of(d, ctx, Default::default()).await
-}
-/// `studio.pending`: the pending studio work, or that of one calendar.
-pub async fn pending_of(
-    d: &Deps,
-    ctx: &Ctx,
-    i: crate::usecases::copies::ScopeInput,
-) -> Result<PendingStudioOut, AppError> {
     ctx.require_any(crate::usecases::studio::permissions::for_use_case(
         "studio.pending",
     ))?;
@@ -161,10 +135,7 @@ pub async fn pending_of(
         crate::usecases::studio::permissions::for_use_case("studio.pending"),
     )
     .await?;
-    let scope = crate::usecases::copies::Scope::read(r.as_mut(), i.module_id.as_deref()).await?;
-    let mut out = pending_in(r.as_mut(), ctx).await?;
-    out.keep(|a| scope.has(a));
-    Ok(out)
+    pending_in(r.as_mut(), ctx).await
 }
 pub(crate) async fn pending_in(
     r: &mut dyn TenantRepos,

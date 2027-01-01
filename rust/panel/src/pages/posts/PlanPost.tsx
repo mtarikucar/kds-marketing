@@ -18,7 +18,6 @@ import { useInvalidatePosts } from './queries';
 import { hashtagCount, refusalWords } from './refusals';
 import { localInput, TimeClosed, useTimeCheck } from './TimeCheck';
 import { formatName } from './words';
-import { useCalendars } from './calendars';
 
 /** The formats an account's kind takes (`jt_studio::posts::formats_of`), in the order offered. */
 const FORMATS: Partial<Record<social.AccountKind, readonly PostFormat[]>> = {
@@ -45,7 +44,7 @@ export function formatsFor(kind: social.AccountKind | undefined, files: { mime: 
  * post by itself, from an account, files at hand, a text and a time (`social.post_plan`). A file
  * picked from the computer is kept as the person's own, ready to be posted: picking it says so.
  */
-export function PlanPost({ calendar }: { calendar?: string } = {}) {
+export function PlanPost() {
   const { t } = useTranslation();
   const session = useSession();
   const [open, setOpen] = useState(false);
@@ -60,14 +59,14 @@ export function PlanPost({ calendar }: { calendar?: string } = {}) {
         <SheetContent side="right" className="w-full max-w-[480px] overflow-y-auto" aria-label={t('postsPage.plan.open')}>
           <SheetTitle>{t('postsPage.plan.open')}</SheetTitle>
           <SheetDescription className="sr-only">{t('postsPage.plan.open')}</SheetDescription>
-          <PlanForm calendar={calendar} onDone={() => setOpen(false)} />
+          <PlanForm onDone={() => setOpen(false)} />
         </SheetContent>
       </Sheet>
     </>
   );
 }
 
-function PlanForm({ calendar, onDone }: { calendar?: string; onDone: () => void }) {
+function PlanForm({ onDone }: { onDone: () => void }) {
   const { t } = useTranslation();
   const session = useSession();
   const client = useQueryClient();
@@ -76,8 +75,9 @@ function PlanForm({ calendar, onDone }: { calendar?: string; onDone: () => void 
   const canUpload = can(session.data, 'materials.work');
   const input = useRef<HTMLInputElement>(null);
   const accounts = useQuery({ queryKey: ['social', 'accounts', 'names'], queryFn: social.accountsList, staleTime: 60_000 });
-  const calendars = useCalendars();
-  const takes = (accounts.data ?? []).filter((a) => FORMATS[a.kind] && a.status === 'verified' && !a.paused && calendars.has(calendar, a.capability_id));
+  const takes = (accounts.data ?? []).filter((a) => FORMATS[a.kind] && a.status === 'verified' && !a.paused);
+  const library = useMaterials({ state: 'postable' });
+  const files = library.files;
   const [chosen, setChosen] = useState('');
   const [picked, setPicked] = useState<m.Material[]>([]);
   const [format, setFormat] = useState<PostFormat | null>(null);
@@ -85,13 +85,10 @@ function PlanForm({ calendar, onDone }: { calendar?: string; onDone: () => void 
   const [when, setWhen] = useState<'now' | 'later'>('now');
   const [at, setAt] = useState('');
   const account = takes.find((a) => a.capability_id === chosen) ?? takes[0];
-  // Only the files that may go out in the account's own calendar are offered.
-  const library = useMaterials({ state: 'postable', module_id: account && calendars.several ? calendars.of(account.capability_id) : undefined });
-  const files = library.files;
   const formats = formatsFor(account?.kind, picked);
   const as = format && formats.includes(format) ? format : formats[0];
   // Known before a file is chosen: until then it is asked for the format the account takes most.
-  const check = useTimeCheck({ account: account?.capability_id, format: as ?? (account && FORMATS[account.kind]?.[0]), at: when === 'now' ? null : at, files: calendars.several ? picked.map((p) => p.id) : undefined });
+  const check = useTimeCheck({ account: account?.capability_id, format: as ?? (account && FORMATS[account.kind]?.[0]), at: when === 'now' ? null : at });
   const tags = as !== 'story' && check?.max_hashtags !== undefined && hashtagCount(text) > check.max_hashtags;
   const blocked = check?.open === false || tags;
   const upload = useMutation({

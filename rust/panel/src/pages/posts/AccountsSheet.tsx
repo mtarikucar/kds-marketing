@@ -20,7 +20,6 @@ import { StudioError } from '../StudioShared';
 import { closedPlace, type PostsPlace } from './location';
 import { useInvalidatePosts } from './queries';
 import { platformName } from './words';
-import { useCalendars } from './calendars';
 
 /** The accounts' read, shared by the page's sheets. */
 export function useAccounts(enabled = true) {
@@ -159,8 +158,6 @@ export function AccountsSheet({ place, go }: { place: PostsPlace; go: (next: Pos
   const { t } = useTranslation();
   const session = useSession();
   const accounts = useAccounts();
-  const calendars = useCalendars();
-  const shown = accounts.data?.filter((a) => calendars.has(place.calendar, a.capability_id));
   const manage = can(session.data, 'social.manage');
   const connect = can(session.data, 'capabilities.manage');
   const capabilities = useQuery({ queryKey: ['capabilities', 'social-policies', session.data?.current_workspace], queryFn: () => listCapabilities({ group: 'social_account' }), retry: false });
@@ -176,11 +173,11 @@ export function AccountsSheet({ place, go }: { place: PostsPlace; go: (next: Pos
             {connect && <Button size="sm" asChild><Link to="/connect">{t('postsPage.actions.connect')}</Link></Button>}
           </SheetHeader>
           <QueryState query={accounts} keepOnError>
-            {shown && (shown.length === 0 ? (
-              <p className="rounded-md border border-dashed border-border-strong px-3 py-4 text-center text-sm text-muted-foreground">{t(place.calendar && accounts.data?.length ? 'postsPage.calendars.noAccount' : 'postsPage.accounts.empty')}</p>
+            {accounts.data && (accounts.data.length === 0 ? (
+              <p className="rounded-md border border-dashed border-border-strong px-3 py-4 text-center text-sm text-muted-foreground">{t('postsPage.accounts.empty')}</p>
             ) : (
               <ul className="space-y-3">
-                {shown.map((a) => (
+                {accounts.data.map((a) => (
                   <AccountBlock key={a.capability_id} account={a} capability={capabilities.data?.find((c) => c.capability.id === a.capability_id)} place={place} go={go} manage={manage} />
                 ))}
               </ul>

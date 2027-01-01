@@ -172,7 +172,7 @@ pub async fn report_page(d: &Deps, token: &str) -> Result<ReportPageOut, AppErro
     }
     let k = kind(&row.kind).ok_or_else(gone)?;
     Ok(ReportPageOut {
-        business: workspace.name,
+        business: workspace.business(),
         review: row.kind,
         from: row.from,
         to: row.to,

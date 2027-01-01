@@ -102,7 +102,7 @@ impl ApiKeyRepo for PgTenantRepos {
         let records: Vec<ApiKeyRecord> = sqlx::query_as(
             "select id, workspace_id, name, prefix, key_hash, scopes, issued_by, status, \
              created_at, scopes_at, last_used_at, revoked_at from api_keys \
-             where workspace_id = $1 order by created_at, id",
+             where workspace_id = home_of($1) order by created_at, id",
         )
         .bind(ws.as_uuid())
         .fetch_all(self.tx.conn())
@@ -115,7 +115,7 @@ impl ApiKeyRepo for PgTenantRepos {
         let ws = self.workspace_id();
         let record: Option<ApiKeyRecord> = sqlx::query_as(
             "select id, workspace_id, name, prefix, key_hash, scopes, issued_by, status, \
-             created_at, scopes_at, last_used_at, revoked_at from api_keys where workspace_id = $1 and id = $2",
+             created_at, scopes_at, last_used_at, revoked_at from api_keys where workspace_id = home_of($1) and id = $2",
         )
         .bind(ws.as_uuid())
         .bind(id.as_uuid())

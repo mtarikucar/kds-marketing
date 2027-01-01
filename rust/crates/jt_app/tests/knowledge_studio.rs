@@ -373,7 +373,6 @@ async fn the_brand_rules_and_the_goals_are_the_owners_live_words() {
         StudioQuery {
             from: FIXED_NOW - Duration::days(7),
             until: FIXED_NOW + Duration::days(7),
-            module_id: None,
             hypothesis_id: None,
             lane: None,
         },
@@ -521,6 +520,7 @@ async fn reconnecting_frees_the_waiting_post_at_once() {
             workspace_status: WorkspaceStatus::Active,
             role_key: "owner".into(),
             permissions: SystemRole::Owner.permissions(),
+            copy_of: None,
         }],
     };
     let assets = connector::complete_oauth(
@@ -609,6 +609,7 @@ async fn connecting_an_account_no_waiting_post_needs_wakes_nobody() {
             workspace_status: WorkspaceStatus::Active,
             role_key: "owner".into(),
             permissions: SystemRole::Owner.permissions(),
+            copy_of: None,
         }],
     };
     let assets = connector::complete_oauth(

@@ -1,759 +1,570 @@
-//! A module standing a second time in one workspace: a copy. It has its own name, note, goal,
-//! owner, agents and accounts; what the business uses it for (a brand, a branch, a country) is in
-//! its name only.
+//! A module any number of times in one business (docs/adr/0007, issue #780).
 //!
-//! - **Accounts decide.** An account stands in at most one copy ([`ModuleConfig::capability_ids`]);
-//!   one in no copy is the module's own. A post, its plan and its numbers belong to the account
-//!   they are on, so nothing says a second time whose they are, and moving an account moves them.
-//! - **A material has no account**, so it says itself where it may go out
-//!   ([`jt_studio::Material::kept_for`]); one that says nothing goes out anywhere, and so does one
-//!   kept for a copy that is gone. `Keeping` is the one place that is asked: planning, the time
-//!   check and publishing answer alike.
-//! - **A copy is its module everywhere else**: its tools, steps, lines on the map, permissions and
-//!   counters are the module's ([`module_of`]), and it stops while the module is removed.
-use super::content::studio::renders;
-use super::modules::{self, Keep, ModuleConfig, ModulesOut, Registry, WorkspaceModule};
-use super::seats;
-use super::studio::chain::ORGANIC_KINDS;
-use super::work::{WorkItem, WorkKind};
-use super::{Deps, social};
-use crate::ctx::Ctx;
-use crate::error::AppError;
-use crate::ports::TenantRepos;
-use crate::ports::studio::ApprovalTarget;
-use jt_capability::CapabilityId;
-use jt_studio::{Material, MaterialId, SlotId};
-use jt_tenancy::{Permission, WorkspaceId};
+//! A **copy** is one more installation of a module, closed off from the others: its own records,
+//! its own people and accounts, its own rules, its own name. It is a **room**, a workspace of its
+//! own under the business's ([`Room`]), so every rule that keeps two businesses apart (row level
+//! security, the tenant transaction, the jobs' sweep) keeps two installations apart, for every
+//! module there is and every one still to come. Nothing in a module's code knows it runs in a copy.
+//!
+//! The business's people, roles, keys and agents work in its rooms with what they hold at home; a
+//! room reads them and can change none (`home_of` in migration 0110). What runs the business itself
+//! (the team, keys, billing, adding modules) is done at home ([`allowed`]).
+//!
+//! A copy is addressed by its id: its own MCP address is `/mcp/m/<id>`, and
+//! `jeeta_modules_copy_do` reaches it from the business's. Taken away, nothing runs in it any more
+//! and it can be put back for [`KEPT`].
+
+use jt_tenancy::{Permission, UserId, WorkspaceId, WorkspaceStatus};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
-use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
+use serde_json::json;
+use time::{Duration, OffsetDateTime};
 
-/// The modules that can stand more than once.
-pub const COPYABLE: &[&str] = &[modules::SOCIAL];
-/// At most this many copies in a workspace.
-pub const MAX_COPIES: usize = 20;
-const MAX_NAME_CHARS: usize = 60;
-/// Between the module's id and the copy's own part in a copy's id.
-const MARK: &str = "-copy-";
+use super::auth::Principal;
+use super::{Deps, invalid, knowledge, ledger_entry, modules, seats};
+use crate::catalog::{Risk, UseCase};
+use crate::ctx::Ctx;
+use crate::error::{AppError, ErrorCode};
+use crate::ports::{MembershipView, Room, TenantRepos, WorkspaceRow};
 
-/// A second installation of module `of`.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ModuleCopy {
-    pub id: String,
-    pub of: String,
-    pub name: String,
-    pub config: ModuleConfig,
-    pub revision: u32,
-}
+/// The longest name of a copy, in characters.
+pub const NAME_MAX: usize = 60;
+/// How many copies [`list`] answers at once.
+pub const PAGE: u32 = 50;
+/// How many copies one business opens in an hour. There is no limit on how many it has: this one
+/// keeps a run gone wrong from opening them without end.
+pub const OPENED_AN_HOUR: i64 = 120;
+/// How long a copy taken away can be put back, with everything in it.
+pub const KEPT: Duration = Duration::days(30);
 
-/// The module `id` names: itself, or the one it is a copy of.
-pub fn module_of(id: &str) -> &str {
-    match id.split_once(MARK) {
-        Some((of, _)) if COPYABLE.contains(&of) => of,
-        _ => id,
-    }
-}
-
-/// Whether `id` has a copy's shape.
-pub fn is_copy(id: &str) -> bool {
-    module_of(id) != id
-}
-
-impl Registry {
-    fn copy(&self, id: &str) -> Option<&ModuleCopy> {
-        self.copies.iter().find(|c| c.id == id)
-    }
-
-    /// The installed module `id`; a copy is its module with the copy's name and configuration.
-    pub(crate) fn standing(&self, id: &str) -> Option<WorkspaceModule> {
-        let of = module_of(id);
-        let mut m = self
-            .modules
-            .iter()
-            .find(|m| m.installed && m.blueprint.id == of)?
-            .clone();
-        if of != id {
-            let copy = self.copy(id)?;
-            m.blueprint.name.clone_from(&copy.name);
-            m.config = copy.config.clone();
-            m.revision = copy.revision;
-        }
-        Some(m)
-    }
-
-    /// Every installed module and copy, by the id it is addressed with.
-    pub(crate) fn all_standing(&self) -> Vec<(String, WorkspaceModule)> {
-        self.modules
-            .iter()
-            .map(|m| &m.blueprint.id)
-            .chain(self.copies.iter().map(|c| &c.id))
-            .filter_map(|id| Some((id.clone(), self.standing(id)?)))
-            .collect()
-    }
-
-    /// Lets whoever sits on a copy count as sitting on its module, where somebody does: an agent
-    /// of the second calendar works calendars.
-    pub(crate) fn seat_copies_on_modules(&mut self) {
-        for c in &self.copies {
-            let of = self.modules.iter_mut().find(|m| m.blueprint.id == c.of);
-            if let Some(m) = of.filter(|m| seats::has_seats(m)) {
-                m.config.agent_ids.extend(c.config.agent_ids.iter());
-                m.config.seat.extend(c.config.seat.iter().cloned());
-            }
-        }
-    }
-
-    /// The copy account `id` stands in, or the module it is the own account of.
-    fn place(&self, id: CapabilityId) -> &str {
-        self.copies
-            .iter()
-            .find(|c| c.config.capability_ids.contains(&id))
-            .map_or(modules::SOCIAL, |c| &c.id)
-    }
-
-    /// `id` as a person knows it.
-    fn name(&self, id: &str) -> String {
-        let own = self.modules.iter().find(|m| m.blueprint.id == id);
-        self.copy(id)
-            .map(|c| &c.name)
-            .or(own.map(|m| &m.blueprint.name))
-            .map_or_else(|| id.to_owned(), Clone::clone)
-    }
-}
-
-fn no_copy() -> AppError {
-    AppError::not_found("no such copy: jeeta_modules_list names them in copies")
-}
-
-fn refused(field: &str, reason: &str, message: impl Into<String>) -> AppError {
-    AppError::validation(message, json!({"field": field, "reason": reason}))
-}
-
-/// A read of every calendar's records or of one's.
-#[derive(Clone, Debug, Default, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ScopeInput {
-    #[serde(default)]
-    pub module_id: Option<String>,
-}
-
-/// `module_id` as the reads that take it describe it.
-pub fn scope_schema() -> Value {
-    json!({"type":["string","null"],"maxLength":64,"description":"Where several calendars stand \
-        here: the one to read, a copy's id (jeeta_modules_list, copies) or social for the \
-        calendar itself. Left out: all of them together."})
-}
-
-/// The accounts a read is about: every one, or those of one copy (or of the module itself).
-pub(crate) struct Scope {
-    registry: Option<Registry>,
-    of: String,
-}
-
-impl Scope {
-    /// `module_id` as a read takes it; none reads every account.
-    pub(crate) async fn read(
-        r: &mut dyn TenantRepos,
-        module_id: Option<&str>,
-    ) -> Result<Scope, AppError> {
-        let Some(id) = module_id else {
-            return Ok(Scope {
-                registry: None,
-                of: String::new(),
-            });
-        };
-        let registry = modules::load(r).await?;
-        if id != modules::SOCIAL && registry.copy(id).is_none() {
-            return Err(unknown_calendar("module_id"));
-        }
-        Ok(Scope {
-            registry: Some(registry),
-            of: id.to_owned(),
-        })
-    }
-
-    pub(crate) fn has(&self, account: CapabilityId) -> bool {
-        self.registry
-            .as_ref()
-            .is_none_or(|r| r.place(account) == self.of)
-    }
-}
-
-/// The refusal of a calendar that does not stand here, named in `field`.
-fn unknown_calendar(field: &str) -> AppError {
-    refused(
-        field,
-        "unknown_copy",
-        "no such calendar here: jeeta_modules_list names them in copies",
-    )
-}
-
-/// Where a material may not go out ([`Keeping::elsewhere`]).
-pub(crate) const KEPT_ELSEWHERE: &str = "material_kept_elsewhere";
-
-/// The materials kept for one calendar, those made of them included, read once.
-pub(crate) struct Keeping {
-    registry: Registry,
-    kept: BTreeMap<MaterialId, BTreeSet<String>>,
-    /// The accounts a calendar can hold; a kept material may go out on any other (an ad account).
-    accounts: BTreeSet<CapabilityId>,
-}
-
-impl Keeping {
-    pub(crate) async fn load(r: &mut dyn TenantRepos) -> Result<Keeping, AppError> {
-        let registry = modules::load(r).await?;
-        let mut kept: BTreeMap<MaterialId, BTreeSet<String>> = BTreeMap::new();
-        // One calendar: there is no elsewhere.
-        if registry.copies.is_empty() {
-            return Ok(Keeping {
-                registry,
-                kept,
-                accounts: BTreeSet::new(),
-            });
-        }
-        let materials = r.studio_materials().list_materials().await?;
-        let mut cuts: Vec<&Material> = Vec::new();
-        let mut made: Vec<(MaterialId, Vec<MaterialId>)> = Vec::new();
-        for m in &materials {
-            if let Some(id) = &m.kept_for
-                && (id == modules::SOCIAL || registry.copy(id).is_some())
-            {
-                kept.entry(m.id).or_default().insert(id.clone());
-            }
-            if let Some(c) = &m.composition {
-                made.push((m.id, c.sources.clone()));
-            }
-            if m.erased_at.is_none() && renders::render_of(m).is_some() {
-                cuts.push(m);
-            }
-        }
-        if kept.is_empty() {
-            return Ok(Keeping {
-                registry,
-                kept,
-                accounts: BTreeSet::new(),
-            });
-        }
-        for row in r.studio_productions().list_productions().await? {
-            if let Some(output) = row.production.output_material_id {
-                let sources = row.production.sources.iter().map(|s| s.material_id);
-                made.push((output, sources.collect()));
-            }
-        }
-        spread(&mut kept, &made);
-        // A cut goes out with the cover its edit chose, which is not among what it was made of.
-        // Only an edit that names a kept material is read whole.
-        let mut named: BTreeMap<_, bool> = BTreeMap::new();
-        for cut in cuts {
-            let Some(edit) = renders::render_of(cut).map(|s| s.edit_id) else {
-                continue;
-            };
-            let names_kept = match named.entry(edit) {
-                Entry::Occupied(e) => *e.get(),
-                Entry::Vacant(e) => {
-                    let text = match r.studio_edits().edit(edit).await? {
-                        Some(x) => json!(x.document).to_string(),
-                        None => String::new(),
-                    };
-                    *e.insert(kept.keys().any(|id| text.contains(&id.0.to_string())))
-                }
-            };
-            if names_kept
-                && let Some(renders::Cover::Picture(cover, _)) = renders::cover_of(r, cut).await?
-                && kept.contains_key(&cover)
-            {
-                made.push((cut.id, vec![cover]));
-            }
-        }
-        spread(&mut kept, &made);
-        let capabilities = r.capabilities().list(Default::default()).await?;
-        let accounts = capabilities
-            .into_iter()
-            .filter(|c| ORGANIC_KINDS.contains(&c.kind_key.as_str()))
-            .map(|c| c.id)
-            .collect();
-        Ok(Keeping {
-            registry,
-            kept,
-            accounts,
-        })
-    }
-
-    /// The calendar `material` is kept for, when `account` stands in another one.
-    fn elsewhere_id(&self, material: MaterialId, place: &str) -> Option<&str> {
-        self.kept
-            .get(&material)?
-            .iter()
-            .find(|id| *id != place)
-            .map(String::as_str)
-    }
-
-    /// The first of `materials` that may not go out on `account`: kept for another calendar.
-    pub(crate) fn elsewhere(
-        &self,
-        materials: impl IntoIterator<Item = MaterialId>,
-        account: CapabilityId,
-    ) -> Option<Elsewhere> {
-        if !self.accounts.contains(&account) {
-            return None;
-        }
-        let place = self.registry.place(account);
-        materials.into_iter().find_map(|material_id| {
-            let id = self.elsewhere_id(material_id, place)?;
-            Some(Elsewhere {
-                material_id,
-                kept_for: id.to_owned(),
-                kept_for_name: self.registry.name(id),
-            })
-        })
-    }
-
-    /// Whether `material` may go out in the calendar `id`.
-    pub(crate) fn fits(&self, material: MaterialId, id: &str) -> bool {
-        self.elsewhere_id(material, id).is_none()
-    }
-}
-
-/// Keeps what was made of a kept material with it, and what was made of that.
-fn spread(
-    kept: &mut BTreeMap<MaterialId, BTreeSet<String>>,
-    made: &[(MaterialId, Vec<MaterialId>)],
-) {
-    let mut grew = true;
-    while grew {
-        grew = false;
-        for (output, sources) in made {
-            let from: BTreeSet<String> = sources
-                .iter()
-                .filter_map(|s| kept.get(s))
-                .flatten()
-                .cloned()
-                .collect();
-            if !from.is_empty() {
-                let held = kept.entry(*output).or_default();
-                let before = held.len();
-                held.extend(from);
-                grew |= held.len() > before;
-            }
-        }
-    }
-}
-
-/// A material and the calendar it is kept for.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub(crate) struct Elsewhere {
-    pub material_id: MaterialId,
-    pub kept_for: String,
-    pub kept_for_name: String,
-}
-
-impl Elsewhere {
-    pub(crate) fn error(&self) -> AppError {
-        AppError::conflict_with(
-            format!(
-                "this file is kept for {}: show another one, or let it go out elsewhere too \
-                 (jeeta_studio_material_tag, kept_for)",
-                self.kept_for_name
-            ),
-            json!({"reason": KEPT_ELSEWHERE, "material_id": self.material_id,
-                "kept_for": self.kept_for, "kept_for_name": self.kept_for_name}),
-        )
-    }
-}
-
-/// `kept_for` as a material may carry it: a calendar that stands here; empty lets it go out
-/// anywhere again.
-pub(crate) async fn keepable(
-    r: &mut dyn TenantRepos,
-    m: &Material,
-    kept_for: Option<String>,
-) -> Result<Option<String>, AppError> {
-    let wanted = kept_for
-        .map(|id| id.trim().to_owned())
-        .filter(|id| !id.is_empty());
-    if wanted == m.kept_for {
-        return Ok(wanted);
-    }
-    if let Some(id) = &wanted
-        && id != modules::SOCIAL
-        && modules::load(r).await?.copy(id).is_none()
-    {
-        return Err(unknown_calendar("kept_for"));
-    }
-    Ok(wanted)
-}
-
-/// `modules.copy_save`'s input: a new copy, or (with `copy_id` and its `revision`) the changed one.
+/// Opens a copy of `module_id`, or gives the copy `copy_id` another name.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SaveInput {
+    /// The copy to rename; left out: a new one.
     #[serde(default)]
     pub copy_id: Option<String>,
-    /// The copy's revision as it was read; needed with `copy_id`.
-    #[serde(default)]
-    pub revision: Option<u32>,
+    /// What the business calls it, unlike any other copy of the module.
     pub name: String,
-    pub config: ModuleConfig,
+    /// What the copy's customers are told the business is called. Left out: a new copy says the
+    /// business's own name, another one keeps what it says.
+    #[serde(default)]
+    pub business_name: Option<String>,
 }
 
-/// Adds a copy of module `of`, or changes one. Needs `capabilities.manage`, as a module's own
-/// configuration does. An account that stands in another copy is refused by its name.
+/// Which copies to list.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ListInput {
+    #[serde(default)]
+    pub module_id: Option<String>,
+    /// The last page's `next`.
+    #[serde(default)]
+    pub after: Option<String>,
+}
+
+/// Puts a copy back, under another name when its own is taken.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RestoreInput {
+    #[serde(default)]
+    pub name: Option<String>,
+}
+
+/// One copy of a module.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct CopyOut {
+    pub copy_id: String,
+    pub module_id: String,
+    pub name: String,
+    /// What its customers are told the business is called.
+    pub business_name: String,
+    /// What follows the business's MCP address to reach this copy alone.
+    pub address: String,
+    /// The workspace the copy is: what a browser tab names to stand in it.
+    pub workspace_id: WorkspaceId,
+    #[serde(with = "time::serde::rfc3339")]
+    pub opened_at: OffsetDateTime,
+    /// Since when it is taken away; nothing runs in it.
+    #[serde(
+        with = "time::serde::rfc3339::option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub closed_at: Option<OffsetDateTime>,
+    /// Until when a copy taken away can be put back.
+    #[serde(
+        with = "time::serde::rfc3339::option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub kept_until: Option<OffsetDateTime>,
+}
+
+/// A page of copies.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct CopiesOut {
+    pub copies: Vec<CopyOut>,
+    /// Give it as `after` to read on; absent on the last page.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next: Option<String>,
+}
+
+fn out(row: &WorkspaceRow) -> Result<CopyOut, AppError> {
+    let room = room_of(row)?;
+    Ok(CopyOut {
+        copy_id: row.slug.clone(),
+        module_id: room.module_id.clone(),
+        name: row.name.clone(),
+        business_name: room.business_name.clone(),
+        address: format!("/m/{}", row.slug),
+        workspace_id: row.id,
+        opened_at: row.created_at,
+        closed_at: room.closed_at,
+        kept_until: room.closed_at.map(|at| at + KEPT),
+    })
+}
+
+fn room_of(row: &WorkspaceRow) -> Result<&Room, AppError> {
+    row.room
+        .as_ref()
+        .ok_or_else(|| AppError::internal("a copy is a room"))
+}
+
+/// The copies of one module or of all, oldest first; those taken away are among them until they
+/// are deleted.
+pub async fn list(deps: &Deps, ctx: &Ctx, input: ListInput) -> Result<CopiesOut, AppError> {
+    ctx.require(Permission::WorkspaceRead)?;
+    let mut r = deps.uow.tenant(ctx.workspace_id).await?;
+    let after = match &input.after {
+        None => None,
+        Some(id) => Some(found(r.as_mut(), id).await?.id),
+    };
+    let mut rows = r
+        .workspace()
+        .rooms(input.module_id.as_deref(), after, PAGE + 1)
+        .await?;
+    let more = rows.len() > PAGE as usize;
+    rows.truncate(PAGE as usize);
+    Ok(CopiesOut {
+        next: rows.last().filter(|_| more).map(|w| w.slug.clone()),
+        copies: rows.iter().map(out).collect::<Result<_, _>>()?,
+    })
+}
+
+/// Opens one more copy of the installed module `module`, empty, or renames the one named.
 pub async fn save(
     deps: &Deps,
     ctx: &Ctx,
-    of: &str,
+    module: &str,
     input: SaveInput,
-    keep: Keep,
-) -> Result<ModulesOut, AppError> {
+) -> Result<CopyOut, AppError> {
     ctx.require(Permission::CapabilitiesManage)?;
-    if !COPYABLE.contains(&of) {
-        return Err(AppError::conflict_with(
-            "this module cannot stand twice in one workspace yet",
-            json!({"reason": "module_not_copyable", "module_id": of, "copyable": COPYABLE}),
-        ));
-    }
-    let name = input.name.trim().to_owned();
-    if name.is_empty() || name.chars().count() > MAX_NAME_CHARS || name.contains(char::is_control) {
-        return Err(refused("name", "invalid", "a name of 1 to 60 characters"));
-    }
-    let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
-    repos.workspace().lock().await?;
-    let mut r = modules::load(repos.as_mut()).await?;
-    if r.standing(of).is_none() {
-        return Err(AppError::module_not_installed(of));
-    }
-    let at = match &input.copy_id {
+    let name = named("name", &input.name)?;
+    let said = match &input.business_name {
+        Some(said) => Some(named("business_name", said)?),
         None => None,
-        Some(id) => Some(
-            r.copies
-                .iter()
-                .position(|c| c.id == *id && c.of == of)
-                .ok_or_else(no_copy)?,
-        ),
     };
-    if let Some(i) = at
-        && input.revision != Some(r.copies[i].revision)
-    {
-        return Err(AppError::conflict("module changed; reload before saving"));
+    // Held until the copy stands, so that the business is not stopped behind its back.
+    let mut r = deps.uow.tenant(ctx.workspace_id).await?;
+    let business = r.workspace().lock().await?;
+    if business.room.is_some() {
+        return Err(at_home());
     }
-    if at.is_none() && r.copies.len() >= MAX_COPIES {
-        return Err(refused(
-            "name",
-            "too_many",
-            "20 copies stand here, the most there may be: remove one first",
-        ));
-    }
-    let taken = |n: &str| n.to_lowercase() == name.to_lowercase();
-    if r.modules
-        .iter()
-        .any(|m| m.blueprint.id == of && taken(&m.blueprint.name))
-        || r.copies
-            .iter()
-            .enumerate()
-            .any(|(i, c)| Some(i) != at && taken(&c.name))
-    {
-        return Err(refused(
-            "name",
-            "name_taken",
-            "another one here has this name: give this one its own",
-        ));
-    }
-    let before = at.map(|i| r.copies[i].config.clone()).unwrap_or_default();
-    let mut config = modules::settle_config(repos.as_mut(), &before, input.config, keep).await?;
-    for id in &config.capability_ids {
-        let organic = repos
-            .capabilities()
-            .find(*id)
-            .await?
-            .is_some_and(|c| ORGANIC_KINDS.contains(&c.kind_key.as_str()));
-        if !organic {
-            return Err(AppError::validation(
-                "a calendar holds social accounts only (jeeta_social_accounts_list)",
-                json!({"field":"capability_ids","reason":"not_a_social_account","capability_id":id}),
-            ));
+    if let Some(id) = &input.copy_id {
+        let mut row = found(r.as_mut(), id).await?;
+        let room = room_of(&row)?;
+        if room.module_id != module {
+            return Err(no_such_copy(id));
         }
-        let other = r
-            .copies
-            .iter()
-            .enumerate()
-            .find(|(i, c)| Some(*i) != at && c.config.capability_ids.contains(id));
-        if let Some((_, c)) = other {
-            return Err(AppError::conflict_with(
-                format!("this account stands in {}: take it out there first", c.name),
-                json!({"reason":"account_in_another_copy","capability_id":id,"copy_id":c.id,"name":c.name}),
-            ));
+        still_here(&row)?;
+        let before = row.clone();
+        row.name = name;
+        if let (Some(room), Some(said)) = (row.room.as_mut(), said) {
+            room.business_name = said;
         }
+        if row != before {
+            store(deps, &row).await?;
+            note(r.as_mut(), ctx, "modules.copy_renamed", &row).await?;
+            r.commit().await?;
+        }
+        return out(&row);
     }
-    // The agents of a copy sit on it from the moment they connect, which their key says.
-    config.seat = Vec::new();
-    for id in &config.agent_ids {
-        if let Some(a) = repos.agent_connections().find(*id).await? {
-            let holder = seats::agent_holder(a.api_key_id);
-            if !config.seat.contains(&holder) {
-                config.seat.push(holder);
-            }
-        }
-    }
-    let id = match at {
-        Some(i) => {
-            let c = &mut r.copies[i];
-            if c.name != name || c.config != config {
-                c.name = name;
-                c.config = config;
-                c.revision += 1;
-            }
-            c.id.clone()
-        }
-        None => {
-            let own = deps.ids.uuid().simple().to_string();
-            // The last part of a time-ordered id is its random one.
-            let id = format!("{of}{MARK}{}", &own[own.len() - 8..]);
-            r.copies.push(ModuleCopy {
-                id: id.clone(),
-                of: of.to_owned(),
-                name,
-                config,
-                revision: 1,
+    let registry = modules::load(r.as_mut()).await?;
+    let blueprint = registry.installed(module)?.blueprint.clone();
+    if !blueprint.builtin {
+        let held = deps.own_code.held(ctx.workspace_id).await?;
+        if held.modules.iter().any(|m| m.key == module) {
+            return Err(AppError {
+                details: json!({
+                    "reason": "module_has_code", "module_id": module,
+                    "next": "jeeta_modules_install adds a module of your own without code, which can be copied",
+                }),
+                ..AppError::conflict("a module with code of its own cannot be copied yet")
             });
-            id
         }
+    }
+    let lately = ctx.now - Duration::hours(1);
+    if r.workspace().rooms_opened_since(lately).await? >= OPENED_AN_HOUR {
+        return Err(AppError {
+            details: json!({
+                "reason": "too_many_at_once", "an_hour": OPENED_AN_HOUR,
+                "next": "open the rest in an hour",
+            }),
+            ..AppError::conflict("many copies were opened in the last hour: go on later")
+        });
+    }
+    let id = WorkspaceId::new_v7();
+    let stem: String = module.chars().take(40).collect();
+    // The random end of the id tells two copies apart; the time it begins with does not.
+    let end = id.as_uuid().simple().to_string().split_off(20);
+    let row = WorkspaceRow {
+        id,
+        name,
+        slug: format!("{stem}-copy-{end}"),
+        status: business.status,
+        created_at: ctx.now,
+        room: Some(Room {
+            parent_id: ctx.workspace_id,
+            module_id: module.to_owned(),
+            business_name: said.unwrap_or(business.name),
+            closed_at: None,
+        }),
     };
-    let action = if at.is_some() {
-        "modules.copy_changed"
-    } else {
-        "modules.copied"
-    };
-    modules::save(repos.as_mut(), ctx, &r, action, &id).await?;
-    let out = modules::answer(repos.as_mut(), r).await?;
-    repos.commit().await?;
-    Ok(out)
+    let timezone = r.studio_posts().posting_settings().await?.tz;
+    let inside = at(ctx, &row);
+    {
+        let mut room = deps.uow.tenant(row.id).await?;
+        room.workspace()
+            .save_room(&row)
+            .await
+            .map_err(|e| name_taken(e, &row.name))?;
+        room.lost_reasons().initialize().await?;
+        let alone = registry.with_only(blueprint)?;
+        modules::save(room.as_mut(), &inside, &alone, "modules.installed", module).await?;
+        let mut settings = room.studio_posts().posting_settings().await?;
+        settings.tz = timezone;
+        room.studio_posts().save_posting_settings(settings).await?;
+        room.commit().await?;
+    }
+    note(r.as_mut(), ctx, "modules.copied", &row).await?;
+    r.commit().await?;
+    if let Err(e) = knowledge::settle::ready(deps, &inside).await {
+        // The daily settling does it for every workspace that has none.
+        tracing::warn!(
+            code = e.code.as_str(),
+            "a copy's knowledge base is not settled yet"
+        );
+    }
+    out(&row)
 }
 
-/// Takes copy `id` away: its accounts, with everything on them, are the module's own again and the
-/// materials kept for it go out anywhere. No post is touched; what is planned goes out.
-pub async fn remove(deps: &Deps, ctx: &Ctx, id: &str) -> Result<ModulesOut, AppError> {
+/// Takes a copy away: nothing runs in it from now on, a post planned in it included.
+pub async fn remove(deps: &Deps, ctx: &Ctx, copy: &str) -> Result<CopyOut, AppError> {
     ctx.require(Permission::CapabilitiesManage)?;
-    let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
-    repos.workspace().lock().await?;
-    let mut r = modules::load(repos.as_mut()).await?;
-    let before = r.copies.len();
-    r.copies.retain(|c| c.id != id);
-    if r.copies.len() == before {
-        return Err(no_copy());
+    let mut r = deps.uow.tenant(ctx.workspace_id).await?;
+    r.workspace().lock().await?;
+    let mut row = found(r.as_mut(), copy).await?;
+    if room_of(&row)?.closed_at.is_some() {
+        return out(&row);
     }
-    modules::save(repos.as_mut(), ctx, &r, "modules.copy_removed", id).await?;
-    let out = modules::answer(repos.as_mut(), r).await?;
-    repos.commit().await?;
-    Ok(out)
-}
-
-/// The account the post of slot `id` is on.
-async fn account_of(r: &mut dyn TenantRepos, id: SlotId) -> Result<Option<CapabilityId>, AppError> {
-    Ok(r.studio().get_slot(id).await?.map(|s| s.capability_id))
-}
-
-/// The slot a work item is about, when it is one post's.
-fn slot_of(kind: &WorkKind) -> Option<SlotId> {
-    match kind {
-        WorkKind::StudioSlot { slot_id, .. } => Some(*slot_id),
-        WorkKind::SocialFinalCheck(due) => Some(due.slot_id),
-        WorkKind::StudioApproval {
-            target: ApprovalTarget::Slot(id),
-        } => Some(*id),
-        _ => None,
+    row.status = WorkspaceStatus::Suspended;
+    if let Some(room) = row.room.as_mut() {
+        room.closed_at = Some(ctx.now);
     }
+    store(deps, &row).await?;
+    note(r.as_mut(), ctx, "modules.copy_removed", &row).await?;
+    r.commit().await?;
+    out(&row)
 }
 
-/// Which calendars' work an agent reads.
-pub(crate) enum Reading<'a> {
-    /// One calendar's alone: its own MCP address.
-    At(&'a str),
-    /// Those it sits on; one who sits on the module also has the copies nobody sits on, whose work
-    /// would otherwise wait for ever.
-    Seated(&'a [String]),
-}
-
-/// Takes out of `items` the posts of the calendars `who` does not read.
-pub(crate) async fn narrow(
+/// Puts a copy taken away back, with everything in it.
+pub async fn restore(
     deps: &Deps,
-    r: &mut dyn TenantRepos,
-    who: Reading<'_>,
-    items: &mut Vec<WorkItem>,
-    now: time::OffsetDateTime,
-) -> Result<(), AppError> {
-    let registry = modules::load(r).await?;
-    if registry.copies.is_empty() {
-        return Ok(());
-    }
-    let reads = |place: &str| match who {
-        Reading::At(id) => id == place,
-        Reading::Seated(seats) => {
-            let on = |id: &str| seats.iter().any(|s| s == id);
-            on(place)
-                || (on(modules::SOCIAL)
-                    && registry
-                        .copy(place)
-                        .is_some_and(|c| c.config.agent_ids.is_empty() && c.config.seat.is_empty()))
-        }
+    ctx: &Ctx,
+    copy: &str,
+    input: RestoreInput,
+) -> Result<CopyOut, AppError> {
+    ctx.require(Permission::CapabilitiesManage)?;
+    let mut r = deps.uow.tenant(ctx.workspace_id).await?;
+    let business = r.workspace().lock().await?;
+    let mut row = found(r.as_mut(), copy).await?;
+    let Some(closed) = room_of(&row)?.closed_at else {
+        return out(&row);
     };
-    match &who {
-        Reading::At(id) if module_of(id) != modules::SOCIAL => return Ok(()),
-        // Whoever sits elsewhere reads a post for that work, not as a calendar's.
-        Reading::Seated(s) if !s.iter().any(|id| module_of(id) == modules::SOCIAL) => {
-            return Ok(());
-        }
-        _ => {}
+    if closed + KEPT <= ctx.now {
+        return Err(AppError::not_found_with(
+            "this copy was kept for 30 days and is gone",
+            json!({
+                "reason": "copy_expired", "copy_id": copy,
+                "next": "jeeta_modules_copy_save opens a new one",
+            }),
+        ));
     }
-    let mut requests: Option<Vec<jt_studio::PackageRequest>> = None;
-    let mut waiting: Option<BTreeMap<uuid::Uuid, Vec<CapabilityId>>> = None;
-    let mut out = Vec::with_capacity(items.len());
-    for item in std::mem::take(items) {
-        let mine = if let Some(id) = slot_of(&item.kind) {
-            account_of(r, id)
-                .await?
-                .is_none_or(|a| reads(registry.place(a)))
-        } else if let WorkKind::StudioPostRequest { post_request_id } = &item.kind {
-            if requests.is_none() {
-                requests = Some(r.studio_posts().list_package_requests().await?);
-            }
-            requests
-                .iter()
-                .flatten()
-                .find(|q| q.id == *post_request_id)
-                .and_then(|q| q.capability_id)
-                .is_none_or(|a| reads(registry.place(a)))
-        } else if let WorkKind::SocialSchedule { version_id, .. } = &item.kind {
-            if waiting.is_none() {
-                let packages = social::schedule::waiting(deps, r, now).await?;
-                let versions = packages.into_iter().flat_map(|p| p.versions);
-                waiting = Some(versions.map(|v| (v.version_id, v.accounts)).collect());
-            }
-            waiting
-                .as_ref()
-                .and_then(|w| w.get(version_id))
-                .is_none_or(|a| a.is_empty() || a.iter().any(|a| reads(registry.place(*a))))
-        } else {
-            true
-        };
-        if mine {
-            out.push(item);
-        }
+    if let Some(new) = &input.name {
+        row.name = named("name", new)?;
     }
-    *items = out;
+    row.status = business.status;
+    if let Some(room) = row.room.as_mut() {
+        room.closed_at = None;
+    }
+    store(deps, &row).await?;
+    note(r.as_mut(), ctx, "modules.copy_restored", &row).await?;
+    r.commit().await?;
+    out(&row)
+}
+
+/// The open copy `id` of the business `home`. `None` when it has no copy of that id: `id` may be a
+/// module's own. `NOT_FOUND` (`copy_taken_away`) for one taken away.
+pub async fn entered(
+    deps: &Deps,
+    home: WorkspaceId,
+    id: &str,
+) -> Result<Option<WorkspaceRow>, AppError> {
+    let found = deps.uow.tenant(home).await?.workspace().room(id).await?;
+    if let Some(row) = &found {
+        still_here(row)?;
+    }
+    Ok(found)
+}
+
+/// `ctx` inside the copy `row`.
+pub fn at(ctx: &Ctx, row: &WorkspaceRow) -> Ctx {
+    Ctx {
+        workspace_id: row.id,
+        ..ctx.clone()
+    }
+}
+
+/// The person's place in `ws`: their membership there or, in a copy, the one in its business,
+/// reading as the copy's. `None` when they are in neither, or the copy is taken away.
+pub async fn membership_in(
+    deps: &Deps,
+    theirs: &[MembershipView],
+    ws: WorkspaceId,
+) -> Result<Option<MembershipView>, AppError> {
+    if let Some(m) = theirs.iter().find(|m| m.workspace_id == ws) {
+        return Ok(Some(m.clone()));
+    }
+    let row = match deps.uow.tenant(ws).await?.workspace().get().await {
+        Ok(row) => row,
+        Err(e) if e.code == ErrorCode::NotFound => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    let Some(room) = row.room.as_ref().filter(|r| r.closed_at.is_none()) else {
+        return Ok(None);
+    };
+    let at_home = theirs.iter().find(|m| m.workspace_id == room.parent_id);
+    Ok(at_home.map(|m| MembershipView {
+        workspace_id: row.id,
+        workspace_name: row.name.clone(),
+        workspace_slug: row.slug.clone(),
+        workspace_status: row.status,
+        copy_of: Some(room.module_id.clone()),
+        ..m.clone()
+    }))
+}
+
+/// [`membership_in`] of `user`, read from the store.
+pub(crate) async fn membership_of(
+    deps: &Deps,
+    user: UserId,
+    ws: WorkspaceId,
+) -> Result<Option<MembershipView>, AppError> {
+    let theirs = deps.uow.user().await?.memberships_of_user(user).await?;
+    membership_in(deps, &theirs, ws).await
+}
+
+/// Puts `principal` in the workspace `ws`, one of theirs or a copy in one of theirs; in none when
+/// it is neither.
+pub async fn stand_in(
+    deps: &Deps,
+    principal: &mut Principal,
+    ws: WorkspaceId,
+) -> Result<(), AppError> {
+    let place = membership_in(deps, &principal.memberships, ws).await?;
+    principal.current_workspace = place.as_ref().map(|m| m.workspace_id);
+    if let Some(m) = place
+        && !principal.memberships.iter().any(|x| x.workspace_id == ws)
+    {
+        principal.memberships.push(m);
+    }
     Ok(())
 }
 
-/// The reads that take `module_id`: at a calendar's own address it is filled in.
-const READS: &[&str] = &[
-    "jeeta_social_accounts_list",
-    "jeeta_social_versions_waiting",
-    "jeeta_studio_posts_list",
-    "jeeta_studio_materials_list",
-    "jeeta_studio_pending",
-    "jeeta_studio_overview",
-];
-
-/// The arguments of `tool` as it is run at the address `at`, or without one. A copy's records on
-/// the map are its module's. At the address of one of several calendars a read is about that
-/// calendar, and another's account or post is refused: whoever works there can neither see nor
-/// touch the others by mistake.
-pub async fn arguments_at(
+/// `principal` where a request naming `named` is answered: in the copy it is, when it is one the
+/// person can stand in, else in `standing`, where they are.
+pub(crate) async fn where_named(
     deps: &Deps,
-    workspace: WorkspaceId,
-    at: Option<&str>,
-    tool: &str,
-    mut arguments: Value,
-) -> Result<Value, AppError> {
-    if tool != "jeeta_flow_module_context"
-        && seats::FOR_A_MODULE.contains(&tool)
-        && let Some(id) = arguments["module_id"].as_str().filter(|id| is_copy(id))
-    {
-        arguments["module_id"] = json!(module_of(id));
-    }
-    let Some(at) = at.filter(|id| COPYABLE.contains(&module_of(id))) else {
-        return Ok(arguments);
-    };
-    let mut repos = deps.uow.tenant(workspace).await?;
-    let registry = modules::load(repos.as_mut()).await?;
-    if registry.copies.is_empty() {
-        return Ok(arguments);
-    }
-    let other = |place: &str| {
-        AppError::conflict_with(
-            format!(
-                "this belongs to {}, and you are at the address of {}: use its own address, or \
-                 the workspace's",
-                registry.name(place),
-                registry.name(at)
-            ),
-            json!({"reason":"other_calendar","module_id":place,"name":registry.name(place)}),
-        )
-    };
-    if tool == "jeeta_flow_module_context" && arguments["module_id"] == module_of(at) {
-        arguments["module_id"] = json!(at);
-    }
-    if READS.contains(&tool) {
-        match arguments["module_id"].as_str() {
-            None => arguments["module_id"] = json!(at),
-            Some(id) if id == at => {}
-            Some(id) => return Err(other(id)),
+    principal: &Principal,
+    standing: WorkspaceId,
+    named: WorkspaceId,
+) -> Result<(WorkspaceId, Principal), AppError> {
+    let mut principal = principal.clone();
+    if named != standing {
+        let place = membership_in(deps, &principal.memberships, named).await?;
+        if place.is_some_and(|m| m.copy_of.is_some()) {
+            stand_in(deps, &mut principal, named).await?;
+            return Ok((named, principal));
         }
     }
-    // A step done through the panel's tools has its own input inside.
-    let mut named = vec![&arguments];
-    if let Some(input) = arguments.get("input") {
-        named.push(input);
-    }
-    let id_in = |v: &Value| v.as_str().and_then(|s| s.parse::<uuid::Uuid>().ok());
-    // What is kept for another calendar is let go there, or without an address: not here.
-    if arguments.get("kept_for").is_some()
-        && let Some(id) = id_in(&arguments["material_id"])
-        && let Some(m) = repos
-            .studio_materials()
-            .get_material(MaterialId(id))
-            .await?
-        && let Some(kept) = m.kept_for.filter(|k| k != at)
-        && (kept == modules::SOCIAL || registry.copy(&kept).is_some())
-    {
-        return Err(other(&kept));
-    }
-    let mut accounts = Vec::new();
-    for v in named {
-        accounts.extend(id_in(&v["capability_id"]).map(CapabilityId));
-        for slot in [&v["slot_id"], &v["move_from"], &v["target"]["slot"]] {
-            if let Some(id) = id_in(slot) {
-                accounts.extend(account_of(repos.as_mut(), SlotId(id)).await?);
-            }
-        }
-    }
-    for a in accounts {
-        let place = registry.place(a);
-        // What is no social account (an MCP source, say) stands in no calendar.
-        if place != at
-            && (is_copy(place)
-                || repos
-                    .capabilities()
-                    .find(a)
-                    .await?
-                    .is_some_and(|c| ORGANIC_KINDS.contains(&c.kind_key.as_str())))
-        {
-            return Err(other(place));
-        }
-    }
-    Ok(arguments)
+    Ok((standing, principal))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+/// What sets a copy up and keeps it in order, beside the module's own work: its knowledge base, its
+/// accounts, its lines, its settings, its snapshots and its ledger. A trailing `*` stands for the
+/// rest of the name.
+const SETS_UP: &[&str] = &[
+    "jeeta_modules_update",
+    "jeeta_modules_versions",
+    "jeeta_modules_snapshot*",
+    "jeeta_strategy_*",
+    "jeeta_studio_brand_*",
+    "jeeta_connector_*",
+    "jeeta_capability_*",
+    "jeeta_budget_*",
+    "jeeta_ledger_list",
+    "jeeta_flow_wire",
+    "jeeta_flow_port_set",
+    "jeeta_flow_topic_save",
+    "jeeta_flow_view_save",
+];
+/// Shared tools that are about the business or the agent itself, not about a module's work.
+const AT_HOME: &[&str] = &[
+    "jeeta_agent_whoami",
+    "jeeta_workspace_setup",
+    "jeeta_workspace_request_open",
+    "jeeta_work_set_checkin_interval",
+    "jeeta_code_list",
+    "jeeta_code_run",
+    "jeeta_code_screen",
+];
+/// The panel's steps taken in a copy beside those of the module's own areas, by area or by name.
+const STEPS: &[&str] = &[
+    "strategy",
+    "knowledge",
+    "connector",
+    "capability",
+    "capabilities",
+    "budget",
+    "ledger",
+    "modules.version_set",
+    "modules.put_back",
+    "modules.records_read",
+];
 
-    #[test]
-    fn a_copys_id_names_its_module_and_no_other_id_does() {
-        assert_eq!(module_of("social-copy-1a2b3c4d"), "social");
-        assert!(is_copy("social-copy-1a2b3c4d"));
-        for plain in ["social", "my-module", "inbox-copy-1", "social-media"] {
-            assert_eq!(module_of(plain), plain);
-            assert!(!is_copy(plain));
-        }
+/// The catalog name of `name` in a copy of `module`, when it is done there; `None` for what runs the
+/// business itself and for other modules' work.
+pub fn allowed(module: &str, name: &str) -> Option<&'static str> {
+    if let Some(t) = seats::on_module(module, name) {
+        return (!AT_HOME.contains(&t)).then_some(t);
     }
+    let t = seats::canonical(name)?;
+    sets_up(t).then_some(t)
+}
+
+/// Whether the tool `name` sets a copy up, whatever its module.
+fn sets_up(name: &str) -> bool {
+    SETS_UP.iter().any(|p| match p.strip_suffix('*') {
+        Some(stem) => name.starts_with(stem),
+        None => *p == name,
+    })
+}
+
+/// Whether the panel's step `id` is taken in a copy of `module`.
+pub fn step_allowed(module: &str, id: &str) -> bool {
+    let area = id.split('.').next().unwrap_or_default();
+    STEPS.iter().any(|s| *s == id || *s == area) || seats::step_on_module(module, id)
+}
+
+/// Whether a panel request for `uc` is served to a person standing in a copy of `module`: whatever
+/// only reads, what is theirs rather than the business's (signing out, going back to the business),
+/// and the work [`allowed`] and [`step_allowed`] give an agent there.
+pub fn served(module: &str, uc: &UseCase) -> bool {
+    uc.risk == Risk::Read
+        || uc.id.starts_with("auth.")
+        || uc.id == "workspace.switch"
+        || step_allowed(module, uc.id)
+        || uc.mcp_tool.is_some_and(|t| allowed(module, t).is_some())
+}
+
+async fn found(r: &mut dyn TenantRepos, id: &str) -> Result<WorkspaceRow, AppError> {
+    let row = r.workspace().room(id).await?;
+    row.ok_or_else(|| no_such_copy(id))
+}
+
+fn no_such_copy(id: &str) -> AppError {
+    AppError::not_found_with(
+        "no such copy",
+        json!({ "copy_id": id, "next": "jeeta_modules_copies lists the copies there are" }),
+    )
+}
+
+fn still_here(row: &WorkspaceRow) -> Result<(), AppError> {
+    if room_of(row)?.closed_at.is_none() {
+        return Ok(());
+    }
+    Err(AppError::not_found_with(
+        "this copy was taken away",
+        json!({
+            "reason": "copy_taken_away", "copy_id": row.slug,
+            "next": "jeeta_modules_copy_restore puts it back",
+        }),
+    ))
+}
+
+/// `CONFLICT` (`at_home`): a copy has no copies and runs nothing of the business.
+pub fn at_home() -> AppError {
+    AppError {
+        details: json!({
+            "reason": "at_home", "next": "do this on the business's own MCP address",
+        }),
+        ..AppError::conflict("this is done in the business, not in one of its copies")
+    }
+}
+
+fn named(field: &str, given: &str) -> Result<String, AppError> {
+    let name = given.trim();
+    let fits = (1..=NAME_MAX).contains(&name.chars().count());
+    if !fits || name.chars().any(char::is_control) {
+        return Err(invalid(field, "a name is 1 to 60 characters"));
+    }
+    Ok(name.to_owned())
+}
+
+fn name_taken(e: AppError, name: &str) -> AppError {
+    if e.code != ErrorCode::Conflict || e.details.get("reason").is_some() {
+        return e;
+    }
+    AppError {
+        details: json!({
+            "reason": "name_taken", "name": name, "next": "give it another name",
+        }),
+        ..AppError::conflict("another copy of this module has this name")
+    }
+}
+
+/// Stores what changed of the room `row`, from inside it.
+async fn store(deps: &Deps, row: &WorkspaceRow) -> Result<(), AppError> {
+    let mut room = deps.uow.tenant(row.id).await?;
+    let saved = room.workspace().save_room(row).await;
+    saved.map_err(|e| name_taken(e, &row.name))?;
+    room.commit().await
+}
+
+/// A line in the business's own ledger.
+async fn note(
+    r: &mut dyn TenantRepos,
+    ctx: &Ctx,
+    action: &str,
+    row: &WorkspaceRow,
+) -> Result<(), AppError> {
+    let payload = json!({ "module_id": room_of(row)?.module_id, "name": row.name });
+    r.ledger()
+        .append(ledger_entry(
+            ctx,
+            action,
+            "module_copy",
+            &row.slug,
+            payload,
+        )?)
+        .await?;
+    Ok(())
 }

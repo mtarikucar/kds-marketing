@@ -395,6 +395,10 @@ pub struct MembershipView {
     pub workspace_status: WorkspaceStatus,
     pub role_key: String,
     pub permissions: BTreeSet<Permission>,
+    /// Set while the person stands in a copy of a module (`usecases::copies`): the module. What
+    /// runs the business itself is not done there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub copy_of: Option<String>,
 }
 
 /// A workspace member (or pending invitee) as the team list shows it.
@@ -504,6 +508,53 @@ pub struct WorkspaceRow {
     pub status: WorkspaceStatus,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
+    /// Set for a further installation of a module (`usecases::copies`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub room: Option<Room>,
+}
+
+impl WorkspaceRow {
+    /// The workspace whose people and agents work here: a room's business, else itself.
+    pub fn home(&self) -> WorkspaceId {
+        self.room.as_ref().map_or(self.id, |r| r.parent_id)
+    }
+
+    /// Whether work of `module` has anything to do here: a room holds one module alone.
+    pub fn holds(&self, module: Option<&str>) -> bool {
+        match (&self.room, module) {
+            (Some(room), Some(module)) => room.module_id == module,
+            _ => true,
+        }
+    }
+
+    /// Whether posts are planned or files kept here: a room of another module has neither.
+    pub fn plans_posts(&self) -> bool {
+        [
+            crate::usecases::modules::SOCIAL,
+            crate::usecases::modules::MATERIALS,
+        ]
+        .iter()
+        .any(|m| self.holds(Some(m)))
+    }
+
+    /// What customers are told the business is called.
+    pub fn business(self) -> String {
+        self.room.map_or(self.name, |r| r.business_name)
+    }
+}
+
+/// What makes a workspace a room: one further installation of a business's module.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Room {
+    /// The business it stands under.
+    pub parent_id: WorkspaceId,
+    pub module_id: String,
+    /// What its customers are told the business is called; the room's own name tells it apart
+    /// from the others.
+    pub business_name: String,
+    /// When it was taken away; nothing runs in it since.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub closed_at: Option<OffsetDateTime>,
 }
 
 /// A platform operator. Not `Serialize`, and `Debug` masks it: it carries the password hash.
@@ -953,6 +1004,21 @@ pub trait WorkspaceRepo: Send + Sync {
         by: &Actor,
     ) -> Result<(), AppError>;
     async fn get(&mut self) -> Result<WorkspaceRow, AppError>;
+    /// The rooms under this workspace, of `module` or of all, oldest first: the next `limit`
+    /// behind the room `after`. Those taken away are among them.
+    async fn rooms(
+        &mut self,
+        module: Option<&str>,
+        after: Option<WorkspaceId>,
+        limit: u32,
+    ) -> Result<Vec<WorkspaceRow>, AppError>;
+    /// The room called `slug` under this workspace.
+    async fn room(&mut self, slug: &str) -> Result<Option<WorkspaceRow>, AppError>;
+    /// How many rooms were opened under this workspace since `since`.
+    async fn rooms_opened_since(&mut self, since: OffsetDateTime) -> Result<i64, AppError>;
+    /// Opens this workspace as the room `row` says, or changes its name, its status and whether it
+    /// is closed. `CONFLICT` when another open room of the module has the name.
+    async fn save_room(&mut self, row: &WorkspaceRow) -> Result<(), AppError>;
 }
 
 // ---------------------------------------------------------------------------------------------

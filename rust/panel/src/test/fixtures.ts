@@ -538,6 +538,7 @@ export const connectorHealth: ConnectorHealth[] = [
 
 /** What a completed Meta flow found: two pages, never a token. */
 export const pendingAssets: PendingAssetsOut = {
+  workspace_id: WS_ID,
   pending_id: PENDING_ID,
   assets: [
     {

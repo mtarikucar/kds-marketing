@@ -84,6 +84,8 @@ export interface MembershipView {
   workspace_status: WorkspaceStatus;
   role_key: string;
   permissions: Permission[];
+  /** Set while this tab stands in a copy of a module: the module. */
+  copy_of?: string;
 }
 
 /** `jt_app::usecases::auth::MeOut`. */
@@ -1017,6 +1019,8 @@ export interface AssetPublic {
 
 /** `jt_app::usecases::connector::PendingAssetsOut`. */
 export interface PendingAssetsOut {
+  /** Where the accounts are connected: the business, or the copy the sign-in was started for. */
+  workspace_id: Uuid;
   pending_id: Uuid;
   assets: AssetPublic[];
 }

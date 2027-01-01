@@ -2214,7 +2214,7 @@ async fn workspaces(
     let listed: Vec<WorkspaceId> = match listed.await {
         Ok(all) => all
             .into_iter()
-            .filter(|w| statuses.contains(&w.status))
+            .filter(|w| statuses.contains(&w.status) && w.holds(job.module()))
             .map(|w| w.id)
             .collect(),
         Err(e) => {
@@ -3316,7 +3316,7 @@ pub async fn run_studio_plan(deps: &Deps, now: OffsetDateTime) -> JobReport {
     };
     for w in workspaces
         .into_iter()
-        .filter(|w| w.status == WorkspaceStatus::Active)
+        .filter(|w| w.status == WorkspaceStatus::Active && w.plans_posts())
     {
         report.touched += 1;
         match social::planner::plan(deps, w.id, now).await {

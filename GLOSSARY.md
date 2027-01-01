@@ -129,10 +129,21 @@ Bir **Modülün** ortak kaynaktan (veritabanı bağlantıları) aynı anda en ç
 **Modülün** işi sırasını bekler, öbürleri beklemez.
 _Avoid_: kota, limit
 
-**İkinci kurulum** (`copy`):
-Aynı çalışma alanında bir kez daha duran **Modül**: kendi adı, hesapları ve **Ajanları** var, yaptığı iş aynı. Bir hesap
-yalnız birinde durur; gönderi, planı ve sayıları hesabını izler. Şimdilik yalnız **Takvim** birden çok kurulur.
-_Avoid_: marka, kopya çalışma alanı
+**Kurulum** (`copy`):
+Bir **Modülün** aynı işletmede bir kez daha, ötekilere kapalı duran hâli: kendi kayıtları, müşterileri, hesapları,
+**Bilgi bankası** ve kuralları var. Sayısı sınırsızdır. İçeriden bakınca bir **Oda**dır. Birinde olan, ötekine yalnız
+bir kişinin kurduğu bir **Hat** ile geçer.
+_Avoid_: marka, kopya çalışma alanı, ikinci kurulum
+
+**Oda** (`room`):
+Bir **Kurulumun** durduğu yer: işletmenin altında, kendi başına bir çalışma alanı. İşletmenin kişileri ve **Ajanları** orada da
+çalışır; oda onları okur, değiştiremez.
+_Avoid_: alt işletme, kiracı
+
+**Hat** (`wire`, `link`):
+Bir kişinin iki **Modül** ya da iki **Kurulum** arasına çektiği bağ: birinin ürettiği bir kayıt türü ötekine onun üzerinden
+gider. Çekilmemişse hiçbir şey geçmez.
+_Avoid_: entegrasyon, senkronizasyon
 
 **Kayıt görüntüsü** (`snapshot`):
 Bir yerleşik **Modülün**, geri konabilen kayıtlarının bir andaki hâli. Her gün ve istenince alınır, 30 gün durur. Geri

@@ -75,7 +75,7 @@ pub async fn remind(d: &Deps, ws: WorkspaceId, now: OffsetDateTime) -> Result<u6
         people.entry(email).or_default().push(row);
     }
     let link = super::shoot_page::open_path(d, r.as_mut(), ws, now).await?;
-    let business = r.workspace().get().await?.name;
+    let business = r.workspace().get().await?.business();
     let base = d
         .apps
         .public_base_url()

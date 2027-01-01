@@ -29,7 +29,7 @@ use super::modules::{
     ADS, CALLS, CONTENT, DESIGN, IDEAS, INBOX, MATERIALS, OUTREACH, PROSPECTS, RESULTS, SALES,
     SOCIAL, STRATEGY,
 };
-use super::{Deps, copies, hash_token, invalid, knowledge, ledger_entry, setup};
+use super::{Deps, hash_token, invalid, knowledge, ledger_entry, setup};
 use crate::ctx::Ctx;
 use crate::error::AppError;
 use crate::ports::own_code::{OWN, PageFrom, Records, Table as Counted};
@@ -456,9 +456,8 @@ pub struct PutBackOut {
     pub undo: Option<Uuid>,
 }
 
-/// The module the snapshots of `id` are of; a calendar's copy shares its module's tables.
+/// The module the snapshots of `id` are of.
 fn built_in(id: &str) -> Result<&'static str, AppError> {
-    let id = copies::module_of(id);
     let found = TABLES.iter().filter_map(|t| t.module).find(|m| *m == id);
     found.ok_or_else(|| {
         AppError::not_found_with(

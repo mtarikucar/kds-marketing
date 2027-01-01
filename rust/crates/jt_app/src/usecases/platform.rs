@@ -257,6 +257,8 @@ pub async fn list_workspaces(
 ) -> Result<Vec<WorkspaceAdminOut>, AppError> {
     let mut repos = deps.uow.platform().await?;
     let mut rows = repos.workspaces_list().await?;
+    // A business's copies of its modules are part of it, not customers of their own.
+    rows.retain(|w| w.room.is_none());
     rows.sort_by_key(|w| Reverse((w.created_at, w.id)));
     let mut out = Vec::with_capacity(rows.len());
     let paid = repos.payment_entitlements_latest().await?;

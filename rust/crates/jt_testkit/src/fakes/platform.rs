@@ -498,7 +498,7 @@ impl PlatformRepos for MemPlatform {
     async fn workspace_owner_email(&mut self, ws: WorkspaceId) -> Result<Option<Email>, AppError> {
         let state = self.state();
         Ok(state
-            .active_owners(ws)
+            .active_owners(state.workspace(ws).map_or(ws, |w| w.home()))
             .first()
             .and_then(|m| m.user_id)
             .and_then(|u| state.user(u))

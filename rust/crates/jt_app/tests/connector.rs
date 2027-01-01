@@ -7,6 +7,7 @@ mod support;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
+use jt_app::ctx::Ctx;
 use jt_app::error::{AppError, ErrorCode};
 use jt_app::ports::connectors::{
     AdBudgetWriter, Asset, AssetPublic, Connector, ConnectorRegistry, ConsentSync, DeliveryReports,
@@ -1442,6 +1443,50 @@ async fn start_oauth_fails_cleanly_when_the_provider_refuses_the_authorize_url()
 // ---------------------------------------------------------------------------------------------
 // complete_oauth
 // ---------------------------------------------------------------------------------------------
+
+/// A sign-in an agent started for a copy of a module comes back to a tab of the business: it is
+/// completed in the copy and answers where, and the business itself gets nothing.
+#[tokio::test]
+async fn a_sign_in_started_for_a_copy_is_completed_in_it() {
+    let r = rig().await;
+    let install = jt_app::usecases::modules::InstallInput { blueprint: None };
+    jt_app::usecases::modules::install(&r.w.deps, &r.w.owner_ctx, "social", install)
+        .await
+        .unwrap();
+    let second = jt_app::usecases::copies::SaveInput {
+        copy_id: None,
+        name: "Second".into(),
+        business_name: None,
+    };
+    let copy = jt_app::usecases::copies::save(&r.w.deps, &r.w.owner_ctx, "social", second)
+        .await
+        .unwrap();
+    let there = Ctx {
+        workspace_id: copy.workspace_id,
+        ..r.w.owner_ctx.clone()
+    };
+    let out = connector::start_oauth(&r.w.deps, &there, start("facebook_page"))
+        .await
+        .unwrap();
+    let state = state_of(&out);
+
+    r.w.other_workspace().await;
+    let stranger = r.principal_of("owner@beta.example").await;
+    assert_eq!(
+        code(r.complete_as(&r.w.deps, &stranger, &state, "code-1").await),
+        ErrorCode::Forbidden
+    );
+    r.meta_oauth.push_exchange(Ok(user_token("EAAB-user-1")));
+    r.meta_oauth
+        .push_assets(Ok(vec![page_asset("page-1", "Kahve", "EAAB-page-1")]));
+    let owner = r.owner().await;
+    let done = r
+        .complete_as(&r.w.deps, &owner, &state, "code-1")
+        .await
+        .unwrap();
+    assert_eq!(done.workspace_id, copy.workspace_id);
+    assert_eq!(done.assets.len(), 1);
+}
 
 #[tokio::test]
 async fn state_cannot_be_reused_or_completed_by_another_workspace() {

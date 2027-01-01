@@ -99,14 +99,14 @@ impl StudioModelRepo for PgTenantRepos {
             ),
             None => (None, None, None),
         };
-        // A new id is inserted when its API key is the workspace's; a known one written over,
+        // A new id is inserted when its API key is the workspace's (a room's: its business's); a known one written over,
         // its API key and first declaration kept.
         let written = sqlx::query(
             "insert into studio_models (workspace_id, id, api_key_id, key, label, provider, \
              kinds, price_minor, price_currency, price_unit, note, status, declared_at, \
              updated_at) \
              select $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14 \
-             where exists (select 1 from api_keys where workspace_id = $1 and id = $3) \
+             where exists (select 1 from api_keys where workspace_id = home_of($1) and id = $3) \
              on conflict (workspace_id, id) do update set key = excluded.key, \
              label = excluded.label, provider = excluded.provider, kinds = excluded.kinds, \
              price_minor = excluded.price_minor, price_currency = excluded.price_currency, \

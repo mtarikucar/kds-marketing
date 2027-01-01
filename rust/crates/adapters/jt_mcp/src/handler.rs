@@ -30,11 +30,12 @@ use jt_app::catalog::Risk;
 use jt_app::ctx::Ctx;
 use jt_app::error::{AppError, ErrorCode};
 use jt_app::gate;
+use jt_app::ports::WorkspaceRow;
 use jt_app::ports::ops::Answered;
 use jt_app::usecases::agents::{self, ClientInfo, ToolCall, UNKNOWN};
 use jt_app::usecases::api_keys::{AgentPrincipal, ctx_for_agent};
 use jt_app::usecases::{copies, seats, work};
-use jt_tenancy::{AgentConnectionId, ApiKeyId};
+use jt_tenancy::{AgentConnectionId, ApiKeyId, WorkspaceId};
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, Implementation,
     InitializeRequestParams, InitializeResult, ListToolsResult, PaginatedRequestParams,
@@ -49,6 +50,7 @@ use crate::McpState;
 use crate::auth::INVALID_KEY;
 use crate::errors::{public, tool_error, tool_error_in};
 use crate::state::Registered;
+use crate::tools::modules::{COPY_DO, CopyDoArgs};
 use crate::tools::{NoArgs, args, panel, to_json};
 
 /// The most characters of a client-sent tool name echoed in an error or a log line.
@@ -147,6 +149,69 @@ impl McpHandler {
         &self.state
     }
 
+    /// What stands at the address `named` of the workspace `home`: one of its modules, or a copy
+    /// of one.
+    async fn address(&self, home: WorkspaceId, named: String) -> Result<Address, AppError> {
+        // Jeeta's own modules are told from copies without a look at the store.
+        if seats::MODULE_TOOLS.iter().any(|(m, _)| *m == named) {
+            return Ok(Address::of(named));
+        }
+        Ok(
+            match copies::entered(&self.state.deps, home, &named).await? {
+                Some(copy) => Address {
+                    module: copy
+                        .room
+                        .as_ref()
+                        .map_or_else(|| named.clone(), |r| r.module_id.clone()),
+                    copy: Some(copy),
+                },
+                None => Address::of(named),
+            },
+        )
+    }
+
+    /// Where the call of `name` with `arguments` lands: at the address it came to, or in the copy
+    /// `jeeta_modules_copy_do` names, as if it had come to that one's.
+    async fn target(
+        &self,
+        ctx: Ctx,
+        at: Option<String>,
+        name: String,
+        arguments: Value,
+    ) -> Result<Target, AppError> {
+        let sent = at.is_none() && seats::canonical(&name) == Some(COPY_DO);
+        let (at, name, arguments) = if sent {
+            let CopyDoArgs {
+                copy_id,
+                tool,
+                arguments,
+            } = args(arguments)?;
+            (Some(copy_id), tool, Value::Object(arguments))
+        } else {
+            (at, name, arguments)
+        };
+        let at = match at {
+            Some(named) => Some(self.address(ctx.workspace_id, named).await?),
+            None => None,
+        };
+        if sent && at.as_ref().is_none_or(|a| a.copy.is_none()) {
+            return Err(AppError::not_found_with(
+                "no such copy",
+                json!({ "next": "jeeta_modules_copies lists them" }),
+            ));
+        }
+        let ctx = match at.as_ref().and_then(|a| a.copy.as_ref()) {
+            Some(copy) => copies::at(&ctx, copy),
+            None => ctx,
+        };
+        Ok(Target {
+            ctx,
+            at,
+            name,
+            arguments,
+        })
+    }
+
     /// `tool` for the caller of `ctx`, on `module`'s own address if there is one.
     pub(crate) async fn run_tool(
         &self,
@@ -195,8 +260,23 @@ impl McpHandler {
             }
             _ => return self.state.run(tool, ctx, arguments).await,
         };
-        seats::only_of(deps, ctx, module, &mut out).await?;
+        seats::only_of(deps, ctx.workspace_id, module, &mut out).await?;
         to_json(&out)
+    }
+
+    /// What an agent connecting to the address `named` of `home` is told.
+    async fn said_at(&self, home: WorkspaceId, named: String) -> Result<String, AppError> {
+        let deps = &self.state.deps;
+        let at = self.address(home, named).await?;
+        let Some(copy) = &at.copy else {
+            return seats::module_instructions(deps, home, &at.module).await;
+        };
+        let text = seats::module_instructions(deps, copy.id, &at.module).await?;
+        Ok(format!(
+            "This is {name}, one of this business's copies of the module, closed off from the \
+             others: its own records, accounts, customers, knowledge base and rules. {text}",
+            name = copy.name,
+        ))
     }
 
     async fn call(
@@ -215,22 +295,45 @@ impl McpHandler {
             Ok(id) => id,
             Err(err) => return tool_error(err),
         };
-        let ctx = ctx_for_agent(&principal, connection, now);
+        // The business the agent is connected to; its call may land in one of the business's copies.
+        let home = ctx_for_agent(&principal, connection, now);
         let CallToolRequestParams {
             name, arguments, ..
         } = request;
+        let arguments = Value::Object(arguments.unwrap_or_default());
+        let at = self.module_of(context);
+        let landed = self.target(home.clone(), at, name.to_string(), arguments);
+        let Target {
+            ctx,
+            at,
+            name,
+            arguments,
+        } = match landed.await {
+            Ok(target) => target,
+            Err(err) => {
+                let tool = seats::canonical(&name).and_then(|t| self.state.tool(t));
+                let made = Made {
+                    tool: tool.map_or(name.as_ref(), |t| t.spec.name),
+                    called_for: None,
+                    owner: None,
+                    waits: false,
+                    risk: tool.map(|t| t.spec.risk),
+                };
+                let outcome = Err(err);
+                ledger_call(&self.state, &home, made, started, &outcome).await;
+                return outcome.map_or_else(tool_error, crate::tools::success);
+            }
+        };
         // On a module's own address a tool goes by the module's name or the catalog's, and
         // only the module's own and the shared tools are there.
-        let module = self.module_of(context);
-        let tool = match &module {
-            Some(module) => seats::on_module(module, &name).and_then(|t| self.state.tool(t)),
+        let tool = match &at {
+            Some(at) => at.tool(&name).and_then(|t| self.state.tool(t)),
             None => self.state.tool(&name),
         };
         // Ledgered under the tool's own name, whichever spelling the agent sent, so the old and
         // the new spelling count as one tool; an unknown name as it was sent.
-        let called = tool.map_or(name.as_ref(), |t| t.spec.name);
-        let mut arguments = Value::Object(arguments.unwrap_or_default());
-        let called_for = seats::called_for(called, module.as_deref(), &arguments);
+        let called = tool.map_or(name.as_str(), |t| t.spec.name);
+        let called_for = seats::called_for(called, at.as_ref().map(Address::id), &arguments);
         // A step done through the panel's tools is the work of the step's own module.
         let step = arguments["step"]
             .as_str()
@@ -241,29 +344,26 @@ impl McpHandler {
             (None, tool) => tool.map(|t| gate::module_of(t.spec.use_case)),
         };
         let doing = async {
-            arguments = copies::arguments_at(
-                &self.state.deps,
-                ctx.workspace_id,
-                module.as_deref(),
-                called,
-                arguments,
-            )
-            .await?;
             match tool {
                 Some(tool) => {
-                    match (&module, tool.spec.name) {
-                        (_, name @ (panel::STEPS | panel::READ | panel::DO)) => {
+                    match tool.spec.name {
+                        name @ (panel::STEPS | panel::READ | panel::DO) => {
                             // The step's own gate and permission stand behind these.
                             match self.state.admit(tool, &ctx).await {
                                 Ok(()) => {
-                                    let at = module.as_deref();
+                                    let at = at.as_ref();
                                     panel::serve(self, name, &principal, &ctx, at, arguments).await
                                 }
                                 Err(e) => Err(e),
                             }
                         }
-                        (at, _) => self
-                            .run_tool(tool, &ctx, at.as_deref(), arguments)
+                        _ => self
+                            .run_tool(
+                                tool,
+                                &ctx,
+                                at.as_ref().map(|a| a.module.as_str()),
+                                arguments,
+                            )
                             .await
                             .map_err(|e| panel::with_way_on(tool.spec.use_case, e)),
                     }
@@ -280,7 +380,7 @@ impl McpHandler {
             waits: tool.is_some_and(Registered::waits),
             risk: tool.map(|t| t.spec.risk),
         };
-        ledger_call(&self.state, &ctx, made, started, &outcome).await;
+        ledger_call(&self.state, &home, made, started, &outcome).await;
         match outcome {
             Ok(output) => crate::tools::success(output),
             Err(err) => {
@@ -292,6 +392,49 @@ impl McpHandler {
             }
         }
     }
+}
+
+/// What stands at an MCP address of its own: a module of the business, or a copy of one.
+pub(crate) struct Address {
+    pub module: String,
+    pub copy: Option<WorkspaceRow>,
+}
+
+impl Address {
+    fn of(module: String) -> Address {
+        Address { module, copy: None }
+    }
+
+    /// What the address is called by.
+    fn id(&self) -> &str {
+        self.copy
+            .as_ref()
+            .map_or(self.module.as_str(), |c| c.slug.as_str())
+    }
+
+    /// The catalog name of the tool called `name` here, when it is here.
+    pub fn tool(&self, name: &str) -> Option<&'static str> {
+        match self.copy {
+            Some(_) => copies::allowed(&self.module, name),
+            None => seats::on_module(&self.module, name),
+        }
+    }
+
+    /// Whether the panel's step `id` is taken here.
+    pub fn step(&self, id: &str) -> bool {
+        match self.copy {
+            Some(_) => copies::step_allowed(&self.module, id),
+            None => seats::step_on_module(&self.module, id),
+        }
+    }
+}
+
+/// A call, where it lands.
+struct Target {
+    ctx: Ctx,
+    at: Option<Address>,
+    name: String,
+    arguments: Value,
 }
 
 /// A tool call as it is ledgered and counted.
@@ -397,9 +540,7 @@ impl ServerHandler for McpHandler {
         // Where the agent sits, said the moment it connects (`usecases::seats`); the generic
         // text stays when it cannot be read.
         let said = match self.module_of(&context) {
-            Some(module) => {
-                seats::module_instructions(&self.state.deps, principal.workspace_id, &module).await
-            }
+            Some(named) => self.said_at(principal.workspace_id, named).await,
             None => {
                 seats::instructions(
                     &self.state.deps,
@@ -423,8 +564,14 @@ impl ServerHandler for McpHandler {
     ) -> Result<ListToolsResult, ErrorData> {
         let principal = self.principal(&context).map_err(protocol_error)?;
         // A module's own address lists the shared tools and the module's own, under its name.
-        if let Some(module) = self.module_of(&context) {
-            if !seats::module_installed(&self.state.deps, principal.workspace_id, &module)
+        if let Some(named) = self.module_of(&context) {
+            let at = self
+                .address(principal.workspace_id, named)
+                .await
+                .map_err(protocol_error)?;
+            let (module, copied) = (at.module, at.copy.is_some());
+            let workspace = at.copy.map_or(principal.workspace_id, |c| c.id);
+            if !seats::module_installed(&self.state.deps, workspace, &module)
                 .await
                 .map_err(protocol_error)?
             {
@@ -436,19 +583,27 @@ impl ServerHandler for McpHandler {
                     .iter()
                     .any(|p| principal.permissions.contains(p))
             };
-            let knowledge =
-                seats::module_takes_knowledge(&self.state.deps, principal.workspace_id, &module)
-                    .await
-                    .map_err(protocol_error)?;
+            let knowledge = seats::module_takes_knowledge(&self.state.deps, workspace, &module)
+                .await
+                .map_err(protocol_error)?;
             let mut tools: Vec<Tool> = Vec::new();
+            let names = seats::module_names(&module);
             for t in self.state.tools().filter(|t| allowed(t)) {
-                if seats::SHARED_TOOLS.contains(&t.spec.name)
-                    && (knowledge || !seats::KNOWLEDGE_TOOLS.contains(&t.spec.name))
-                {
+                let name = t.spec.name;
+                let shared = seats::SHARED_TOOLS.contains(&name);
+                // A copy is set up where it stands; the business runs itself elsewhere.
+                let here = match copied {
+                    true => {
+                        copies::allowed(&module, name).is_some()
+                            && (shared || !names.iter().any(|(_, own)| *own == name))
+                    }
+                    false => shared,
+                };
+                if here && (knowledge || !seats::KNOWLEDGE_TOOLS.contains(&name)) {
                     tools.push(t.tool.clone());
                 }
             }
-            for (alias, name) in seats::module_names(&module) {
+            for (alias, name) in names {
                 if let Some(t) = self.state.tool(name).filter(|t| allowed(t)) {
                     let mut tool = t.tool.clone();
                     tool.name = alias.into();

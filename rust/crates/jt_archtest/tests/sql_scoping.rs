@@ -26,10 +26,12 @@ fn relative(path: &Path) -> String {
 
 /// Whether `literal` names the scope of `table`: the column `workspace_id` as a whole word
 /// (`m.workspace_id` counts, `current_workspace_id` does not), or, for `workspaces`, its own `id`
-/// compared with a bind parameter.
+/// compared with a bind parameter, or the `parent_id` of the rooms under it.
 fn scoped(literal: &SqlLiteral, table: &str) -> bool {
     mentions_word(&literal.text, "workspace_id")
-        || (table == "workspaces" && compares_id_with_a_parameter(&literal.text))
+        || (table == "workspaces"
+            && (compares_id_with_a_parameter(&literal.text)
+                || literal.text.contains("parent_id = $1")))
 }
 
 /// Whether `text` compares a column named exactly `id` (bare or qualified, e.g. `w.id`) with a bind

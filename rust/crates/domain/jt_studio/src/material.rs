@@ -376,10 +376,6 @@ pub struct Material {
     /// (`studio.brand_set`). It shows nobody and is genel without a person freeing it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub brand_logo: bool,
-    /// The calendar it may go out in alone, by its id: a copy of the calendar module, or the module
-    /// itself. Absent: any. One that names a calendar no longer there goes out anywhere.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub kept_for: Option<String>,
     /// Fields a later release added that this build does not know, as they were read: written
     /// back unchanged, so saving the material here never drops them. Empty for every material
     /// this build writes (and then not serialized at all).
@@ -389,7 +385,7 @@ pub struct Material {
 
 /// The fields a [`Material`] serializes (its `unknown` map aside): an unknown field may not
 /// carry one of these names.
-pub const MATERIAL_FIELDS: [&str; 23] = [
+pub const MATERIAL_FIELDS: [&str; 22] = [
     "id",
     "workspace_id",
     "file_id",
@@ -412,7 +408,6 @@ pub const MATERIAL_FIELDS: [&str; 23] = [
     "rights",
     "reference",
     "brand_logo",
-    "kept_for",
 ];
 
 /// A generator name: 1–40 of `[a-z0-9_.-]`.

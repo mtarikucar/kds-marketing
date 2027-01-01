@@ -1112,7 +1112,6 @@ async fn store(
         rights: jt_studio::UsageRights::of_sources(&photo_materials),
         reference: None,
         brand_logo: false,
-        kept_for: None,
         unknown: Default::default(),
     };
     if material.validate().is_err() {

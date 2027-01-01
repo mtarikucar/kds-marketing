@@ -360,7 +360,7 @@ async fn ledger(
 /// workspace's own opening, notice, closing, disclosure and greeting where the owner wrote none
 /// (`CallPolicy::with_workspace`, the owner-approved templates with the workspace's name).
 pub(crate) async fn policy_of(r: &mut dyn TenantRepos) -> Result<CallPolicy, AppError> {
-    let name = r.workspace().get().await?.name;
+    let name = r.workspace().get().await?.business();
     Ok(r.calls().policy().await?.with_workspace(&name))
 }
 
@@ -492,7 +492,7 @@ pub async fn policy_set(
     let PolicyInput { mut policy, given } = input;
     let mut r = deps.uow.tenant(ctx.workspace_id).await?;
     let before = r.calls().policy().await?;
-    let name = r.workspace().get().await?.name;
+    let name = r.workspace().get().await?.business();
     let shown = before.clone().with_workspace(&name);
     let person = matches!(ctx.actor, Actor::Human { .. });
     keep_person_only(&mut policy, &before, &shown, given.as_ref(), person)?;
@@ -1625,7 +1625,7 @@ async fn place_agent(deps: &Deps, ctx: &Ctx, input: PlaceInput) -> Result<CallOu
     // told are the phrases the log shows (the reducer logs a `phrase` event with
     // `session.phrases`, not with whatever the policy says by then); its hotwords are the plan's
     // and the workspace's name.
-    let business = r.workspace().get().await?.name;
+    let business = r.workspace().get().await?.business();
     let script = dial_script(&policy, &plan.hotwords, &business);
     // The answer plays the workspace's opening and the transcript notice before the plan's own
     // opening, as one text: the bridge splits it into sentences, plays the cached ones at once, and
@@ -1810,7 +1810,7 @@ pub async fn approve(
         });
     }
     let policy = policy_of(r.as_mut()).await?;
-    let business = r.workspace().get().await?.name;
+    let business = r.workspace().get().await?.business();
     let hotwords = session
         .plan
         .as_ref()

@@ -367,6 +367,23 @@ impl WorkspaceRepo for Tenant {
     async fn get(&mut self) -> Result<WorkspaceRow, AppError> {
         self.inner.workspace().get().await
     }
+    async fn rooms(
+        &mut self,
+        module: Option<&str>,
+        after: Option<WorkspaceId>,
+        limit: u32,
+    ) -> Result<Vec<WorkspaceRow>, AppError> {
+        self.inner.workspace().rooms(module, after, limit).await
+    }
+    async fn room(&mut self, slug: &str) -> Result<Option<WorkspaceRow>, AppError> {
+        self.inner.workspace().room(slug).await
+    }
+    async fn rooms_opened_since(&mut self, since: OffsetDateTime) -> Result<i64, AppError> {
+        self.inner.workspace().rooms_opened_since(since).await
+    }
+    async fn save_room(&mut self, row: &WorkspaceRow) -> Result<(), AppError> {
+        self.inner.workspace().save_room(row).await
+    }
 }
 
 #[async_trait]

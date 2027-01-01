@@ -17,7 +17,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
     vec![
         ToolDef {
             use_case: "modules.list",
-            description: "List workspace blueprints, briefs, assigned agents and capability bindings, and each module's goal (text, measure, target: the person's words), owner (the user_id of the member who answers for its work; names in jeeta_team_list) and links (documents that say how the job is done here). pinned: the modules in the panel's menu, in order (jeeta_modules_pin). shelf: Jeeta's own modules few businesses need and this one has not added; any of them is added with jeeta_modules_install. copies: the modules that stand here a second time, each with its id, name and config (jeeta_modules_copy_save); absent when none does. Assignments do not grant permissions. [risk: READ]",
+            description: "List workspace blueprints, briefs, assigned agents and capability bindings, and each module's goal (text, measure, target: the person's words), owner (the user_id of the member who answers for its work; names in jeeta_team_list) and links (documents that say how the job is done here). pinned: the modules in the panel's menu, in order (jeeta_modules_pin). shelf: Jeeta's own modules few businesses need and this one has not added; any of them is added with jeeta_modules_install. One more installation of a module, closed off from it: jeeta_modules_copy_save; those there are: jeeta_modules_copies. Assignments do not grant permissions. [risk: READ]",
             permissions: &[Permission::WorkspaceRead],
             schema: schema_for::<NoArgs>,
             run: list,
@@ -66,10 +66,24 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         },
         ToolDef {
             use_case: "modules.copy_save",
-            description: "Stand a module a second time in this workspace, or change such a copy (copy_id with its revision). Today the calendar (module_id social) can be copied. A copy has its own name, brief, goal, owner, links, agents and social accounts (config.capability_ids, from jeeta_social_accounts_list). An account stands in one copy at most (account_in_another_copy names the other); its posts, plans and numbers go where it goes, and accounts in no copy stay the module's own. Read one calendar with module_id in jeeta_social_accounts_list, jeeta_social_versions_waiting, jeeta_studio_posts_list, jeeta_studio_pending, jeeta_studio_overview and jeeta_studio_materials_list; without it, all together. A copy has its own MCP address, /mcp/m/ and its id, where only its own accounts and posts are seen and touched. To let a file go out in one calendar only: jeeta_studio_material_tag, kept_for. Returns copies. Grants no permissions. [risk: WRITE]",
+            description: "Open one more installation of an installed module, as often as the business wants: a copy. Each copy starts empty and is closed off from the module and from every other copy: its own records, customers, connected accounts, knowledge base, rules, rhythm and history. Nothing is seen or reached from one in another. The business's team, keys and agents work in all of them with what they may do. With copy_id: change that copy's name or business_name. A module made here with code of its own cannot be copied yet. Returns the copy: work in it with jeeta_modules_copy_do, or connect an agent to its address alone (the business's MCP address followed by address). [risk: WRITE]",
             permissions: &[Permission::CapabilitiesManage],
             schema: schema_for::<CopySaveArgs>,
             run: copy_save,
+        },
+        ToolDef {
+            use_case: "modules.copies",
+            description: "The copies of a module (module_id), or of all, oldest first, 50 at a time: each with copy_id, name, module_id, address (what follows the business's MCP address to reach it alone) and workspace_id. One taken away has closed_at and kept_until, until when jeeta_modules_copy_restore puts it back. next: give it as after to read on. [risk: READ]",
+            permissions: &[Permission::WorkspaceRead],
+            schema: schema_for::<CopiesArgs>,
+            run: copies_list,
+        },
+        ToolDef {
+            use_case: "modules.copy_do",
+            description: "Use a tool inside one copy of a module, as on that copy's own MCP address: its module's tools, the shared ones, and those that set it up (strategy, connector, capability, budget, modules_update, snapshots, versions, panel steps). tool is the tool's name and arguments what it takes. Without this every tool acts in the module itself, never in a copy. The inner tool's own permission and risk hold. [risk: DESTRUCTIVE]",
+            permissions: &[Permission::WorkspaceRead],
+            schema: schema_for::<CopyDoArgs>,
+            run: |_, _, _| Box::pin(async { Err(copies::at_home()) }),
         },
         ToolDef {
             use_case: "modules.snapshots",
@@ -101,10 +115,17 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         },
         ToolDef {
             use_case: "modules.copy_remove",
-            description: "Take a copy of a module away (copy_id: jeeta_modules_list, copies). Its accounts, with every post and plan on them, are the module's own again; files kept for it may go out anywhere again. Posts already planned still go out at their time. Returns the copies left. [risk: WRITE]",
+            description: "Take a copy of a module away. From now on nothing runs in it: what was planned in it does not go out and its accounts are not read. Its records are kept for 30 days, and jeeta_modules_copy_restore puts it back with everything in it. [risk: WRITE]",
             permissions: &[Permission::CapabilitiesManage],
             schema: schema_for::<CopyIdArgs>,
             run: copy_remove,
+        },
+        ToolDef {
+            use_case: "modules.copy_restore",
+            description: "Put a copy that was taken away back, with everything in it, within 30 days (kept_until). What was planned for a time that has passed is not sent late. name: needed only when another copy has its name by now. [risk: WRITE]",
+            permissions: &[Permission::CapabilitiesManage],
+            schema: schema_for::<CopyRestoreArgs>,
+            run: copy_restore,
         },
     ]
 }
@@ -127,18 +148,47 @@ struct CopyIdArgs {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct CopySaveArgs {
-    /// The module to stand a second time: social (the calendar).
+    /// The installed module (jeeta_modules_list).
     module_id: String,
-    /// The copy to change; left out: a new one.
+    /// The copy to rename; left out: a new one.
     #[serde(default)]
     copy_id: Option<String>,
-    /// The copy's revision as you read it; needed with copy_id.
-    #[serde(default)]
-    revision: Option<u32>,
-    /// What the business calls it, 1 to 60 characters, unlike any other one here.
+    /// What the business calls it, 1 to 60 characters, unlike any other copy of the module.
     name: String,
-    /// capability_ids: the social accounts that stand in this copy.
-    config: ConfigArgs,
+    /// The name its customers know the business by: what its calls and pages say. Left out: the
+    /// business's own, or for a copy that stands, what it says now.
+    #[serde(default)]
+    business_name: Option<String>,
+}
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct CopiesArgs {
+    /// Only this module's.
+    #[serde(default)]
+    module_id: Option<String>,
+    /// The last page's next.
+    #[serde(default)]
+    after: Option<String>,
+}
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct CopyRestoreArgs {
+    copy_id: String,
+    #[serde(default)]
+    name: Option<String>,
+}
+/// The tool that reaches into a copy; the handler lands the call there.
+pub(crate) const COPY_DO: &str = "jeeta_modules_copy_do";
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CopyDoArgs {
+    /// From jeeta_modules_copies.
+    pub copy_id: String,
+    /// The tool to use there, by its name.
+    pub tool: String,
+    /// What that tool takes.
+    #[serde(default)]
+    pub arguments: serde_json::Map<String, Value>,
 }
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -429,16 +479,30 @@ fn config_of(a: ConfigArgs) -> Result<(modules::ModuleConfig, modules::Keep), Ap
 }
 fn copy_save<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
     Box::pin(async move {
-        let a: CopySaveArgs = args(v)?;
-        let (config, keep) = config_of(a.config)?;
+        let CopySaveArgs {
+            module_id,
+            copy_id,
+            name,
+            business_name,
+        } = args(v)?;
         let input = copies::SaveInput {
-            copy_id: a.copy_id,
-            revision: a.revision,
-            name: a.name,
-            config,
+            copy_id,
+            name,
+            business_name,
         };
-        let out = copies::save(d, c, &a.module_id, input, keep).await?;
-        to_json(&json!({ "copies": out.copies }))
+        to_json(&copies::save(d, c, &module_id, input).await?)
+    })
+}
+fn copies_list<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let CopiesArgs { module_id, after } = args(v)?;
+        to_json(&copies::list(d, c, copies::ListInput { module_id, after }).await?)
+    })
+}
+fn copy_restore<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let CopyRestoreArgs { copy_id, name } = args(v)?;
+        to_json(&copies::restore(d, c, &copy_id, copies::RestoreInput { name }).await?)
     })
 }
 fn snapshots<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
@@ -468,8 +532,7 @@ fn versions<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
 fn copy_remove<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
     Box::pin(async move {
         let CopyIdArgs { copy_id } = args(v)?;
-        let out = copies::remove(d, c, &copy_id).await?;
-        to_json(&json!({ "copies": out.copies }))
+        to_json(&copies::remove(d, c, &copy_id).await?)
     })
 }
 fn pin<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {

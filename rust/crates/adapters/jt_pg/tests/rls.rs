@@ -1,6 +1,7 @@
 //! Row-level security: a tenant transaction sees and writes only its own workspace's rows.
 
 use jt_pg::{PlatformTx, TenantTx};
+use jt_tenancy::WorkspaceId;
 use jt_testkit::TestDb;
 use uuid::Uuid;
 
@@ -202,4 +203,85 @@ async fn tenant_tx_inside_platform_tx_is_still_scoped() {
         .unwrap();
     assert_eq!(n, 6);
     p.rollback().await.unwrap();
+}
+
+/// A room (migration 0110) reads the people of its business and can change, take over or remove
+/// none of them; of the business's records it sees nothing, nor the business the room's, and two
+/// rooms see nothing of each other.
+#[tokio::test]
+async fn a_room_reads_its_business_people_and_changes_nothing_there() {
+    let db = TestDb::new().await;
+    let (home, _) = db.seed_workspace("home").await;
+    let (elsewhere, _) = db.seed_workspace("elsewhere").await;
+    let rooms = [WorkspaceId::new_v7(), WorkspaceId::new_v7()];
+    for (n, room) in rooms.iter().enumerate() {
+        let mut tx = TenantTx::begin(&db.pool, *room).await.unwrap();
+        sqlx::query(
+            "insert into workspaces (id, name, slug, status, parent_id, module_id, business_name) \
+             values ($1, $2, $2, 'active', $3, 'inbox', 'Home')",
+        )
+        .bind(room.as_uuid())
+        .bind(format!("room-{n}"))
+        .bind(home.as_uuid())
+        .execute(tx.conn())
+        .await
+        .unwrap();
+        sqlx::query("insert into people (id, workspace_id, display_name, first_touch, created_at, updated_at) values ($1, $2, 'Ada', '{\"source\":\"import\"}', now(), now())")
+            .bind(Uuid::now_v7())
+            .bind(room.as_uuid())
+            .execute(tx.conn())
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    }
+    let count = async |ws: WorkspaceId, sql: &'static str| -> i64 {
+        let mut tx = TenantTx::begin(&db.pool, ws).await.unwrap();
+        let n = sqlx::query_scalar(sql).fetch_one(tx.conn()).await.unwrap();
+        tx.rollback().await.unwrap();
+        n
+    };
+    for room in rooms {
+        assert_eq!(count(room, "select count(*) from people").await, 1);
+        assert_eq!(count(room, "select count(*) from workspaces").await, 1);
+        assert_eq!(count(room, "select count(*) from memberships").await, 1);
+        assert_eq!(count(room, "select count(*) from roles").await, 3);
+    }
+    assert_eq!(count(home, "select count(*) from people").await, 0);
+    assert_eq!(count(home, "select count(*) from workspaces").await, 3);
+    assert_eq!(count(elsewhere, "select count(*) from workspaces").await, 1);
+
+    for sql in [
+        "update roles set name = 'Other'",
+        "update roles set workspace_id = current_setting('app.workspace_id')::uuid",
+        "update memberships set workspace_id = current_setting('app.workspace_id')::uuid",
+        "insert into roles (id, workspace_id, key, name, permissions, is_system) values \
+         (gen_random_uuid(), current_setting('app.workspace_id')::uuid, 'own', 'Own', '{}', false)",
+    ] {
+        assert_eq!(refusal(&db, rooms[0], sql).await, "42501", "{sql}");
+    }
+    // It stays where it was opened, and a business never becomes a room.
+    for (ws, sql) in [
+        (rooms[0], "update workspaces set module_id = 'ads'"),
+        (
+            home,
+            "update workspaces set parent_id = (select id from workspaces where parent_id is not null limit 1), \
+             module_id = 'ads', business_name = 'X' where parent_id is null",
+        ),
+    ] {
+        assert_eq!(refusal(&db, ws, sql).await, "23514", "{sql}");
+    }
+    let mut tx = TenantTx::begin(&db.pool, rooms[0]).await.unwrap();
+    let gone = sqlx::query("delete from memberships")
+        .execute(tx.conn())
+        .await;
+    assert_eq!(gone.unwrap().rows_affected(), 0);
+}
+
+/// The SQLSTATE `sql` is refused with in `ws`.
+async fn refusal(db: &TestDb, ws: WorkspaceId, sql: &'static str) -> String {
+    let mut tx = TenantTx::begin(&db.pool, ws).await.unwrap();
+    let err = sqlx::query(sql).execute(tx.conn()).await.unwrap_err();
+    tx.rollback().await.unwrap();
+    let code = err.as_database_error().and_then(|e| e.code());
+    code.unwrap_or_else(|| panic!("{sql}: {err}")).into_owned()
 }

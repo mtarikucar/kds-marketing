@@ -320,7 +320,7 @@ async fn reel_of(
     use crate::usecases::content::studio::renders::Cover;
     let cover = match found {
         Some(Cover::At(ms)) => Some(ReelCover::At(ms)),
-        Some(Cover::Picture(_, file)) => {
+        Some(Cover::Picture(file)) => {
             match materials::files::resolve_typed_media(
                 d,
                 ws,
