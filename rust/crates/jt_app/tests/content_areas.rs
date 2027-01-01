@@ -37,6 +37,7 @@ use jt_app::{
     ports::{UnitOfWork, production_projects::*},
     usecases::{
         content,
+        releases::{self, VersionInput},
         work::{self, WorkKind},
     },
 };
@@ -884,6 +885,56 @@ async fn a_delivery_is_told_everything_it_lacks_in_one_answer() {
     .await
     .unwrap();
     assert_eq!(out.project.packages.len(), 1);
+}
+
+/// Version 2 of the Studio names every problem; the module goes back to version 1 alone, which
+/// named the first, and forward again.
+#[tokio::test]
+async fn the_studio_goes_back_to_the_version_before_alone() {
+    let (w, _) = publishing_world().await;
+    let (p, m) = ready_area(&w, "back").await;
+    let a = agent(&w);
+    let c = take(&w, &a, &p).await;
+    let refused = async |key: &str| {
+        let mut wrong = version(&w, &m);
+        wrong["tags"] = json!(["handmadefigures"]);
+        wrong["link"] = json!("ftp://example.com/x");
+        let sent = input(delivery(&p, &c.claim_token, key, vec![wrong]));
+        content::area_deliver(&w.d, &a, sent).await.unwrap_err()
+    };
+    let to = async |version: Option<u32>| {
+        releases::version_set(&w.d, &w.ctx, "content", VersionInput { version })
+            .await
+            .unwrap()
+    };
+    let all = refused("second").await;
+    assert!(all.details["problems"].as_array().unwrap().len() > 1);
+
+    let out = to(Some(1)).await;
+    assert_eq!((out.version, out.newest, out.chosen), (1, 2, Some(1)));
+    let first = refused("first").await;
+    assert!(first.details.get("problems").is_none(), "{first:?}");
+    assert!(!first.message.contains("more to put right"), "{first:?}");
+    assert_eq!(first.details["field"], all.details["field"]);
+    let other = releases::versions(&w.d, &w.ctx, "social").await.unwrap();
+    assert_eq!(
+        (other.version, other.chosen),
+        (1, None),
+        "no other module moved"
+    );
+
+    let replayed = refused("second").await;
+    assert_eq!(replayed.details.get("problems"), None, "asked again now");
+
+    assert_eq!(to(None).await.version, 2);
+    let again = refused("again").await;
+    assert!(again.details["problems"].as_array().unwrap().len() > 1);
+
+    let input = VersionInput { version: Some(3) };
+    let e = releases::version_set(&w.d, &w.ctx, "content", input)
+        .await
+        .unwrap_err();
+    assert_eq!(e.details["newest"], 2);
 }
 
 #[tokio::test]

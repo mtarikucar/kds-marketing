@@ -274,6 +274,18 @@ impl AppError {
         Err(said)
     }
 
+    /// What [`AppError::all_of`] says, with its first problem alone.
+    pub fn first_alone(mut self) -> AppError {
+        let listed = self
+            .details
+            .as_object_mut()
+            .and_then(|d| d.remove("problems"));
+        if let Some(first) = listed.as_ref().and_then(|p| p[0]["message"].as_str()) {
+            self.message = first.to_owned();
+        }
+        self
+    }
+
     /// `result`'s value, or `None` with the caller's own mistake (`VALIDATION`, `CONFLICT`) put
     /// aside in `problems` for [`AppError::all_of`]; any other error ends the work.
     pub fn aside<T>(

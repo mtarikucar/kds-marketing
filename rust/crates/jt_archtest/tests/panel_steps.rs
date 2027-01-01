@@ -213,13 +213,25 @@ fn filled(example: &str) -> Value {
     serde_json::from_str(&out).unwrap()
 }
 
+/// `deps` with `user` as the showcase's reviewer.
+async fn reviewed_by(mut deps: Deps, user: UserId) -> Deps {
+    let mut r = deps.uow.user().await.unwrap();
+    let email = r.users().find_by_id(user).await.unwrap().unwrap().email;
+    drop(r);
+    deps.apps = Arc::new(FakeAppConfig {
+        showcase_reviewers: vec![email.as_str().to_owned()],
+        ..FakeAppConfig::default()
+    });
+    deps
+}
+
 /// Every step reaches its use case with the input its example shows: nothing is unknown to the
 /// route, misshapen or missing. (The ids are nobody's, so many then answer NOT_FOUND.)
 #[tokio::test]
 async fn every_step_takes_the_input_its_example_shows() {
     let db = TestDb::new().await;
     let (ws, user) = db.seed_workspace("alpha").await;
-    let deps = deps(&db);
+    let deps = reviewed_by(deps(&db), user).await;
     let agent = Agent::new(&app(&db, &deps), &deps, ws, user, SystemRole::Owner, &[]).await;
     // A knowledge base with something in it: the modules open.
     let card = json!({ "title": "Us", "body": "We make mugs" });
@@ -357,6 +369,55 @@ async fn an_agent_puts_a_module_back_on_its_persons_word() {
     let read = json!({ "module_id": "inbox", "table": "lost_reasons" });
     let page = agent.on_their_word("modules.records_read", read).await;
     assert!(page.unwrap()["rows"].to_string().contains("Spoiled"));
+}
+
+/// One module goes back a version over MCP in this business, and the showcase's reviewer holds it
+/// back everywhere but in the business that tries it first.
+#[tokio::test]
+async fn a_module_goes_back_a_version_over_mcp_here_or_everywhere() {
+    let db = TestDb::new().await;
+    let (ws, user) = db.seed_workspace("alpha").await;
+    let deps = reviewed_by(deps(&db), user).await;
+    let (other, other_user) = db.seed_workspace("beta").await;
+    let app = app(&db, &deps);
+    let reviewer = Agent::new(&app, &deps, ws, user, SystemRole::Owner, &[]).await;
+    let agent = Agent::new(&app, &deps, other, other_user, SystemRole::Owner, &[]).await;
+    let read = async |of: &Agent| {
+        let id = json!({ "module_id": "content" });
+        of.call("jeeta_modules_versions", id).await.unwrap()
+    };
+    let set = "modules.version_set";
+    let to = |version: Value| json!({ "module_id": "content", "version": version });
+    agent.on_their_word(set, to(json!(1))).await.unwrap();
+    assert_eq!(read(&agent).await["version"], 1);
+    assert_eq!(read(&reviewer).await["version"], 2, "only there");
+    agent.on_their_word(set, to(Value::Null)).await.unwrap();
+    let unsaid = json!({ "module_id": "content" });
+    assert!(agent.on_their_word(set, unsaid).await.is_err(), "no choice");
+
+    let hold = "modules.version_hold";
+    let held = json!({ "module_id": "content", "version": 1, "reason": "Too long to read" });
+    let e = agent.on_their_word(hold, held.clone()).await.unwrap_err();
+    assert_eq!(e["code"], "FORBIDDEN");
+    reviewer.on_their_word(hold, held).await.unwrap();
+    let seen = read(&agent).await;
+    assert_eq!(seen["version"], 1);
+    assert_eq!(seen["held"]["why"], "Too long to read");
+    let first = json!({ "module_id": "content", "version": 2, "workspace_id": other, "reason": "Tries it first" });
+    let all = reviewer.on_their_word(hold, first).await.unwrap();
+    assert_eq!(all["holds"].as_array().unwrap().len(), 2, "{all}");
+    let seen = read(&agent).await;
+    assert_eq!((&seen["version"], &seen["held"]), (&json!(2), &Value::Null));
+    // What the business itself chose goes before what it may be at.
+    agent.on_their_word(set, to(json!(1))).await.unwrap();
+    assert_eq!(read(&agent).await["version"], 1);
+    assert_eq!(read(&reviewer).await["version"], 1);
+    for ws in [json!(other), Value::Null] {
+        let go = json!({ "module_id": "content", "version": null, "workspace_id": ws });
+        reviewer.on_their_word(hold, go).await.unwrap();
+    }
+    let free = read(&reviewer).await;
+    assert_eq!((&free["version"], &free["held"]), (&json!(2), &Value::Null));
 }
 
 /// The two that kept this week's posts waiting: a goal an agent proposed, and a photo's

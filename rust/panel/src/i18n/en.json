@@ -6639,6 +6639,17 @@
     "left": "{{n}} recovery codes left",
     "back": "Use another account"
   },
+  "versions": {
+    "title": "Versions",
+    "now": "Version {{n}} in use",
+    "off": "Turn off",
+    "on": "Turn on",
+    "isOn": "On",
+    "isOff": "Off",
+    "held": "Jeeta keeps it off: {{why}}",
+    "settled": "Stays on: {{why}}",
+    "follow": "Follow new versions again"
+  },
   "snapshots": {
     "title": "Records",
     "download": "Download all",

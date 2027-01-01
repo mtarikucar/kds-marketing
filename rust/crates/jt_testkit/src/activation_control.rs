@@ -322,6 +322,9 @@ impl WorkspaceRepo for Tenant {
     async fn module_registry(&mut self) -> Result<Option<serde_json::Value>, AppError> {
         self.inner.workspace().module_registry().await
     }
+    async fn module_holds(&mut self) -> Result<Vec<jt_app::ports::ModuleHold>, AppError> {
+        self.inner.workspace().module_holds().await
+    }
     async fn save_module_registry(&mut self, data: serde_json::Value) -> Result<(), AppError> {
         self.inner.workspace().save_module_registry(data).await
     }
@@ -443,6 +446,19 @@ impl PlatformRepos for Platform {
         version: i32,
     ) -> Result<Option<jt_app::ports::showcase::OfferVersion>, AppError> {
         self.inner.showcase_version(offer, version).await
+    }
+    async fn module_holds(&mut self) -> Result<Vec<jt_app::ports::ModuleHold>, AppError> {
+        self.inner.module_holds().await
+    }
+    async fn module_hold(&mut self, hold: &jt_app::ports::ModuleHold) -> Result<(), AppError> {
+        self.inner.module_hold(hold).await
+    }
+    async fn module_unhold(
+        &mut self,
+        module: &str,
+        ws: Option<WorkspaceId>,
+    ) -> Result<(), AppError> {
+        self.inner.module_unhold(module, ws).await
     }
     async fn showcase_stops(&mut self) -> Result<Vec<jt_app::ports::showcase::Stop>, AppError> {
         self.inner.showcase_stops().await

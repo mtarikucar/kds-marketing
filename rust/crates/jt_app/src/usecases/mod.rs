@@ -57,6 +57,7 @@ pub mod quality;
 pub mod readiness;
 pub mod records;
 pub mod relay;
+pub mod releases;
 pub mod research;
 pub mod results;
 pub mod roles;
