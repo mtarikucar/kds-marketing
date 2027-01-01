@@ -73,7 +73,7 @@ pub fn schema(name: &str) -> Value {
                 "capability_id":{"type":["string","null"],"format":"uuid",
                     "description":"The connected social account it is made for; leave out when none is connected or any account may take it."},
                 "text":{"type":"string","maxLength":MAX_VERSION_TEXT_CHARS,
-                    "description":"The caption as it goes out, without the tags, asking the reader for one thing only. A discount or an environmental benefit only as the knowledge cards state it (VALIDATION discount_not_in_cards, green_claim_not_in_cards), nor a price or a stock running out (price_not_in_cards, stock_not_in_cards); a post that shows a picture AI made says so in its text (ai_not_said); an advertisement or a paid collaboration is marked on the first line (ad_mark_not_first). A story's text never goes out."},
+                    "description":"The caption as it goes out, without the tags, asking the reader for one thing only (VALIDATION several_calls). When jeeta_strategy_knowledge_get gives writing.search_words, one of them stands in the first two lines as it is written there (search_word_missing); no more emoji than its writing.rules allow (too_many_emoji); two kinds of account never get the same text (same_text). A discount or an environmental benefit only as the knowledge cards state it (VALIDATION discount_not_in_cards, green_claim_not_in_cards), nor a price or a stock running out (price_not_in_cards, stock_not_in_cards); a post that shows a picture AI made says so in its text (ai_not_said); an advertisement or a paid collaboration is marked on the first line (ad_mark_not_first). A story's text never goes out."},
                 "title":{"type":["string","null"],"maxLength":MAX_VERSION_TITLE_CHARS,
                     "description":"A headline for the owner's preview and for ads; not part of a post's text."},
                 "tags":{"type":"array","maxItems":MAX_TAGS,"items":{"type":"string","minLength":1,"maxLength":MAX_TAG_CHARS},
@@ -103,7 +103,9 @@ pub fn schema(name: &str) -> Value {
                            "description":"Your own key for this delivery: the same key with the same content replays its answer; a corrected delivery takes a new key."},
                        "summary":{"type":"string","minLength":1,"maxLength":MAX_GOAL_CHARS,
                            "description":"A few sentences for the owner on what you made and why, in English."},
-                       "versions":{"type":"array","minItems":1,"maxItems":MAX_VERSIONS,"items":version}}),
+                       "versions":{"type":"array","minItems":1,"maxItems":MAX_VERSIONS,"items":version},
+                       "check_only":{"type":"boolean",
+                           "description":"True: run every check and answer check.ready and check.problems; nothing is stored or counted. Send it so first, and leave it out once check.ready is true."}}),
                 vec!["claim_token", "request_key", "summary", "versions"],
             )
         }

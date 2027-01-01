@@ -83,6 +83,10 @@ pub struct DeliverInput {
     pub request_key: String,
     pub summary: String,
     pub versions: Vec<VersionInput>,
+    /// Every check runs and all there is to put right is answered, but nothing is stored, counted
+    /// or refused.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub check_only: bool,
 }
 
 fn invalid(field: &str, message: &str) -> AppError {
@@ -736,7 +740,8 @@ fn next_revision(p: &ProductionProject) -> Result<u32, AppError> {
 /// `refused`, and is kept as the area's `refusal` for the person who may have to look. An
 /// accepted package ends the claim; it also answers a redo the agent saw when it took the area,
 /// and leaves a later one standing. Replayed by `request_key`, refusals included, as they were said
-/// then. Everything to put right is in one answer since the module's version 2 (`releases`).
+/// then. With `check_only` the same checks answer what they found and nothing else happens.
+/// Everything to put right is in one answer since the module's version 2 (`releases`).
 pub async fn area_deliver(d: &Deps, ctx: &Ctx, i: DeliverInput) -> Result<AreaOut, AppError> {
     ctx.require(Permission::ContentWork)?;
     let by = areas::agent(ctx)?;
@@ -760,11 +765,14 @@ pub async fn area_deliver(d: &Deps, ctx: &Ctx, i: DeliverInput) -> Result<AreaOu
     r.studio_control().lock_control().await?;
     // The agent is part of the replay identity: another agent cannot replay this one's request.
     let action = format!("content.area_deliver:{by}");
-    if let Some(receipt) = r
-        .studio()
-        .request_replay(&action, &i.request_key, &payload)
-        .await?
-    {
+    let receipt = if i.check_only {
+        None
+    } else {
+        r.studio()
+            .request_replay(&action, &i.request_key, &payload)
+            .await?
+    };
+    if let Some(receipt) = receipt {
         if let Some(details) = receipt.get("refusal") {
             return Err(refusal(details.clone()));
         }
@@ -772,6 +780,7 @@ pub async fn area_deliver(d: &Deps, ctx: &Ctx, i: DeliverInput) -> Result<AreaOu
         let p = projects::load(r.as_mut(), id, None, false).await?;
         return Ok(AreaOut {
             project: p.present(ctx.now),
+            check: None,
         });
     }
     let mut p = projects::load(r.as_mut(), i.project_id, None, true).await?;
@@ -836,6 +845,19 @@ pub async fn area_deliver(d: &Deps, ctx: &Ctx, i: DeliverInput) -> Result<AreaOu
     problems.extend(word_problems(r.as_mut(), ctx, &asked, &versions, by_person).await?);
     let held = held_versions(d, r.as_mut(), ctx, frame.id, &loaded, &versions, &assigned).await?;
     let unsaid = ai_unsaid(r.as_mut(), &versions).await?;
+    if i.check_only {
+        problems.extend(unsaid);
+        if !held.is_empty() {
+            problems.push(refusal(json!({"reason":"package_refused","versions":held})));
+        }
+        return Ok(AreaOut {
+            project: p.present(ctx.now),
+            check: Some(areas::DeliveryCheck {
+                ready: problems.is_empty(),
+                problems,
+            }),
+        });
+    }
     let passes = problems.is_empty() && held.is_empty() && unsaid.is_empty();
     let all_at_once = passes || releases::on(r.as_mut(), modules::CONTENT, 2).await?;
     let say = |e: AppError| if all_at_once { e } else { e.first_alone() };
@@ -931,7 +953,10 @@ pub async fn area_deliver(d: &Deps, ctx: &Ctx, i: DeliverInput) -> Result<AreaOu
         .await?;
     }
     r.commit().await?;
-    Ok(AreaOut { project })
+    Ok(AreaOut {
+        project,
+        check: None,
+    })
 }
 
 #[derive(Serialize, Deserialize)]

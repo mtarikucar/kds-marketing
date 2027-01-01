@@ -115,6 +115,8 @@ pub struct ToolCall<'a> {
     pub duration_ms: u64,
     /// The error's code when the call failed.
     pub error_code: Option<ErrorCode>,
+    /// What it was refused for, as [`AppError::names`] says it.
+    pub refused_for: Vec<String>,
 }
 
 /// Records that the client `client` initialised at `now` with the key behind `principal`, and
@@ -208,7 +210,7 @@ pub async fn touch_tool_call(
 /// The entry's actor is the agent, its subject the connection, and its payload `tool`, `risk`
 /// (`null` for an unknown tool), `ok`, `duration_ms` and, when there is one, `module` (the one
 /// the agent said it worked for), `owner_module` (the one whose work the tool is) and
-/// `error_code`. A context that is not an agent's is `INTERNAL`.
+/// `error_code` and `refused_for` (fields and reasons, never a value). A context that is not an agent's is `INTERNAL`.
 pub async fn record_tool_call(deps: &Deps, ctx: &Ctx, call: ToolCall<'_>) -> Result<(), AppError> {
     let connection_id = ctx
         .agent_connection_id
@@ -228,6 +230,9 @@ pub async fn record_tool_call(deps: &Deps, ctx: &Ctx, call: ToolCall<'_>) -> Res
     }
     if let Some(code) = call.error_code {
         payload["error_code"] = json!(code);
+    }
+    if !call.refused_for.is_empty() {
+        payload["refused_for"] = json!(call.refused_for);
     }
     let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
     repos

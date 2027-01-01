@@ -55,7 +55,8 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           engineer's words), process (sheet, cnc, printing, none), material, \
                           note (what changed) and record: {model_ref, measurements (an object \
                           of what you measured), dimension_checks, workshop_check, changes, \
-                          assumptions, input}. Every number of the request is one dimension \
+                          assumptions, input}. On a part that is there already, request and \
+                          material stay when left out. Every number of the request is one dimension \
                           check {code, what, wanted, measured, result, reason, manual}: result \
                           is passed, failed or unchecked, and unchecked is never passed; what \
                           no tool can measure is manual: true with result unchecked, and only a \

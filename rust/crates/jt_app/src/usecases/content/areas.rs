@@ -79,6 +79,16 @@ pub struct RedoInput {
 #[derive(Debug, Serialize)]
 pub struct AreaOut {
     pub project: ProductionProject,
+    /// What a delivery sent to be checked only still needs; nothing was stored.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub check: Option<DeliveryCheck>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct DeliveryCheck {
+    /// Sent again as it is, without `check_only`, it is accepted.
+    pub ready: bool,
+    pub problems: Vec<AppError>,
 }
 
 /// `content.area_progress`'s answer (design 2026-11-29 §10.2): the area, and what the studio
@@ -440,7 +450,10 @@ pub async fn area_release(d: &Deps, ctx: &Ctx, i: ReleaseInput) -> Result<AreaOu
     p.count_give_back();
     let project = projects::save(r.as_mut(), ctx, p, "content.area.released").await?;
     r.commit().await?;
-    Ok(AreaOut { project })
+    Ok(AreaOut {
+        project,
+        check: None,
+    })
 }
 
 /// `content.area_redo`: a person asks for a revision ("Düzenleme iste") with what should change

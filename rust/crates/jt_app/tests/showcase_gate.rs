@@ -309,17 +309,17 @@ async fn jeetas_own_modules_go_through_it_too() {
         [
             "inbox: ",
             "strategy: ",
-            "results: usability",
-            "ideas: usability",
-            "content: usability",
+            "results: ",
+            "ideas: ",
+            "content: ",
             "social: ",
-            "ads: reliability recoverability usability",
-            "materials: usability",
-            "prospects: recoverability usability",
-            "outreach: reliability usability",
-            "calls: reliability recoverability usability",
-            "design: performance usability",
-            "sales: usability"
+            "ads: ",
+            "materials: ",
+            "prospects: ",
+            "outreach: ",
+            "calls: reliability usability",
+            "design: ",
+            "sales: "
         ]
     );
 }

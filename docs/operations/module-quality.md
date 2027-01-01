@@ -12,7 +12,10 @@ what was seen, when and where. A test passing is not a live sighting.
 | 22 December 2026 | Worked on its own, with no other module, in a live trial workspace | Knowledge base, Studio, Materials, Prospects, Design, Past results, Ideas, Sales |
 | December 2026 | Worked live together with other modules only | Inbox, Calendar |
 | December 2026 | Orders opened, moved and paid in daily use | Sales |
-| not yet | A real ad, a real campaign to businesses, a real call | Ads, Outreach, Calls |
+| 10 to 12 December 2026 | A real ad on Meta was planned, reviewed by the platform, run and ended by its end date: 1,505 impressions, 78 clicks. Read again on 2 January 2027, its totals and its breakdown agree | Ads |
+| 2 January 2027 | One campaign of one email to a mailbox of our own: written, launched and accepted by the mail server within a minute of the launch | Outreach |
+| 2 January 2027 | Every main step tried once in a live trial workspace, none refused: a part drawn in two versions with a file; an idea proposed, decided, planned and started; an order opened and moved; a goal set, sources compared and a review written; a file added and read by an agent | Design, Ideas, Sales, Past results, Materials |
+| not yet | A campaign to other businesses, a real call that is answered | Outreach, Calls |
 
 ## Measured
 
@@ -22,6 +25,30 @@ The last 500 agent calls of one busy workspace, 31 December 2026, 08:02 to 21:28
   Outreach, Calls and Past results had only one or two calls each. Design had none.
 - First try: conversations and the knowledge base were worked without refusals that repeat. A content
   package was refused 20 of 23 times (Studio), a check of a planned post 8 of 20 (Calendar).
+
+All agent calls of the same workspace, 28 December 2026 to 1 January 2027, about 3,000 (a refused write is one the agent
+had to send again):
+
+| Module | Calls | Half answered within | 95% within | Writes | Refused |
+| --- | --- | --- | --- | --- | --- |
+| Inbox | 806 | 15 ms | 385 ms | 80 | 14 |
+| Materials | 398 | 17 ms | 44 ms | 215 | 22 |
+| Calendar | 382 | 21 ms | 841 ms | 148 | 25 |
+| Studio | 134 | 13 ms | 239 ms | 83 | 31 |
+| Ideas | 83 | 20 ms | 397 ms | 15 | 3 |
+| Prospects | 79 | 15 ms | 200 ms | 29 | 0 |
+| Knowledge base | 64 | 26 ms | 46 ms | 4 | 0 |
+| Sales | 29 | 18 ms | 49 ms | 4 | 0 |
+| Ads | 15 | 18 ms | 90 ms | 1 | 1 |
+| Outreach | 13 | 20 ms | 39 ms | 1 | 1 |
+| Calls | 10 | 16 ms | 26 ms | 1 | 1 |
+| Past results | 10 | 22 ms | 46 ms | 1 | 0 |
+
+- Studio: 25 of the 28 deliveries of 29 and 31 December were refused, all before a refusal named everything at once. On
+  2 January 2027 two were tried in a live trial workspace: the first was refused once, for a rule the tool did not state
+  (it does now), and accepted at the second try; the next was accepted at the first.
+- Ads: the first real campaign, 10 and 11 December, needed several tries; one of 27 December was built at once.
+- Design, 2 January 2027, a live trial workspace: 5 calls, the slowest 46 ms.
 
 Many installations, 1 January 2027, a development build with PostgreSQL on a test machine, one business
 with no and then with 200 idle installations of its modules:

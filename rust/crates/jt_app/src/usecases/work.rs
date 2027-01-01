@@ -2514,7 +2514,9 @@ const CONTENT_AREA_HINT: &str = "Carry this production area to a content package
     person locked: propose. Answer standing requests from their node on. In guided mode the \
     server ends your claim after each step: give the area back and wait. Use the effective \
     model of each job kind; see docs/operations/studio.md. (5) Deliver every platform version in \
-    one call to jeeta_content_area_deliver. hypothesis_id: when a person asked for this area \
+    one call to jeeta_content_area_deliver, first with check_only true: it stores and counts \
+    nothing and lists all there is to put right; when check.ready is true send the same without \
+    check_only. hypothesis_id: when a person asked for this area \
     (requested_by), leave it out (the post is the owner's request); otherwise name the topic of \
     jeeta_strategy_knowledge_get frame.topics the version is about; never name the owner's \
     request. With no connected account leave capability_id out. A refusal lists, by version \

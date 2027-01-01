@@ -475,6 +475,10 @@ pub(crate) async fn ledger_call(
         ok: outcome.is_ok(),
         duration_ms: u64::try_from(took.as_millis()).unwrap_or(u64::MAX),
         error_code: outcome.as_ref().err().map(|e| e.code),
+        refused_for: outcome
+            .as_ref()
+            .err()
+            .map_or_else(Vec::new, AppError::names),
     };
     if let Err(err) = agents::record_tool_call(&state.deps, ctx, call).await {
         // The call itself has happened; its answer stands.

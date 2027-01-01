@@ -153,8 +153,21 @@ const QUESTIONS: &[Question] = &[
                 partly("Works live together with other modules; not shown there on its own."),
             ),
             (
-                &[ADS, OUTREACH, CALLS],
-                unproven("No real ad, campaign or call has gone through it yet."),
+                &[ADS],
+                met(
+                    "A real ad was planned, approved, run and read to its end here.",
+                    SEEN,
+                ),
+            ),
+            (
+                &[OUTREACH],
+                partly(
+                    "One real campaign went out, to our own mailbox; none has gone to other businesses yet.",
+                ),
+            ),
+            (
+                &[CALLS],
+                unproven("No real call has been answered through it yet."),
             ),
         ],
         made: None,
@@ -170,9 +183,12 @@ const QUESTIONS: &[Question] = &[
             ),
             (
                 &[ADS, OUTREACH, CALLS, RESULTS],
-                partly("Quick when measured, but only one or two calls were."),
+                partly("Under 0.3 seconds when measured, but only 10 to 15 calls were."),
             ),
-            (&[DESIGN], unproven("No call was measured in real use.")),
+            (
+                &[DESIGN],
+                partly("Under 0.1 seconds when measured, but only a few calls were."),
+            ),
         ],
         made: None,
     },
@@ -238,9 +254,21 @@ const QUESTIONS: &[Question] = &[
                 ),
             ),
             (
-                &[ADS, CALLS, PROSPECTS],
-                missing(
-                    "Its records come from calls, platforms and research; only the whole database can be restored.",
+                &[ADS],
+                partly(
+                    "The tax rate and the bills written here go back alone to an earlier day, up to 30 days; campaigns, budgets and what was spent stay as the platform has them.",
+                ),
+            ),
+            (
+                &[CALLS],
+                partly(
+                    "Its scripts, outcomes, queues and scorecard go back alone to an earlier day, up to 30 days; calls that were made, permissions and limits stay.",
+                ),
+            ),
+            (
+                &[PROSPECTS],
+                partly(
+                    "What was written about businesses goes back alone to an earlier day, up to 30 days; who may be contacted and the limits stay.",
                 ),
             ),
         ],
@@ -478,18 +506,41 @@ const QUESTIONS: &[Question] = &[
     Question {
         id: "usability",
         asks: "Does the work succeed at the first try?",
-        base: unproven("Too little real use to say."),
+        base: partly(
+            "Every step of a trial in a live workspace worked at the first try, but there is too little daily use to say more.",
+        ),
         but: &[
             (
-                &[INBOX, STRATEGY],
-                met("Worked daily without refusals that repeat.", MEASURED),
+                &[STRATEGY, PROSPECTS],
+                met("Worked daily, and no change was refused.", MEASURED),
+            ),
+            (
+                &[INBOX],
+                partly("Used daily; about one change in six is refused at first."),
             ),
             (
                 &[CONTENT],
-                missing(
-                    "Most deliveries were refused at first; a refusal now names everything at once, not yet seen in real use.",
+                partly(
+                    "Most deliveries of December were refused at first. Since a refusal names everything at once, two were tried live: one went in at the second try, one at the first.",
                 ),
             ),
+            (
+                &[MATERIALS],
+                partly("Used daily; about one change in ten is refused at first."),
+            ),
+            (
+                &[IDEAS],
+                partly(
+                    "Every step of a live trial worked at the first try, but in daily use 3 of 15 changes were refused.",
+                ),
+            ),
+            (
+                &[ADS],
+                partly(
+                    "Reading works at the first try; the first real campaign needed several tries, the next one none.",
+                ),
+            ),
+            (&[CALLS], unproven("Too little real use to say.")),
             (
                 &[SOCIAL],
                 partly(
