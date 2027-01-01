@@ -978,6 +978,9 @@ fn egress_error(e: EgressError, read_only: bool) -> ConnectorError {
         EgressError::HostNotAllowed { .. } => {
             ConnectorError::permanent("the Meta host is not allowed for the meta connector")
         }
+        EgressError::Resting { wait, .. } => {
+            ConnectorError::transient(jt_outbound::rests("Meta", wait))
+        }
         EgressError::Socket => ConnectorError::transient("outbound socket failed"),
         EgressError::Build(_) => ConnectorError::permanent("the call to Meta could not be built"),
     }

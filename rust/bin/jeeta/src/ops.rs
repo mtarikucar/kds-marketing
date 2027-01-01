@@ -404,6 +404,8 @@ pub fn prometheus(out: &OpsHealthOut, signals: &OpsSignals) -> String {
             ("refused_total", m.refused as f64),
             ("broken_total", m.broken as f64),
             ("duration_seconds_sum", m.seconds),
+            ("share_waits_total", m.waited as f64),
+            ("share_turned_away_total", m.turned_away as f64),
         ] {
             let _ = writeln!(text, "jeeta_module_{name}{{module=\"{module}\"}} {value}");
         }
@@ -432,11 +434,15 @@ pub async fn access_log(
     .to_owned();
     let waits = asked_to_wait(req.uri().query());
     let started = Instant::now();
-    let resp = next.run(req).await;
+    let owner = module_of_route(&method, &route);
+    let resp = match owner {
+        Some(module) => jt_app::work::of_module(module, next.run(req)).await,
+        None => next.run(req).await,
+    };
     let took = started.elapsed();
     signals.http(&route, resp.status().as_u16(), took.as_secs_f64());
     // The agents' calls are counted one by one where they are served.
-    if let Some(module) = module_of_route(&method, &route) {
+    if let Some(module) = owner {
         // Only `500` is Jeeta's own breakage: a `503` tells of a provider that does not answer,
         // and counts as a refusal, as it does for an agent's call.
         let answered = match resp.status().as_u16() {
@@ -453,7 +459,7 @@ pub async fn access_log(
         signals.module(module, answered, seconds);
     }
     if resp.extensions().get::<jt_panel_http::Broke>().is_some() {
-        let module = module_of_route(&method, &route).unwrap_or(jt_app::gate::CORE);
+        let module = owner.unwrap_or(jt_app::gate::CORE);
         tracing::error!(
             tags.module = module,
             tags.route = route,

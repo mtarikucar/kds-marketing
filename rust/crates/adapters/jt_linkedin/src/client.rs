@@ -419,6 +419,9 @@ fn egress_error(e: EgressError, read_only: bool) -> ConnectorError {
         EgressError::HostNotAllowed { .. } => {
             ConnectorError::permanent("the host is not allowed for the linkedin connector")
         }
+        EgressError::Resting { wait, .. } => {
+            ConnectorError::transient(jt_outbound::rests("LinkedIn", wait))
+        }
         EgressError::Socket => ConnectorError::transient("outbound socket failed"),
         EgressError::Build(_) => {
             ConnectorError::permanent("the call to LinkedIn could not be built")

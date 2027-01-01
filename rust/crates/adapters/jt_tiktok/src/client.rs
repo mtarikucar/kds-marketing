@@ -457,6 +457,9 @@ fn egress_error(e: EgressError, effect: Effect) -> ConnectorError {
         EgressError::HostNotAllowed { .. } => {
             ConnectorError::permanent("the TikTok host is not allowed for the tiktok connector")
         }
+        EgressError::Resting { wait, .. } => {
+            ConnectorError::transient(jt_outbound::rests("TikTok", wait))
+        }
         EgressError::Socket => ConnectorError::transient("outbound socket failed"),
         EgressError::Build(_) => ConnectorError::permanent("the call to TikTok could not be built"),
     }

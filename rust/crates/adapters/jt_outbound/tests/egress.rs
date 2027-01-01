@@ -644,3 +644,92 @@ fn test_hosts_must_be_loopback() {
 fn test_hosts_must_be_valid() {
     let _ = Egress::new(&[]).with_test_hosts([("meta", "127.0.0.1/path")]);
 }
+
+/// A server that answers every request with `status` and counts them.
+async fn answering(
+    status: StatusCode,
+) -> (SocketAddr, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+    let seen = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = std::sync::Arc::clone(&seen);
+    let app = Router::new().route(
+        "/",
+        any(move || {
+            counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            async move { status }
+        }),
+    );
+    (serve(app).await, seen)
+}
+
+#[tokio::test]
+async fn a_host_that_does_not_answer_is_left_alone_and_nothing_is_sent() {
+    let (addr, seen) = answering(StatusCode::SERVICE_UNAVAILABLE).await;
+    let egress = Egress::new(&[])
+        .with_test_hosts([("meta", addr.to_string())])
+        .resting_at_once();
+    let scope = EgressScope::Connector("meta");
+    let url = format!("http://{addr}/");
+    for _ in 0..5 {
+        let answer = egress.send(scope, get_req(&url)).await.unwrap();
+        assert_eq!(answer.status(), StatusCode::SERVICE_UNAVAILABLE);
+    }
+    let refused = egress.send(scope, get_req(&url)).await.unwrap_err();
+    assert!(
+        matches!(refused, EgressError::Resting { .. }),
+        "{refused:?}"
+    );
+    assert_eq!(seen.load(std::sync::atomic::Ordering::SeqCst), 5);
+    let told = AppError::from(refused);
+    assert_eq!(told.code, ErrorCode::UpstreamUnavailable);
+    assert!(told.details["retry_after_s"].as_i64().unwrap() >= 1);
+}
+
+#[tokio::test]
+async fn a_host_that_refuses_is_still_there() {
+    let (addr, seen) = answering(StatusCode::INTERNAL_SERVER_ERROR).await;
+    let egress = Egress::new(&[])
+        .with_test_hosts([("meta", addr.to_string())])
+        .resting_at_once();
+    for _ in 0..8 {
+        egress
+            .send(
+                EgressScope::Connector("meta"),
+                get_req(&format!("http://{addr}/")),
+            )
+            .await
+            .unwrap();
+    }
+    assert_eq!(seen.load(std::sync::atomic::Ordering::SeqCst), 8);
+}
+
+#[tokio::test]
+async fn only_a_silence_that_says_nothing_is_not_held_against_a_host() {
+    let slow = || async {
+        tokio::time::sleep(Duration::from_secs(30)).await;
+        "late"
+    };
+    let addr = serve(Router::new().route("/", get(slow))).await;
+    let egress = Egress::new(&[])
+        .with_test_hosts([("meta", addr.to_string())])
+        .resting_at_once();
+    let url = Url::parse(&format!("http://{addr}/")).unwrap();
+    let ask = || {
+        egress
+            .prepare(Method::GET, url.clone())
+            .timeout(Duration::from_millis(20))
+    };
+    let scope = EgressScope::Connector("meta");
+    for _ in 0..6 {
+        let late = ask().silence_is_an_answer().send(scope).await.unwrap_err();
+        assert!(matches!(late, EgressError::Transport(_)), "{late:?}");
+    }
+    for _ in 0..5 {
+        let late = ask().send(scope).await.unwrap_err();
+        assert!(matches!(late, EgressError::Transport(_)), "{late:?}");
+    }
+    let resting = ask().send(scope).await.unwrap_err();
+    assert!(
+        matches!(resting, EgressError::Resting { .. }),
+        "{resting:?}"
+    );
+}

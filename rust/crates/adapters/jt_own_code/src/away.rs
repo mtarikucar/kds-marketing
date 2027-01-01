@@ -131,6 +131,7 @@ impl Away {
                 .header("x-start", if start { "1" } else { "0" })
                 .body(body)
                 .timeout(left)
+                .silence_is_an_answer()
                 .send(SCOPE);
             let heard = self.handle.block_on(async {
                 let response = match send.await {

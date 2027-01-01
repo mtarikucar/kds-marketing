@@ -40,7 +40,7 @@ impl ImportStore for PgImportStore {
         let tx = TenantTx::begin(&self.0, workspace)
             .await
             .map_err(|_| refused())?;
-        Ok(Box::new(PgTenantRepos { tx }))
+        Ok(Box::new(PgTenantRepos { tx, _place: None }))
     }
 }
 struct PgImportRunGuard {

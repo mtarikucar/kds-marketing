@@ -240,27 +240,30 @@ impl McpHandler {
             (Some((_, module)), _) => Some(*module),
             (None, tool) => tool.map(|t| gate::module_of(t.spec.use_case)),
         };
-        let outcome = match tool {
-            Some(tool) => {
-                match (&module, tool.spec.name) {
-                    (_, name @ (panel::STEPS | panel::READ | panel::DO)) => {
-                        // The step's own gate and permission stand behind these.
-                        match self.state.admit(tool, &ctx).await {
-                            Ok(()) => {
-                                let at = module.as_deref();
-                                panel::serve(self, name, &principal, &ctx, at, arguments).await
+        let doing = async {
+            match tool {
+                Some(tool) => {
+                    match (&module, tool.spec.name) {
+                        (_, name @ (panel::STEPS | panel::READ | panel::DO)) => {
+                            // The step's own gate and permission stand behind these.
+                            match self.state.admit(tool, &ctx).await {
+                                Ok(()) => {
+                                    let at = module.as_deref();
+                                    panel::serve(self, name, &principal, &ctx, at, arguments).await
+                                }
+                                Err(e) => Err(e),
                             }
-                            Err(e) => Err(e),
                         }
+                        (at, _) => self
+                            .run_tool(tool, &ctx, at.as_deref(), arguments)
+                            .await
+                            .map_err(|e| panel::with_way_on(tool.spec.use_case, e)),
                     }
-                    (at, _) => self
-                        .run_tool(tool, &ctx, at.as_deref(), arguments)
-                        .await
-                        .map_err(|e| panel::with_way_on(tool.spec.use_case, e)),
                 }
+                None => Err(no_such_tool(&name)),
             }
-            None => Err(no_such_tool(&name)),
         };
+        let outcome = jt_app::work::of_module(owner.unwrap_or(gate::CORE), doing).await;
 
         let made = Made {
             tool: called,

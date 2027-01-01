@@ -15,6 +15,7 @@ use serde::Serialize;
 use serde_json::json;
 
 use crate::allowlist::{AllowedHost, Allowlist};
+use crate::breaker::{Breaker, Heard, OVER};
 use crate::dns_guard::PublicResolver;
 use crate::public_host::{HostError, validate_public_host};
 
@@ -24,7 +25,7 @@ const USER_AGENT: &str = "jeeta/0.1";
 
 /// Whose allowlist a request is checked against. The scope decides the tier: there is no
 /// cross-tier access.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum EgressScope {
     /// A connector, which may reach only the fixed-tier hosts carrying its name.
     Connector(&'static str),
@@ -63,10 +64,23 @@ pub enum EgressError {
     /// A raw socket could not resolve/connect within its deadline. No provider text is kept.
     #[error("outbound socket failed")]
     Socket,
+    /// The host left the last calls in a row unanswered and rests for `wait` more
+    /// (`crate::breaker`). Nothing was resolved, connected or sent.
+    #[error("outbound host {host:?} does not answer and rests")]
+    Resting { host: String, wait: Duration },
 
     /// The request was allowed but failed in transit (DNS, connect, TLS, timeout, body).
     #[error("outbound transport failed")]
     Transport(#[source] reqwest::Error),
+}
+
+/// What a caller is told about `service` while it rests ([`EgressError::Resting`]): that nothing
+/// was sent, and when to come back.
+pub fn rests(service: &str, wait: Duration) -> String {
+    format!(
+        "{service} did not answer the last calls; nothing was sent, try again in {} seconds",
+        wait.as_secs().max(1)
+    )
 }
 
 impl From<EgressError> for AppError {
@@ -82,6 +96,11 @@ impl From<EgressError> for AppError {
                 err
             }
             EgressError::Socket => AppError::internal("outbound socket failed"),
+            EgressError::Resting { host, wait } => AppError::upstream_unavailable(
+                &host,
+                "it did not answer the last calls; nothing was sent",
+                i64::try_from(wait.as_secs().max(1)).ok(),
+            ),
             EgressError::Build(_) => AppError::internal("outbound request could not be built"),
             EgressError::Transport(err) => {
                 let what = if err.is_timeout() {
@@ -117,6 +136,7 @@ impl From<EgressError> for AppError {
 pub struct Egress {
     client: reqwest::Client,
     allowlist: Allowlist,
+    breaker: Breaker,
     pub(crate) resolver: PublicResolver,
 }
 
@@ -166,6 +186,7 @@ impl Egress {
         Egress {
             client,
             allowlist: Allowlist::new(fixed),
+            breaker: Breaker::new(OVER),
             resolver,
         }
     }
@@ -183,6 +204,14 @@ impl Egress {
         extra: impl IntoIterator<Item = (&'static str, S)>,
     ) -> Egress {
         self.allowlist.add_test_hosts(extra);
+        self
+    }
+
+    /// Lets a host rest as soon as enough calls in a row went unanswered, for tests that cannot
+    /// wait out a real outage.
+    #[cfg(test)]
+    pub(crate) fn resting_at_once(mut self) -> Egress {
+        self.breaker = Breaker::new(Duration::ZERO);
         self
     }
 
@@ -232,12 +261,13 @@ impl Egress {
         Prepared {
             egress: self.clone(),
             builder: self.client.request(method, url),
+            silence_is_an_answer: false,
         }
     }
 
     /// Sends `req` if its URL is allowed for `scope`; otherwise returns `HostNotAllowed` without
     /// resolving or connecting anything. A name the DNS guard refuses is `NotPublic`, also
-    /// without a socket.
+    /// without a socket. A host that left the last calls unanswered is `Resting`, without any of it.
     ///
     /// The `Response`'s `url()` and its `error_for_status()` error carry the request URL with its
     /// query string: never log them raw (see [`Egress`]).
@@ -246,18 +276,62 @@ impl Egress {
         scope: EgressScope,
         req: reqwest::Request,
     ) -> Result<reqwest::Response, EgressError> {
+        self.send_heard(scope, req, false).await
+    }
+
+    async fn send_heard(
+        &self,
+        scope: EgressScope,
+        req: reqwest::Request,
+        silence_is_an_answer: bool,
+    ) -> Result<reqwest::Response, EgressError> {
         if let Err(host) = self.allowlist.check(scope, req.url()) {
             tracing::warn!(?scope, host, "refused an outbound request");
             return Err(EgressError::HostNotAllowed { host });
         }
         let host = req.url().host_str().unwrap_or_default().to_owned();
-        self.client.execute(req).await.map_err(|err| {
-            if refused_by_dns_guard(&err) {
-                EgressError::NotPublic { host }
-            } else {
-                EgressError::Transport(err.without_url())
+        let port = req.url().port_or_known_default().unwrap_or_default();
+        let pass = match scope {
+            // Anyone's address, with no workspace to tell one caller from another: it must not
+            // rest for all because it failed one.
+            EgressScope::PublicWebhook | EgressScope::PublicDocument => None,
+            EgressScope::Connector(_) | EgressScope::Tenant(_) => Some(
+                self.breaker
+                    .enter((scope, format!("{host}:{port}")))
+                    .map_err(|wait| EgressError::Resting {
+                        host: host.clone(),
+                        wait,
+                    })?,
+            ),
+        };
+        let tell = |heard| {
+            if let Some(pass) = pass {
+                pass.heard(heard);
             }
-        })
+        };
+        match self.client.execute(req).await {
+            Ok(response) => {
+                tell(match response.status().as_u16() {
+                    502..=504 if silence_is_an_answer => Heard::Unclear,
+                    502..=504 => Heard::Nothing,
+                    _ => Heard::Answer,
+                });
+                Ok(response)
+            }
+            Err(err) if refused_by_dns_guard(&err) => {
+                tell(Heard::Unclear);
+                Err(EgressError::NotPublic { host })
+            }
+            Err(err) => {
+                let silence = err.is_timeout() && !err.is_connect();
+                tell(if silence && silence_is_an_answer {
+                    Heard::Unclear
+                } else {
+                    Heard::Nothing
+                });
+                Err(EgressError::Transport(err.without_url()))
+            }
+        }
     }
 }
 
@@ -295,6 +369,7 @@ fn refused_by_dns_guard(err: &reqwest::Error) -> bool {
 pub struct Prepared {
     egress: Egress,
     builder: reqwest::RequestBuilder,
+    silence_is_an_answer: bool,
 }
 
 impl fmt::Debug for Prepared {
@@ -307,8 +382,8 @@ impl fmt::Debug for Prepared {
 impl Prepared {
     fn map(self, step: impl FnOnce(reqwest::RequestBuilder) -> reqwest::RequestBuilder) -> Self {
         Prepared {
-            egress: self.egress,
             builder: step(self.builder),
+            ..self
         }
     }
 
@@ -367,6 +442,14 @@ impl Prepared {
         self.map(|b| b.timeout(timeout))
     }
 
+    /// Says that this request running into its time limit is normal (a phone that rings, a module
+    /// that works), so it does not count against the host as a call left unanswered. Neither does a
+    /// gateway's `502` to `504`: behind such a host, it tells of the one phone or module asked for.
+    pub fn silence_is_an_answer(mut self) -> Prepared {
+        self.silence_is_an_answer = true;
+        self
+    }
+
     /// Builds the request and sends it as [`Egress::send`] does: refused (`HostNotAllowed`)
     /// without resolving or connecting anything when the final URL is not allowed for `scope`.
     ///
@@ -378,7 +461,9 @@ impl Prepared {
             .builder
             .build()
             .map_err(|err| EgressError::Build(err.without_url()))?;
-        self.egress.send(scope, req).await
+        self.egress
+            .send_heard(scope, req, self.silence_is_an_answer)
+            .await
     }
 }
 

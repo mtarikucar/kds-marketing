@@ -240,7 +240,9 @@ impl JeetaTools for McpState {
         let tool = self
             .tool(tool)
             .ok_or_else(|| AppError::not_found("no such tool"))?;
-        self.run(tool, ctx, args).await
+        // Business code runs on a thread of its own, where nothing says whose work this is.
+        let module = jt_app::gate::module_of(tool.spec.use_case);
+        jt_app::work::of_module(module, self.run(tool, ctx, args)).await
     }
 }
 

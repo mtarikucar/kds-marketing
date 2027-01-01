@@ -744,14 +744,14 @@ pub async fn service_ask(deps: &Deps, ctx: &Ctx, input: AskInput) -> Result<JobO
     }
     // The tool is asked on, however long the asker stays on the line.
     let (own, ws, id) = (deps.clone(), ctx.workspace_id, row.id);
-    let answer = tokio::spawn(
+    let answer = tokio::spawn(crate::work::beside(
         async move {
             if let Err(e) = answer_by_tool(&own, ws, id).await {
                 tracing::warn!(code = e.code.as_str(), "a service call was not answered");
             }
         }
         .instrument(tracing::Span::current()),
-    );
+    ));
     let on_the_line = StdDuration::from_secs(u64::from(wait_s));
     let _ = tokio::time::timeout(on_the_line, answer).await;
     settled(deps, ctx, row.id, 0).await

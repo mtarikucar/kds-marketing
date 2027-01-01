@@ -13,7 +13,9 @@
 //!
 //! Each run is a task of its own: a run that panics is logged, its lock given back, and the next
 //! tick runs the job again. Each job's loop is a task of its own too, watched by a supervisor
-//! that starts it again, one interval later, should it ever stop by panicking.
+//! that starts it again, one interval later, should it ever stop by panicking. A run that takes
+//! longer than its job may ([`Job::time_limit`]) is stopped and reported, and the next tick runs
+//! the job again.
 //!
 //! **Stopping.** [`Scheduler::stop`] (on SIGINT or SIGTERM) lets no new run start; a run already
 //! going finishes, gives its lock back, and its loop ends. [`Scheduler::shutdown`] stops and
@@ -316,6 +318,7 @@ pub fn spawn(deps: Arc<Deps>, intervals: Intervals) -> Scheduler {
             } else {
                 jitter(job.name(), intervals.first_run_jitter)
             },
+            limit: job.time_limit(),
         };
         scheduler.add(Arc::clone(&deps), schedule, runner(job));
     }
@@ -332,7 +335,7 @@ fn runner(job: Job) -> Run {
             if first.swap(false, std::sync::atomic::Ordering::SeqCst) {
                 jt_app::usecases::jobs::release_failing_inbox_events(&deps, now).await;
             }
-            job.run(&deps, now).await
+            jt_app::work::of_module(job.reported_under(), job.run(&deps, now)).await
         })
     })
 }
@@ -352,6 +355,8 @@ struct Schedule {
     every: Duration,
     /// The delay before the first run.
     first: Duration,
+    /// How long one run may take ([`Job::time_limit`]).
+    limit: Duration,
 }
 
 impl Scheduler {
@@ -469,14 +474,26 @@ async fn tick(deps: &Arc<Deps>, schedule: &Schedule, run: &Run) {
             return;
         }
     };
-    let task = tokio::spawn(run(Arc::clone(deps), deps.clock.now()));
+    let mut task = tokio::spawn(run(Arc::clone(deps), deps.clock.now()));
     let abort = AbortOnDrop(task.abort_handle());
-    match task.await {
+    match tokio::time::timeout(schedule.limit, &mut task).await {
+        Err(_) => {
+            abort.0.abort();
+            deps.ops_signals.job(schedule.name, deps.clock.now(), 1);
+            tracing::error!(
+                job = schedule.name,
+                tags.module = module_of_job(schedule.name),
+                "the run of {} took too long and was stopped; the next tick runs the job again",
+                schedule.name
+            );
+            // The lock goes back once the run has really ended.
+            let _ = task.await;
+        }
         // The job logged its own summary.
-        Ok(report) => deps
+        Ok(Ok(report)) => deps
             .ops_signals
             .job(schedule.name, deps.clock.now(), report.failed),
-        Err(e) if e.is_panic() => {
+        Ok(Err(e)) if e.is_panic() => {
             deps.ops_signals.job(schedule.name, deps.clock.now(), 1);
             tracing::error!(
                 job = schedule.name,
@@ -485,7 +502,7 @@ async fn tick(deps: &Arc<Deps>, schedule: &Schedule, run: &Run) {
                 schedule.name
             );
         }
-        Err(_) => {}
+        Ok(Err(_)) => {}
     }
     drop(abort);
     if let Err(_e) = guard.release().await {
@@ -611,6 +628,7 @@ mod tests {
                 lock: LOCK.to_owned(),
                 every,
                 first: Duration::ZERO,
+                limit: Duration::from_secs(20),
             },
             run,
         );
@@ -886,6 +904,41 @@ mod tests {
         assert!(!lock.is_held(LOCK));
         assert_eq!(lock.granted().len(), lock.released().len());
         assert!(lock.granted().len() >= 3);
+    }
+
+    #[tokio::test]
+    async fn a_run_that_hangs_is_stopped_its_lock_given_back_and_the_job_runs_again() {
+        let lock = FakeJobLock::new();
+        let deps = fake_deps(Arc::new(lock.clone()));
+        let (run, started, ended) = counted(Duration::from_secs(600));
+        let mut jobs = Scheduler::idle();
+        jobs.add(
+            Arc::clone(&deps),
+            Schedule {
+                name: Job::StudioPublish.name(),
+                lock: LOCK.to_owned(),
+                every: Duration::from_millis(10),
+                first: Duration::ZERO,
+                limit: Duration::from_millis(30),
+            },
+            run,
+        );
+        assert!(eventually(|| started.load(Ordering::SeqCst) >= 3).await);
+        jobs.shutdown(SHUTDOWN_GRACE).await;
+        assert_eq!(ended.load(Ordering::SeqCst), 0);
+        assert!(!lock.is_held(LOCK));
+        assert_eq!(lock.granted().len(), lock.released().len());
+        let health = &deps.ops_signals.read().jobs[Job::StudioPublish.name()];
+        assert!(health.failed_total >= 3, "each is counted as failed");
+        assert!(health.last_success_at.is_none());
+    }
+
+    #[test]
+    fn every_job_has_a_limit_well_above_what_it_normally_takes() {
+        for job in Job::ALL {
+            assert!(job.time_limit() >= 15 * MINUTE, "{}", job.name());
+            assert!(job.time_limit() <= 2 * HOUR, "{}", job.name());
+        }
     }
 
     /// A job lock whose first request panics (a bug in the loop itself), granting afterwards.

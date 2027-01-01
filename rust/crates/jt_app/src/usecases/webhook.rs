@@ -473,22 +473,25 @@ pub async fn resolve_hooked(deps: &Deps, hooked: &HookedPublication) -> Result<b
 /// answered first. A read that fails is logged (the workspace and the error code, never the post's
 /// id) and left to the recovery job, which reads the post again.
 pub fn spawn_resolve(deps: std::sync::Arc<Deps>, hooked: HookedPublication) {
-    tokio::spawn(async move {
-        match resolve_hooked(&deps, &hooked).await {
-            Ok(settled) => tracing::debug!(
-                provider = "tiktok",
-                workspace_id = %hooked.workspace_id,
-                settled,
-                "a post a webhook named was read back"
-            ),
-            Err(e) => tracing::warn!(
-                provider = "tiktok",
-                workspace_id = %hooked.workspace_id,
-                code = e.code.as_str(),
-                "a post a webhook named could not be read back now; the recovery job reads an unsettled one again"
-            ),
-        }
-    });
+    tokio::spawn(crate::work::of_module(
+        crate::usecases::modules::SOCIAL,
+        async move {
+            match resolve_hooked(&deps, &hooked).await {
+                Ok(settled) => tracing::debug!(
+                    provider = "tiktok",
+                    workspace_id = %hooked.workspace_id,
+                    settled,
+                    "a post a webhook named was read back"
+                ),
+                Err(e) => tracing::warn!(
+                    provider = "tiktok",
+                    workspace_id = %hooked.workspace_id,
+                    code = e.code.as_str(),
+                    "a post a webhook named could not be read back now; the recovery job reads an unsettled one again"
+                ),
+            }
+        },
+    ));
 }
 
 /// A conversation of a TikTok business account to read back now

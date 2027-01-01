@@ -568,7 +568,9 @@ pub async fn run(
 async fn uncut<T: Send + 'static>(
     work: impl Future<Output = Result<T, AppError>> + Send + 'static,
 ) -> Result<T, AppError> {
-    let work = tokio::spawn(work.instrument(tracing::Span::current()));
+    let work = tokio::spawn(crate::work::beside(
+        work.instrument(tracing::Span::current()),
+    ));
     work.await
         .map_err(|_| AppError::internal("the workspace's own modules stopped"))?
 }
