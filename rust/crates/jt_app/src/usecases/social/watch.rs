@@ -25,7 +25,8 @@ use crate::{
         connector::adapter_public,
         content::posts::{first_line, platform_name},
         ledger_entry,
-        studio::{measure::system_ctx, publish, weekly_report},
+        results::measure::system_ctx,
+        social::{publish, weekly_report},
     },
 };
 

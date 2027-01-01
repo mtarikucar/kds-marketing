@@ -1,13 +1,14 @@
 //! Strict request schemas shared by the two surfaces.
+use crate::usecases::{content, social};
 use serde_json::{Value, json};
 pub fn input(action: &str) -> Value {
     if action == "project_schedule" {
-        return super::project_schedule::schema();
+        return social::project_schedule::schema();
     }
     if let Some(name) = action.strip_prefix("project_") {
-        return super::projects::schema(name);
+        return content::projects::schema(name);
     }
-    if let Some(schema) = super::render::schema(action) {
+    if let Some(schema) = content::render::schema(action) {
         return schema;
     }
     if action == "ledger_export" {

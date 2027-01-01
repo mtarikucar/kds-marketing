@@ -53,37 +53,37 @@ const TRIGGERS: &[(&str, &str, &str, &str)] = &[
         "CONTENT",
     ),
     (
-        "studio/projects.rs",
+        "content/projects.rs",
         "project_create",
         "ContentRequested",
         "CONTENT",
     ),
     (
-        "studio/projects.rs",
+        "content/projects.rs",
         "project_update",
         "ContentRequested",
         "CONTENT",
     ),
     (
-        "studio/projects.rs",
+        "content/projects.rs",
         "project_request_update",
         "CaptureAnswered",
         "CONTENT",
     ),
     (
-        "studio/library/productions.rs",
+        "materials/library/productions.rs",
         "request_production_in",
         "ProductionRequested",
         "CONTENT",
     ),
     (
-        "studio/library/items.rs",
+        "materials/library/items.rs",
         "material_add",
         "MaterialUploaded",
         "MATERIALS",
     ),
     (
-        "studio/library/intelligence.rs",
+        "materials/library/intelligence.rs",
         "material_analysis_retry",
         "AnalysisRetried",
         "MATERIALS",
@@ -189,7 +189,7 @@ const TRIGGERS: &[(&str, &str, &str, &str)] = &[
     // A person's own file for a studio node, once shared (design 2026-11-29 §10.4).
     ("content/pending.rs", "left", "ContentEdited", "CONTENT"),
     (
-        "studio/projects.rs",
+        "content/projects.rs",
         "project_materials",
         "ContentRequested",
         "CONTENT",
@@ -238,7 +238,7 @@ fn the_clocks_own_work_wakes_nobody() {
     let root = workspace_dir().join("crates/jt_app/src/usecases");
     for file in [
         "jobs.rs",
-        "studio/planner.rs",
+        "social/planner.rs",
         "content/mod.rs",
         "knowledge/settle.rs",
     ] {

@@ -1,7 +1,7 @@
 #[path = "support/studio_acceptance.rs"]
 mod acceptance;
 use acceptance::publishing_world;
-use jt_app::usecases::studio::projects;
+use jt_app::usecases::content::projects;
 use serde_json::json;
 
 #[tokio::test]
@@ -52,7 +52,7 @@ fn input<T: serde::de::DeserializeOwned>(v: Value) -> T {
 }
 /// The agent opens the visual it made and gives its verdict: a maker's own grade does not count.
 async fn looked_at(w: &World, a: &Ctx, m: Material) -> Material {
-    use jt_app::usecases::studio::library;
+    use jt_app::usecases::materials::library;
     assert_eq!(m.tags.quality, None, "nobody looked at it yet");
     let c = library::material_analysis_claim(
         &w.d,
@@ -710,7 +710,7 @@ async fn production_area_fake_repository_contract() {
 /// area, reports its steps and delivers; the area is done and no person acted in between.
 #[tokio::test]
 async fn an_agent_with_working_permissions_alone_carries_an_area_to_its_package() {
-    use jt_app::usecases::studio::{files, library};
+    use jt_app::usecases::materials::{files, library};
     let (w, _) = publishing_world().await;
     let p = create(&w, "scripted").await;
     let mut a = agent(&w);
@@ -1054,7 +1054,7 @@ async fn an_area_keeps_its_newest_twenty_packages_and_the_stored_document_carrie
 /// real one.
 #[tokio::test]
 async fn an_agents_visual_alone_is_refused_where_the_workspace_turned_the_setting_off() {
-    use jt_app::usecases::studio::{files, library};
+    use jt_app::usecases::materials::{files, library};
     let (w, _) = publishing_world().await;
     library::material_policy_set(
         &w.d,
@@ -1339,7 +1339,7 @@ async fn a_delivery_held_by_its_material_is_never_released() {
 /// own modules sent to content (an idea opens a production of its own: `tests/intake.rs`).
 #[tokio::test]
 async fn a_claim_carries_the_recent_trends_and_the_records_sent_to_content() {
-    use jt_app::usecases::{flow, modules, studio::trends};
+    use jt_app::usecases::{flow, modules, social::trends};
     let (w, _) = publishing_world().await;
     let mut owner = w.ctx.clone();
     owner.permissions.insert(Permission::FlowWork);

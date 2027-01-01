@@ -13,11 +13,9 @@ use crate::{
     },
     usecases::{
         Deps,
+        content::projects::{self, OlayFilter, ProjectQuery},
+        materials::library,
         social::schedule::VersionAccounts,
-        studio::{
-            library,
-            projects::{self, OlayFilter, ProjectQuery},
-        },
     },
 };
 use jt_ledger::Actor;
@@ -683,7 +681,7 @@ impl AreaTally {
 pub async fn tree(d: &Deps, ctx: &Ctx) -> Result<TreeOut, AppError> {
     let mut r = open(d, ctx, PAGE_PERMISSIONS).await?;
     let now = ctx.now;
-    let lib = crate::usecases::studio::materials::library(r.as_mut(), now).await?;
+    let lib = crate::usecases::materials::gate::library(r.as_mut(), now).await?;
     let materials = analyses(r.as_mut(), now).await?;
     let analysis_queue = count(
         materials
@@ -864,7 +862,7 @@ pub async fn olay_view(d: &Deps, ctx: &Ctx, i: OlayViewInput) -> Result<OlayView
     };
     // The library's reader sees the olay whole and the çekim listesi; anyone else its identity.
     let library_reader = ctx.permissions.contains(&Permission::MaterialsWork);
-    let lib = crate::usecases::studio::materials::library(r.as_mut(), now).await?;
+    let lib = crate::usecases::materials::gate::library(r.as_mut(), now).await?;
     let olay = match target {
         Some(id) => Some(
             lib.olays

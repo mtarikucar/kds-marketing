@@ -33,8 +33,6 @@ use super::content::{self, delivery};
 use super::flow::{self, RecordOut, kind};
 use super::inbox::{community, consumer, people};
 use super::modules::{self, CONTENT, MATERIALS, Registry, SALES, SOCIAL};
-use super::studio::planner::stable_id;
-use super::studio::{library, projects};
 use super::{Deps, flow_run, ledger_entry, prospects, sales, topics};
 use crate::ctx::Ctx;
 use crate::error::{AppError, ErrorCode};
@@ -44,6 +42,8 @@ use crate::ports::production_projects::{
     AreaHints, AreaTrigger, MAX_GOAL_CHARS, OpenedBy, ProductionProject,
 };
 use crate::ports::{CapabilityFilter, TenantRepos};
+use crate::usecases::social::planner::stable_id;
+use crate::usecases::{content::projects, materials::library};
 
 /// On an input that is the module's own, records older than this stay for whoever sits in the
 /// module: one installed today does not work through months. An input a person added takes what

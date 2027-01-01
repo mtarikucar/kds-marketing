@@ -1,4 +1,5 @@
 //! Short-lived execution fences and separate historical read authority.
+use crate::usecases::materials;
 use crate::{
     error::{AppError, ErrorCode},
     ports::{TenantRepos, studio::ApprovalTarget},
@@ -74,7 +75,7 @@ pub(crate) fn awaits_human(e: &AppError) -> bool {
         ]
         .iter()
         .any(|w| e.details["reason"] == w.to_string())
-            || e.details["reason"] == super::materials::MATERIAL_HOLD
+            || e.details["reason"] == materials::gate::MATERIAL_HOLD
             || e.details["reason"] == ACCOUNT_PAUSED)
 }
 pub(crate) async fn active(r: &mut dyn TenantRepos) -> Result<WorkspaceId, AppError> {
@@ -336,7 +337,7 @@ pub async fn authorize_execution_at(
                 .ok_or_else(|| AppError::not_found("piece"))?;
             // The material gate again, now (spec 2026-11-03 §5.6): a permission revoked, a window
             // passed or an olay changed since submission holds the piece.
-            super::materials::publish_check(r, &s, now).await?;
+            materials::gate::publish_check(r, &s, now).await?;
             StudioPolicy {
                 approval: r.studio().get_approval(input.target, s.revision).await?,
                 ..policy

@@ -2,6 +2,7 @@
 //! schemas, what they tell an agent about a human's decisions, that the human decisions have no
 //! tool, and a round trip through them by an agent in a workspace with no approved strategy (D35).
 
+use jt_app::usecases::materials;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -535,7 +536,7 @@ async fn an_agent_builds_the_library_through_the_tools_without_a_strategy() {
         jt_app::error::ErrorCode::NotFound
     );
     // A human requests production; the external agent claims, then reports an honest failure.
-    let production=jt_app::usecases::studio::library::material_production_request(&deps,&human,serde_json::from_value(json!({"request_key":"crop","kind":"crop","instructions":"Square crop","sources":[{"material_id":id,"expected_revision":3}]})).unwrap()).await.unwrap();
+    let production=materials::library::material_production_request(&deps,&human,serde_json::from_value(json!({"request_key":"crop","kind":"crop","instructions":"Square crop","sources":[{"material_id":id,"expected_revision":3}]})).unwrap()).await.unwrap();
     let listed = run(
         "jeeta_studio_material_production_list",
         json!({"source_material_id":id}),
@@ -554,7 +555,7 @@ async fn an_agent_builds_the_library_through_the_tools_without_a_strategy() {
     assert_eq!(wrong_output.code, jt_app::error::ErrorCode::Conflict);
     let failed=run("jeeta_studio_material_production_fail",json!({"production_id":production.id,"expected_revision":2,"claim_token":claim["claim_token"],"error_code":"editing_unavailable"})).await.unwrap();
     assert_eq!(failed["status"], "failed");
-    let production=jt_app::usecases::studio::library::material_production_request(&deps,&human,serde_json::from_value(json!({"request_key":"crop-success","kind":"crop","instructions":"Square crop","sources":[{"material_id":id,"expected_revision":3}]})).unwrap()).await.unwrap();
+    let production=materials::library::material_production_request(&deps,&human,serde_json::from_value(json!({"request_key":"crop-success","kind":"crop","instructions":"Square crop","sources":[{"material_id":id,"expected_revision":3}]})).unwrap()).await.unwrap();
     let claim = run(
         "jeeta_studio_material_production_claim",
         json!({"production_id":production.id,"expected_revision":1}),

@@ -20,9 +20,9 @@ use crate::{
     ports::{production_projects::AREA_LEASE, studio_runs::*},
     usecases::{
         Deps,
-        content::areas,
+        content::{areas, projects},
         hash_token, ledger_entry,
-        studio::{files, library, projects},
+        materials::{files, library},
     },
 };
 

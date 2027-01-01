@@ -19,6 +19,7 @@
 //!   agent that worked on one has not let go of it, its calls to connected sources and its asks
 //!   are refused (`not_called_off`): what they would spend is not wanted any more.
 
+use crate::usecases::social;
 use std::sync::Arc;
 use std::time::Duration as StdDuration;
 
@@ -36,7 +37,6 @@ use uuid::Uuid;
 use super::flow_run::{self, CALL_BOUND};
 use super::modules::{self, Registry};
 use super::outside::{self, Who};
-use super::studio::library::productions;
 use super::{Deps, flow, formats, ledger_entry, research, topics};
 use crate::ctx::Ctx;
 use crate::error::{AppError, ErrorCode};
@@ -44,6 +44,7 @@ use crate::ports::material_productions::{MaterialProduction, ProductionStatus};
 use crate::ports::services::{CallQuery, CallState, MAX_CALL_PAGE, ServiceCallRow};
 use crate::ports::shop::{ShopCall, ShopClient, ShopError};
 use crate::ports::{CapabilityFilter, TenantRepos};
+use crate::usecases::materials::library::productions;
 
 /// How long a call waits for its answer unless the service says otherwise.
 pub const DEFAULT_TIMEOUT_S: u32 = 900;
@@ -154,7 +155,7 @@ pub enum JobSource {
     Service,
     /// A research task (`usecases::research`).
     Research,
-    /// A material production (`usecases::studio::library::productions`).
+    /// A material production (`usecases::materials::library::productions`).
     Production,
 }
 
@@ -708,7 +709,7 @@ pub async fn service_ask(deps: &Deps, ctx: &Ctx, input: AskInput) -> Result<JobO
         ));
     };
     let row = ServiceCallRow {
-        id: super::studio::planner::stable_id(
+        id: social::planner::stable_id(
             ctx.workspace_id,
             &format!("flow.service:{asker}:{request_key}"),
         ),

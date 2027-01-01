@@ -24,7 +24,7 @@ use crate::ports::flow::GIVEN;
 use crate::ports::results::NoticeRow;
 use crate::ports::{ApiKeyStatus, CapabilityFilter, TenantRepos};
 use crate::usecases::knowledge::checks;
-use crate::usecases::studio::posts as post_rules;
+use crate::usecases::social::posts as post_rules;
 use crate::usecases::work::{self, WorkKind};
 use crate::usecases::{Deps, budget, hash_token, modules, outside, seats, setup, wake};
 

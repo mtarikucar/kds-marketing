@@ -6,7 +6,7 @@ use jt_app::{
     ctx::Ctx,
     error::ErrorCode,
     ports::{UnitOfWork, materials::*},
-    usecases::studio::{files, library},
+    usecases::materials::{files, library},
 };
 use jt_ledger::Actor;
 use jt_tenancy::{AgentConnectionId, WorkspaceId, WorkspaceStatus};

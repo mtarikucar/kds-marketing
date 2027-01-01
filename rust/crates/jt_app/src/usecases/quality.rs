@@ -281,11 +281,15 @@ const QUESTIONS: &[Question] = &[
         but: &[
             (
                 &[INBOX],
-                missing("About 35 thousand lines, 8 thousand of them in one file."),
+                missing("About 36 thousand lines, 8 thousand of them in one file."),
             ),
             (
-                STUDIO_FAMILY,
-                partly("Shares one engine of about 26 thousand lines with five other modules."),
+                &[CONTENT],
+                partly("Its code is its own, but about 20 thousand lines."),
+            ),
+            (
+                &[SOCIAL, ADS],
+                partly("Its code is its own, but more than 10 thousand lines."),
             ),
         ],
         made: None,
@@ -304,7 +308,9 @@ const QUESTIONS: &[Question] = &[
             ),
             (
                 STUDIO_FAMILY,
-                missing("Shares its engine and its tables with five other modules."),
+                partly(
+                    "Its code is its own, and a new link into another module's fails a test; its tables are still shared with five other modules.",
+                ),
             ),
         ],
         made: made(

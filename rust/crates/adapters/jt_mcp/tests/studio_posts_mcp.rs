@@ -2,6 +2,7 @@
 //! the strategy gate, no tool for the posting policy (a human's), and an agent's round trip: the
 //! planner's request, a package, the planned posts and the week's summary.
 
+use jt_app::usecases::social;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -126,9 +127,7 @@ async fn an_agent_answers_a_request_and_reads_its_posts_and_the_week() {
         .unwrap();
     // The fixture's material settled half an hour ago: the planner asks for a package.
     let at = FIXED_NOW + time::Duration::minutes(31);
-    jt_app::usecases::studio::planner::plan(&deps, f.ws, at)
-        .await
-        .unwrap();
+    social::planner::plan(&deps, f.ws, at).await.unwrap();
     let agent = Ctx {
         workspace_id: f.ws,
         actor: Actor::Agent {

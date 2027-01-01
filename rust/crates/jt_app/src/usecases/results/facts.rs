@@ -18,7 +18,7 @@ use crate::ports::sales::MAX_ORDER_PAGE;
 use crate::ports::{CapabilityFilter, LedgerFilter, TenantRepos};
 use crate::usecases::flow::{self, kind};
 use crate::usecases::modules::{self, RESULTS};
-use crate::usecases::studio::posts as post_rules;
+use crate::usecases::social::posts as post_rules;
 
 /// How many of the best and of the least reaching posts are set apart.
 pub const EDGE_POSTS: usize = 5;

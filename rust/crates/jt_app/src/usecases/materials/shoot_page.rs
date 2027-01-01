@@ -125,8 +125,10 @@ fn out(d: &Deps, ctx: &Ctx, link: Option<&ShootLink>) -> Result<ShootLinkOut, Ap
 
 /// `studio.shoot_link_get` (panel; an owner or manager in person): the open link, if any.
 pub async fn shoot_link_get(d: &Deps, ctx: &Ctx) -> Result<ShootLinkOut, AppError> {
-    ctx.require_any(super::permissions::for_use_case("studio.shoot_link_get"))?;
-    super::control::human_approver(ctx)?;
+    ctx.require_any(crate::usecases::studio::permissions::for_use_case(
+        "studio.shoot_link_get",
+    ))?;
+    crate::usecases::studio::control::human_approver(ctx)?;
     let mut r = d.uow.tenant(ctx.workspace_id).await?;
     let link = r.studio_control().read_control().await?.shoot_link;
     out(d, ctx, link.as_ref())
@@ -140,10 +142,12 @@ pub async fn shoot_link_open(
     ctx: &Ctx,
     i: ShootLinkOpenInput,
 ) -> Result<ShootLinkOut, AppError> {
-    ctx.require_any(super::permissions::for_use_case("studio.shoot_link_open"))?;
-    let by = super::control::human_approver(ctx)?;
+    ctx.require_any(crate::usecases::studio::permissions::for_use_case(
+        "studio.shoot_link_open",
+    ))?;
+    let by = crate::usecases::studio::control::human_approver(ctx)?;
     let mut r = d.uow.tenant(ctx.workspace_id).await?;
-    super::chain::active(r.as_mut()).await?;
+    crate::usecases::studio::chain::active(r.as_mut()).await?;
     let open = r.studio_control().lock_control().await?.shoot_link;
     if let Some(link) = open.filter(|_| !i.renew)
         && issuer(r.as_mut(), ctx.workspace_id, &link, ctx.now)
@@ -176,10 +180,12 @@ pub async fn shoot_link_open(
 /// `studio.shoot_link_close` (panel; an owner or manager in person): the open link's address stops
 /// working. Nothing is open afterwards, and closing again is no change.
 pub async fn shoot_link_close(d: &Deps, ctx: &Ctx) -> Result<ShootLinkOut, AppError> {
-    ctx.require_any(super::permissions::for_use_case("studio.shoot_link_close"))?;
-    super::control::human_approver(ctx)?;
+    ctx.require_any(crate::usecases::studio::permissions::for_use_case(
+        "studio.shoot_link_close",
+    ))?;
+    crate::usecases::studio::control::human_approver(ctx)?;
     let mut r = d.uow.tenant(ctx.workspace_id).await?;
-    super::chain::active(r.as_mut()).await?;
+    crate::usecases::studio::chain::active(r.as_mut()).await?;
     if r.studio_control()
         .lock_control()
         .await?
@@ -210,8 +216,10 @@ async fn issuer(
     now: OffsetDateTime,
 ) -> Result<Option<Ctx>, AppError> {
     Ok(page_link::issuer(r, ws, link.by, now).await?.filter(|ctx| {
-        ctx.require_any(super::permissions::for_use_case("studio.shoot_link_open"))
-            .is_ok()
+        ctx.require_any(crate::usecases::studio::permissions::for_use_case(
+            "studio.shoot_link_open",
+        ))
+        .is_ok()
     }))
 }
 

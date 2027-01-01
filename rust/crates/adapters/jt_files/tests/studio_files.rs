@@ -1,4 +1,5 @@
 use jt_app::ports::{connectors::MediaUpload, files::FileStore};
+use jt_app::usecases::materials;
 use jt_files::DiskFiles;
 use jt_studio::FileId;
 use jt_tenancy::WorkspaceId;
@@ -524,7 +525,7 @@ async fn media_url_fetch_takes_any_public_address_and_names_what_it_refuses() {
 }
 #[tokio::test]
 async fn hosted_url_remains_direct_and_x_fetch_is_bounded() {
-    use jt_app::usecases::studio::files::resolve_media;
+    use jt_app::usecases::materials::files::resolve_media;
     let (base, task) = media_server().await;
     let e = Arc::new(jt_outbound::Egress::new(&[]));
     let ws = WorkspaceId::new_v7();
@@ -541,10 +542,9 @@ async fn hosted_url_remains_direct_and_x_fetch_is_bounded() {
     assert_eq!(urls, vec![url.clone()]);
     assert!(bytes.is_empty());
     // Each URL with its type, in order: a provider is told an image from a video by it.
-    let (urls, mimes, _) =
-        jt_app::usecases::studio::files::resolve_typed_media(&d, ws, &media, "instagram")
-            .await
-            .unwrap();
+    let (urls, mimes, _) = materials::files::resolve_typed_media(&d, ws, &media, "instagram")
+        .await
+        .unwrap();
     assert_eq!((urls, mimes), (vec![url], vec!["image/png".to_owned()]));
     let (urls, bytes) = resolve_media(&d, ws, &media, "x").await.unwrap();
     assert!(urls.is_empty());
@@ -590,7 +590,7 @@ async fn interrupted_temporary_write_is_repaired_and_orphans_are_reconciled() {
         d.orphan_candidates(fixture.ws, due).await.unwrap(),
         vec![orphan]
     );
-    jt_app::usecases::studio::files::cleanup_files(&deps, fixture.ws)
+    materials::files::cleanup_files(&deps, fixture.ws)
         .await
         .unwrap();
     assert!(d.read(fixture.ws, orphan).await.is_err());
@@ -677,7 +677,7 @@ async fn fragmented_mp4_url_ingestion_accepts_iso5_with_iso6_mp41() {
     use jt_app::{
         ctx::Ctx,
         ports::UnitOfWork,
-        usecases::studio::files::{FileUploadInput, UploadContent, file_upload},
+        usecases::materials::files::{FileUploadInput, UploadContent, file_upload},
     };
     // ftyp size 24: major iso5, minor version 0, compatible iso6/mp41.
     const HEADER: &[u8] = b"\0\0\0\x18ftypiso5\0\0\0\0iso6mp41";
@@ -929,7 +929,7 @@ async fn every_studio_type_streams_and_is_checked_by_its_first_bytes() {
 /// while the next chunk is asked for. One byte more is refused and leaves nothing behind.
 #[tokio::test]
 async fn a_200_mb_video_streams_a_chunk_at_a_time() {
-    use jt_app::usecases::studio::files::VIDEO_LIMIT;
+    use jt_app::usecases::materials::files::VIDEO_LIMIT;
     use sha2::Digest;
     let p = root();
     let ws = WorkspaceId::new_v7();

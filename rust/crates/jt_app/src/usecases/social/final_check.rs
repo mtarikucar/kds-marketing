@@ -55,14 +55,14 @@ use crate::{
     },
     usecases::{
         Deps,
-        content::{self, posts::platform_name},
+        content::{self, posts::platform_name, projects},
         ideas, ledger_entry,
-        studio::{
-            library,
+        materials::library,
+        social::{
             posts::{local_day, zone_or_default},
-            projects, publish, weekly_report,
-            work::gated,
+            publish, weekly_report,
         },
+        studio::work::gated,
         wake,
     },
 };
@@ -75,7 +75,7 @@ const AHEAD: Duration = Duration::days(60);
 /// How many times a content goes back to its maker before a person has to look at it.
 const MAX_SENT_BACK: usize = 3;
 
-/// What the ledger calls a post getting its text and pictures (`studio::pieces::store_piece`).
+/// What the ledger calls a post getting its text and pictures (`content::pieces::store_piece`).
 const PIECE: &str = "studio.piece_submit";
 const ACTIONS: &str = "social.post_check.";
 const GOOD: &str = "social.post_check.good";

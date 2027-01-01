@@ -1,6 +1,7 @@
 //! A person's erasure in the materials library (spec §9.2): in the erasure's transaction, every
 //! material that shows the person is redacted, and every olay naming the person as its client
 //! keeps only the organization. The caller deletes the redacted materials' bytes after commit.
+use crate::usecases::materials;
 use crate::{
     ctx::Ctx,
     error::AppError,
@@ -79,7 +80,9 @@ pub(crate) async fn erase_person(
             .update_material(erased.clone(), m.revision)
             .await?;
         r.studio_materials().delete_intelligence(m.id).await?;
-        files.extend(super::invalidate_material_productions(r, m.id, ctx.now, true).await?);
+        files.extend(
+            materials::library::invalidate_material_productions(r, m.id, ctx.now, true).await?,
+        );
         r.ledger()
             .append(ledger_entry(
                 ctx,

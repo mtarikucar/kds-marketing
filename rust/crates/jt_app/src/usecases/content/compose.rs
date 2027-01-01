@@ -16,10 +16,12 @@ use crate::{
         production_projects::*,
     },
     usecases::{
-        Deps, hash_token, ledger_entry,
-        studio::{
+        Deps,
+        content::projects,
+        hash_token, ledger_entry,
+        materials::{
             files::{decode, encode, key},
-            library, materials, projects,
+            gate, library,
         },
         wake,
     },
@@ -96,7 +98,7 @@ async fn stored(
             details: json!({"field": "file_ids", "index": index}),
         })?;
     // A phone's QuickTime video is a production's source only (design 2026-11-29 §5.6.6).
-    if crate::usecases::studio::files::source_only(&file.mime) {
+    if crate::usecases::materials::files::source_only(&file.mime) {
         if source {
             return Ok(file);
         }
@@ -170,7 +172,7 @@ async fn attach(
     for (index, f) in files.iter().enumerate() {
         // Checked again under the lock: the file may have gone meanwhile (a QuickTime video was
         // let through for a source by `prepare_for`).
-        let source = crate::usecases::studio::files::source_only(&f.file.mime);
+        let source = crate::usecases::materials::files::source_only(&f.file.mime);
         let file = stored(r, ctx, index, f.file.id, source).await?;
         let existing = match r.studio_materials().material_by_file(file.id).await? {
             Some(m) => Some(m),
@@ -697,7 +699,7 @@ pub async fn files_add(d: &Deps, ctx: &Ctx, i: FilesAddInput) -> Result<FilesAdd
     let mut day_olay_of = None;
     let (shown, created) = match &i.target {
         FilesTarget::SpecialDay { key, year } => {
-            let lib = materials::library(r.as_mut(), ctx.now).await?;
+            let lib = gate::library(r.as_mut(), ctx.now).await?;
             let entry = lib
                 .calendar
                 .entries

@@ -14,9 +14,10 @@ use jt_app::{
         content::{
             self,
             pipeline::{StageKey, StageState},
+            projects,
             views::{NeedKind, QueueStage, WaitReason},
         },
-        studio::{files, library, projects},
+        materials::{files, library},
         work::{self, WorkKind},
     },
 };

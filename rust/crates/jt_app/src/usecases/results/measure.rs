@@ -1,5 +1,6 @@
 //! Historical evidence reads; no strategy/execution gate and no provider I/O under locks.
-use super::chain::{HistoricalTarget, authorize_measurement_at};
+use crate::usecases::social;
+use crate::usecases::studio::chain::{HistoricalTarget, authorize_measurement_at};
 use crate::{
     error::AppError,
     ports::{TenantRepos, connectors::StoryMetrics},
@@ -112,11 +113,16 @@ pub async fn record(d: &Deps, m: Measurement) -> Result<bool, AppError> {
             .await?
             .ok_or_else(|| AppError::not_found("binding"))?;
         if let Some(currency) = &m.currency {
-            match super::budget::validate_observed_spend(r.as_mut(), &b, currency, d.clock.now())
-                .await
+            match crate::usecases::ads::budget::validate_observed_spend(
+                r.as_mut(),
+                &b,
+                currency,
+                d.clock.now(),
+            )
+            .await
             {
                 Err(e) if e.code == crate::error::ErrorCode::BudgetCap => {
-                    super::ads::brake_paid_in(
+                    crate::usecases::ads::sets::brake_paid_in(
                         r.as_mut(),
                         &b,
                         d.clock.now(),
@@ -203,7 +209,7 @@ pub async fn record(d: &Deps, m: Measurement) -> Result<bool, AppError> {
                 post_format.map(|f| {
                     let mean = |rows: &[jt_studio::Measurement]| {
                         let of: Vec<f64> =
-                            super::posts::outcomes_of(rows, &publications, &posts, &[])
+                            social::posts::outcomes_of(rows, &publications, &posts, &[])
                                 .into_iter()
                                 .filter(|o| o.format == f)
                                 .map(|o| o.reward)
@@ -290,7 +296,7 @@ pub async fn record(d: &Deps, m: Measurement) -> Result<bool, AppError> {
     r.ledger().append(e).await?;
     r.commit().await?;
     if pause_paid {
-        let _ = super::control::reconcile_bindings(d, m.chain.workspace_id).await;
+        let _ = crate::usecases::studio::control::reconcile_bindings(d, m.chain.workspace_id).await;
     }
     Ok(changed)
 }
@@ -474,7 +480,7 @@ async fn measure_story(
     };
     let key = format!("post:{}:{window:?}", p.id);
     Ok(Some(Measurement {
-        id: MeasurementId(super::planner::stable_id(ws, &key)),
+        id: MeasurementId(social::planner::stable_id(ws, &key)),
         chain: p.chain.clone(),
         evidence_key: key,
         publication_id: Some(p.id),
@@ -576,7 +582,7 @@ async fn measure_publication(
     }
     let key = format!("post:{}:{window:?}", p.id);
     let mut m = Measurement {
-        id: MeasurementId(super::planner::stable_id(ws, &key)),
+        id: MeasurementId(social::planner::stable_id(ws, &key)),
         chain: p.chain.clone(),
         evidence_key: key,
         publication_id: Some(p.id),
@@ -620,7 +626,7 @@ fn target_failure(e: &AppError) -> bool {
 /// The failure category of a provider's permanent refusal ([`provider_failure`]).
 const PERMANENT: &str = "permanent";
 fn provider_failure(e: jt_connector::ConnectorError) -> AppError {
-    super::chain::refuse(e.kind())
+    crate::usecases::studio::chain::refuse(e.kind())
 }
 fn failure_category(e: &AppError) -> &str {
     e.details["reason"].as_str().unwrap_or(e.code.as_str())
@@ -672,7 +678,7 @@ async fn defer_publication(
     };
     let key = format!("post:{}:{window:?}", p.id);
     let m = Measurement {
-        id: MeasurementId(super::planner::stable_id(p.chain.workspace_id, &key)),
+        id: MeasurementId(social::planner::stable_id(p.chain.workspace_id, &key)),
         chain: p.chain.clone(),
         evidence_key: key,
         publication_id: Some(p.id),
@@ -735,9 +741,12 @@ async fn measure_binding(d: &Deps, b: &AdSetBinding) -> Result<u32, AppError> {
         .account_context(&cred, &public)
         .await
         .map_err(provider_failure)?;
-    if !super::chain::same_account(&c.kind_key, &context.account_id, &b.account_id)
-        || jt_connector::currency_minor_exponent(&context.currency)
-            != Some(context.minor_unit_exponent)
+    if !crate::usecases::studio::chain::same_account(
+        &c.kind_key,
+        &context.account_id,
+        &b.account_id,
+    ) || jt_connector::currency_minor_exponent(&context.currency)
+        != Some(context.minor_unit_exponent)
     {
         return Err(AppError::conflict("ad account units mismatch"));
     }
@@ -756,10 +765,10 @@ async fn measure_binding(d: &Deps, b: &AdSetBinding) -> Result<u32, AppError> {
         .iter()
         .find(|s| s.id == b.adset_id)
         .expect("verified membership");
-    super::ads::reconcile_budget(d, b, set, &context.currency).await?;
+    crate::usecases::ads::sets::reconcile_budget(d, b, set, &context.currency).await?;
     let drift = detect_drift(d, b, set, &context.currency).await?;
     if drift {
-        let _ = super::control::reconcile_bindings(d, ws).await;
+        let _ = crate::usecases::studio::control::reconcile_bindings(d, ws).await;
     }
     use chrono::Datelike;
     let timezone: chrono_tz::Tz = context
@@ -813,7 +822,7 @@ async fn measure_binding(d: &Deps, b: &AdSetBinding) -> Result<u32, AppError> {
             .max_by_key(|m| m.evidence_revision);
         if old.is_some_and(|m| {
             m.raw_metrics == raw
-                && super::budget::bucket_window(m)
+                && crate::usecases::ads::budget::bucket_window(m)
                     .is_none_or(|(_, end)| now < end || m.measured_at >= end)
                 && m.currency.as_ref() == Some(&context.currency)
                 && m.minor_unit_exponent == Some(context.minor_unit_exponent)
@@ -823,7 +832,7 @@ async fn measure_binding(d: &Deps, b: &AdSetBinding) -> Result<u32, AppError> {
         let revision = old.map_or(0, |m| m.evidence_revision + 1);
         let key = format!("set:{}:{}:{revision}", b.id, row.date);
         let mut m = Measurement {
-            id: MeasurementId(super::planner::stable_id(ws, &key)),
+            id: MeasurementId(social::planner::stable_id(ws, &key)),
             chain: b.chain.clone(),
             evidence_key: key,
             publication_id: None,
@@ -859,7 +868,7 @@ async fn measure_binding(d: &Deps, b: &AdSetBinding) -> Result<u32, AppError> {
             .is_braked(jt_strategy::LaneKind::Paid)
     };
     if braked && !drift {
-        let _ = super::control::reconcile_bindings(d, ws).await;
+        let _ = crate::usecases::studio::control::reconcile_bindings(d, ws).await;
     }
     Ok(changed)
 }

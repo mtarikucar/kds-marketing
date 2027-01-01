@@ -5,7 +5,7 @@ mod support;
 use jt_app::{
     error::ErrorCode,
     ports::{UnitOfWork, production_projects::ProductionProject},
-    usecases::studio::{project_schedule::*, projects},
+    usecases::{content::projects, social::project_schedule::*},
 };
 use jt_studio::{Binding, HumanMark, Material, PackageTrigger, SlotState};
 use jt_tenancy::{Permission, UserId};

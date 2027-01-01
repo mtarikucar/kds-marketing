@@ -26,12 +26,15 @@
 //! latest public videos with their counters (`video.list`). Once a slot is published,
 //! [`tiktok_metrics`] reads its post's counters live, or, when TikTok cannot be asked, takes the
 //! latest measurement's.
-use super::{
-    chain::{HistoricalTarget, active, capability_access, granted_scopes, refuse},
-    control::{ApprovalOut, human_approver, hypothesis_live},
-    files, measure,
-    publish::content,
-    work::gated,
+use super::publish::content;
+use crate::usecases::{
+    materials::files,
+    results::measure,
+    studio::{
+        chain::{HistoricalTarget, active, capability_access, granted_scopes, refuse},
+        control::{ApprovalOut, human_approver, hypothesis_live},
+        work::gated,
+    },
 };
 use crate::{
     ctx::Ctx,

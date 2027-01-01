@@ -27,9 +27,9 @@ use crate::{
     },
     usecases::{
         Deps,
-        content::areas,
+        content::{areas, projects, render},
         hash_token, ledger_entry,
-        studio::{files, library, projects, render},
+        materials::{files, library},
     },
 };
 

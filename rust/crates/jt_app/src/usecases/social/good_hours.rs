@@ -8,7 +8,7 @@ use serde::Serialize;
 
 use crate::error::AppError;
 use crate::ports::TenantRepos;
-use crate::usecases::studio::posts::{offset_at, zone_or_default};
+use crate::usecases::social::posts::{offset_at, zone_or_default};
 
 /// The posts an hour needs before its reach says something.
 const PER_HOUR: usize = 3;

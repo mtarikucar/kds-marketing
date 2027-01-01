@@ -20,6 +20,7 @@
 //! nobody stopped the spending; a build stopped half way activates nothing, and goes on when
 //! the stop is lifted.
 use super::{check_money, load, platform, save};
+use crate::usecases::materials;
 use crate::{
     ctx::Ctx,
     error::AppError,
@@ -1014,7 +1015,7 @@ async fn upload(
             .provider_url(
                 c.workspace_id,
                 material.file_id,
-                d.clock.now() + crate::usecases::studio::files::PROVIDER_URL_LIFETIME,
+                d.clock.now() + materials::files::PROVIDER_URL_LIFETIME,
             )
             .await
             .map_err(|_| gone())?;

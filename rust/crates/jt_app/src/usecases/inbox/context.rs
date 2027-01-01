@@ -1,4 +1,5 @@
 //! Derived inbox queues and the compact context used before responding.
+use crate::usecases::content;
 use crate::{
     ctx::Ctx,
     error::AppError,
@@ -635,7 +636,7 @@ pub async fn context(deps: &Deps, ctx: &Ctx, id: ConversationId) -> Result<Conte
             .filter(|h| {
                 h.state.is_live()
                     && (h.channel == conversation.kind_key || h.channel == "any")
-                    && !crate::usecases::studio::owner_request::is(ctx.workspace_id, h.id)
+                    && !content::owner_request::is(ctx.workspace_id, h.id)
                     && !closing.contains(&h.id)
             })
             .collect();

@@ -4,10 +4,11 @@
 //! now, so that the panel can say it all when a person connects an account or asks for a content,
 //! instead of each gate speaking only when the work reaches it. Each stop names its cause and the
 //! one action that fixes it; read again on every answer, a stop goes the moment its cause does.
+use crate::usecases::content;
 use crate::{
     error::AppError,
     ports::{TenantRepos, posts::PostingSettings, production_projects::ProductionProject},
-    usecases::{Deps, studio::posts::postable},
+    usecases::{Deps, social::posts::postable},
 };
 use jt_capability::Capability;
 use jt_knowledge::KnowledgeSettings;
@@ -198,7 +199,7 @@ impl Reader {
             return Ok(Vec::new());
         }
         let mut mimes = Vec::new();
-        for id in crate::usecases::studio::projects::available_material_ids(r, p).await? {
+        for id in content::projects::available_material_ids(r, p).await? {
             if let Some(m) = r.studio_materials().get_material(id).await?
                 && m.erased_at.is_none()
             {

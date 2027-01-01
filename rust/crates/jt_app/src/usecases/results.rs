@@ -22,6 +22,7 @@
 //! Everything needs `flow.work`: the module's worker, whoever sits in it, reads, sets the goal
 //! and writes what it learned.
 
+use crate::usecases::social;
 use std::collections::{BTreeMap, BTreeSet};
 
 use jt_studio::PublicationId;
@@ -31,8 +32,11 @@ use serde_json::{Value, json};
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
+pub mod attribution;
 pub(crate) mod facts;
+pub mod learning;
 pub(crate) mod mail;
+pub mod measure;
 pub mod numbers;
 pub(crate) mod others;
 pub mod reviews;
@@ -542,7 +546,7 @@ async fn followers(repos: &mut dyn TenantRepos) -> Result<BTreeMap<Uuid, i64>, A
 
 /// `at` as the day a person in Türkiye reads: 26.12.2026.
 fn day_text(at: OffsetDateTime) -> String {
-    let day = super::studio::posts::local_day(chrono_tz::Europe::Istanbul, at);
+    let day = social::posts::local_day(chrono_tz::Europe::Istanbul, at);
     format!(
         "{:02}.{:02}.{}",
         day.day(),
@@ -575,9 +579,8 @@ async fn compare_in(
     named_posts(repos, &mut sources).await?;
     numbers::judge(&mut sources, &followers(repos).await?);
     let (leader, no_leader) = leader(&sources);
-    let tz =
-        super::studio::posts::zone_or_default(&repos.studio_posts().posting_settings().await?.tz);
-    let accounts = facts::growth(repos, super::studio::posts::local_day(tz, ctx.now)).await?;
+    let tz = social::posts::zone_or_default(&repos.studio_posts().posting_settings().await?.tz);
+    let accounts = facts::growth(repos, social::posts::local_day(tz, ctx.now)).await?;
     Ok(CompareOut {
         goal: g.goal,
         min_sample: g.min_sample,

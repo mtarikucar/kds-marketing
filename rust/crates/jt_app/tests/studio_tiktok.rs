@@ -5,6 +5,7 @@
 //! accepted, and nothing reaches TikTok before that; the post then goes out as chosen.
 #[path = "support/studio.rs"]
 mod support;
+use jt_app::usecases::social;
 use jt_app::{
     ctx::Ctx,
     error::ErrorCode,
@@ -17,13 +18,15 @@ use jt_app::{
         studio::*,
     },
     usecases::{
+        content::pieces::{PieceInput, piece_submit},
         jobs::Job,
-        studio::{
-            control::{ApprovalInput, approve},
-            measure::measure_due,
-            pieces::{PieceInput, piece_submit},
+        results::measure::measure_due,
+        social::{
             publish::publish_due,
             tiktok::{MetricsSource, TiktokPostInput, tiktok_metrics, tiktok_post, tiktok_posting},
+        },
+        studio::{
+            control::{ApprovalInput, approve},
             work,
         },
     },
@@ -91,9 +94,10 @@ async fn materials(
     let mut stored = vec![];
     for u in uploads {
         let mime = u.mime.clone();
-        let file = jt_app::usecases::studio::files::upload_bytes(&w.d, w.f.ws, FileId::new_v7(), u)
-            .await
-            .unwrap();
+        let file =
+            jt_app::usecases::materials::files::upload_bytes(&w.d, w.f.ws, FileId::new_v7(), u)
+                .await
+                .unwrap();
         stored.push((file, mime));
     }
     let mut r = w.uow.tenant(w.f.ws).await.unwrap();
@@ -1020,7 +1024,7 @@ async fn a_draft_goes_to_the_creators_tiktok_drafts_as_chosen() {
     t.w.d.clock = Arc::new(FixedClock(FIXED_NOW + Duration::minutes(1)));
     t.tt.push_resolve(Ok(Some(PublishResolution::Published(sent.clone()))));
     assert_eq!(
-        jt_app::usecases::studio::publish::recover_publications(&t.w.d, t.w.f.ws)
+        social::publish::recover_publications(&t.w.d, t.w.f.ws)
             .await
             .unwrap(),
         1
@@ -1119,7 +1123,7 @@ async fn posted(privacy: &str, first: PublishResolution) -> Tiktok {
 /// may see has none to wait for and settles at once.
 #[tokio::test]
 async fn a_public_post_waits_for_its_public_id_and_a_private_one_does_not() {
-    use jt_app::usecases::studio::publish::{PUBLIC_ID_WAIT, recover_publications};
+    use jt_app::usecases::social::publish::{PUBLIC_ID_WAIT, recover_publications};
     use jt_studio::PublishState;
 
     // Public, complete without an id: observed, not yet a publication.
@@ -1183,7 +1187,7 @@ async fn a_public_post_waits_for_its_public_id_and_a_private_one_does_not() {
 /// TikTok nothing.
 #[tokio::test]
 async fn a_webhook_settles_an_observed_post_at_once_as_the_recovery_job_would() {
-    use jt_app::usecases::studio::publish::{recover_publications, resolve_observed};
+    use jt_app::usecases::social::publish::{recover_publications, resolve_observed};
     use jt_studio::PublishState;
 
     let t = posted("SELF_ONLY", PublishResolution::Pending).await;
@@ -1234,7 +1238,7 @@ async fn a_webhook_settles_an_observed_post_at_once_as_the_recovery_job_would() 
 /// event processed, and the post's counters then read.
 #[tokio::test]
 async fn a_public_id_named_after_the_wait_upgrades_the_settled_post() {
-    use jt_app::usecases::studio::publish::{PUBLIC_ID_WAIT, recover_publications};
+    use jt_app::usecases::social::publish::{PUBLIC_ID_WAIT, recover_publications};
     use jt_app::usecases::webhook::{self, TiktokHookEffect, TiktokHookEvent};
     use jt_studio::{PublishOutcome as Evidence, PublishState};
 
@@ -1324,7 +1328,7 @@ async fn a_public_id_named_after_the_wait_upgrades_the_settled_post() {
 /// then stays unprocessed, for the agent).
 #[tokio::test]
 async fn a_settled_post_is_upgraded_only_by_a_public_id() {
-    use jt_app::usecases::studio::publish::{
+    use jt_app::usecases::social::publish::{
         PUBLIC_ID_WAIT, recover_publications, resolve_observed,
     };
     use jt_studio::PublishState;
@@ -1360,7 +1364,7 @@ async fn a_settled_post_is_upgraded_only_by_a_public_id() {
 /// manager releases that finding.
 #[tokio::test]
 async fn a_screen_title_naming_another_olay_holds_until_released() {
-    use jt_app::usecases::studio::materials::material_check_release;
+    use jt_app::usecases::materials::gate::material_check_release;
     let t = tiktok_world(vec![mp4(30)]).await;
     let other = jt_studio::Olay {
         place: Some("Moda Sahnesi".into()),

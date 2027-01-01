@@ -1,5 +1,5 @@
 //! `studio_upload_links`: agents' short-lived, single-use upload links
-//! (`usecases::studio::upload_links`), reached through the platform bundle: a link is found by
+//! (`usecases::materials::upload_links`), reached through the platform bundle: a link is found by
 //! its token's hash before its workspace is known.
 
 use jt_app::error::AppError;

@@ -5,7 +5,7 @@ use jt_app::{
         UnitOfWork,
         connectors::{PostMetrics, PublishReceipt},
     },
-    usecases::studio::{measure::measure_due, publish::publish_due},
+    usecases::{results::measure::measure_due, social::publish::publish_due},
 };
 use jt_connector::Provider;
 use jt_studio::SlotState;
@@ -63,7 +63,7 @@ async fn same_measurement_updates_learning_once() {
     assert_eq!(measure_due(&w.d, w.f.ws).await.unwrap(), 0);
     assert_eq!(w.uow.snapshot().studio.arms, before.arms);
     assert!(
-        !jt_app::usecases::studio::measure::record(&w.d, before.measurements[0].clone())
+        !jt_app::usecases::results::measure::record(&w.d, before.measurements[0].clone())
             .await
             .unwrap()
     );
@@ -243,7 +243,7 @@ async fn derived_confidence_retains_evidence_and_version() {
 }
 #[tokio::test]
 async fn judgment_is_separate_from_measured_result() {
-    use jt_app::usecases::studio::learning::*;
+    use jt_app::usecases::results::learning::*;
     let (mut w, c) = published().await;
     w.d.clock = Arc::new(FixedClock(FIXED_NOW + Duration::days(1)));
     metrics(&c, 20);
@@ -454,7 +454,7 @@ async fn shared_campaign_totals_never_credit_two_arms() {
 async fn measuring_has_its_lock_and_reweight_runs_on_monday() {
     use jt_app::usecases::{
         jobs::Job,
-        studio::learning::{reweight_week, week_start},
+        results::learning::{reweight_week, week_start},
     };
     let w = support::world().await;
     let start = week_start(FIXED_NOW).to_offset(time::UtcOffset::from_hms(3, 0, 0).unwrap());
@@ -558,7 +558,7 @@ async fn measured_status_drift_brakes_paid_lane_and_keeps_spend_evidence() {
 }
 #[tokio::test]
 async fn learned_range_filters_numbers_and_evidence_together() {
-    use jt_app::usecases::studio::learning::*;
+    use jt_app::usecases::results::learning::*;
     let (mut w, c) = published().await;
     w.d.clock = Arc::new(FixedClock(FIXED_NOW + Duration::days(1)));
     metrics(&c, 20);

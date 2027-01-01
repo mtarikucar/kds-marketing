@@ -10,7 +10,7 @@ use jt_app::{
     usecases::{
         Deps,
         inbox::{consumer, erasure},
-        studio::attribution::{AttributionQuery, attribution_for_ad},
+        results::attribution::{AttributionQuery, attribution_for_ad},
     },
 };
 use jt_capability::{
@@ -688,10 +688,7 @@ pub async fn group_change_during_account_read_discards_proof(uow: Arc<dyn UnitOf
 /// Offline cross-module acceptance: externally seeded set, binding and reserved budget,
 /// M2b-owned intake, read-only attribution and the shared Studio projection.
 pub async fn paid_smoke(uow: Arc<dyn UnitOfWork>) {
-    use jt_app::usecases::{
-        budget,
-        studio::{ads, views},
-    };
+    use jt_app::usecases::{ads::sets, budget, studio::views};
     let w = setup(uow.clone()).await;
     let mut r = uow.tenant(w.ctx.workspace_id).await.unwrap();
     let mut version = r
@@ -756,10 +753,10 @@ pub async fn paid_smoke(uow: Arc<dyn UnitOfWork>) {
         .unwrap();
     r.commit().await.unwrap();
     w.proof(Some("set_1"));
-    let binding = ads::adset_bind(
+    let binding = sets::adset_bind(
         &w.d,
         &w.ctx,
-        ads::BindAdSetInput {
+        sets::BindAdSetInput {
             hypothesis_id: w.binding.chain.hypothesis_id,
             arm_id: w.binding.chain.arm_id,
             capability_id: w.binding.capability_id,
@@ -771,17 +768,19 @@ pub async fn paid_smoke(uow: Arc<dyn UnitOfWork>) {
     .unwrap();
     w.proof(Some("set_1"));
     w.ads.push_set_daily_budget(Ok(()));
-    let input = ads::BudgetMoveInput {
+    let input = sets::BudgetMoveInput {
         binding_id: binding.id,
         daily_budget_minor: 20,
         currency: "TRY".into(),
         request_key: "smoke-move".into(),
     };
-    let movement = ads::budget_move(&w.d, &w.ctx, input.clone()).await.unwrap();
+    let movement = sets::budget_move(&w.d, &w.ctx, input.clone())
+        .await
+        .unwrap();
     assert_eq!(movement.outcome, jt_studio::BudgetMoveState::Succeeded);
     assert!(movement.move_.reservation_id.is_some());
     assert_eq!(
-        ads::budget_move(&w.d, &w.ctx, input).await.unwrap().move_,
+        sets::budget_move(&w.d, &w.ctx, input).await.unwrap().move_,
         movement.move_
     );
     // A new provider event arrives after the budget move. Only the M2b consumer may

@@ -2824,7 +2824,7 @@ async fn a_persons_approval_wakes_the_agent_that_schedules_waiting_versions() {
 /// and carried into the next version so the posts made for it keep their chain.
 #[tokio::test]
 async fn the_owners_request_is_never_listed_and_goes_on_into_the_next_version() {
-    use jt_app::usecases::studio::owner_request;
+    use jt_app::usecases::content::owner_request;
     let w = world().await;
     let v1 = approved(&w).await;
     let built_in = owner_request::id(w.ws);

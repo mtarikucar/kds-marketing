@@ -27,7 +27,8 @@ use crate::{
         content::posts::{first_line, platform_name},
         failure::publish_category,
         ledger_entry, modules,
-        studio::{measure::system_ctx, posts as post_rules, weekly_report},
+        results::measure::system_ctx,
+        social::{posts as post_rules, weekly_report},
     },
 };
 

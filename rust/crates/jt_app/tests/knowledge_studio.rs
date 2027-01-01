@@ -22,10 +22,7 @@ use jt_app::usecases::knowledge::rules::{GoalsInput, RulesInput, goals_save, rul
 use jt_app::usecases::studio::views::{StudioQuery, overview};
 use jt_app::usecases::studio::work::slot_get;
 use jt_app::usecases::wake::{self, SetWake, WakeKind};
-use jt_app::usecases::{
-    content, social,
-    studio::{projects, publish},
-};
+use jt_app::usecases::{content, content::projects, social, social::publish};
 use jt_capability::StoredStatus;
 use jt_connector::{Credential, ProbeResult, Provider};
 use jt_knowledge::CapInput;

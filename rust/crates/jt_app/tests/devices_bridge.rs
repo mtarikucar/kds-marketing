@@ -5,6 +5,7 @@
 //! device files; and its key reaches nothing else.
 mod support;
 
+use jt_app::usecases::materials;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration as StdDuration, Instant};
 
@@ -28,7 +29,7 @@ use jt_app::usecases::devices::{
     uploads::{UploadLimits, UploadTurns},
 };
 use jt_app::usecases::files::DEVICE_FILE_LIMIT;
-use jt_app::usecases::studio::files::IMAGE_LIMIT;
+use jt_app::usecases::materials::files::IMAGE_LIMIT;
 use jt_capability::{Capability, CapabilityId, Reach, StoredStatus};
 use jt_device_protocol::{
     CommandResult, LeasedCommand, Observation, Outcome, PHONE_RETIRED, PhoneReport, Platform,
@@ -1053,7 +1054,7 @@ async fn studio_cleanup_keeps_device_files() {
         )
         .await
         .unwrap();
-    jt_app::usecases::studio::files::cleanup_files(&w.deps, w.ws)
+    materials::files::cleanup_files(&w.deps, w.ws)
         .await
         .unwrap();
     assert!(store.read(w.ws, FileId(kept)).await.is_ok());

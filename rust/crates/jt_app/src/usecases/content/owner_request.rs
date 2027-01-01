@@ -15,7 +15,7 @@
 use crate::{
     error::AppError,
     ports::{TenantRepos, production_projects::ProductionProject},
-    usecases::studio::{chain::ORGANIC_KINDS, planner::stable_id},
+    usecases::{social::planner::stable_id, studio::chain::ORGANIC_KINDS},
 };
 use jt_capability::Capability;
 use jt_strategy::{

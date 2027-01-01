@@ -24,9 +24,9 @@ use crate::{
     },
     usecases::{
         Deps,
-        content::areas,
+        content::{areas, projects},
         hash_token,
-        studio::{files, library, projects},
+        materials::{files, library},
     },
 };
 

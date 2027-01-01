@@ -4,6 +4,7 @@
 //! retired past its grace, and the weekly summary names what happened.
 #[path = "support/studio.rs"]
 mod support;
+use jt_app::usecases::content;
 use jt_app::{
     error::ErrorCode,
     ports::{
@@ -13,10 +14,9 @@ use jt_app::{
         studio::SlotQuery,
     },
     usecases::{
-        studio::{
-            pieces::{PieceInput, piece_submit},
-            planner, posts, publish, work,
-        },
+        content::pieces::{PieceInput, piece_submit},
+        social::{planner, posts, publish},
+        studio::work,
         work as agent_work,
     },
 };
@@ -1519,7 +1519,7 @@ async fn a_composed_image_is_no_new_material_and_goes_through_a_post_request() {
     let before = requests(&w);
     assert_eq!(before.len(), 1, "the photo's request");
     let q = before[0].id;
-    let composed = jt_app::usecases::studio::render::post_render(
+    let composed = content::render::post_render(
         &w.d,
         &at(&w, minutes(40)),
         serde_json::from_value(

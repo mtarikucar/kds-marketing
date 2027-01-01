@@ -1,3 +1,4 @@
+use jt_app::usecases::materials;
 use jt_tenancy::Permission;
 #[test]
 fn content_tools_are_exact_strict_and_agent_work_scoped() {
@@ -135,7 +136,7 @@ async fn an_agent_files_a_persons_drop_and_reads_the_olay_through_the_tools() {
         agent_connection_id: Some(connection_id),
         ..person.clone()
     };
-    let file = jt_app::usecases::studio::files::file_upload(
+    let file = materials::files::file_upload(
         &deps,
         &person,
         serde_json::from_value(
@@ -146,7 +147,7 @@ async fn an_agent_files_a_persons_drop_and_reads_the_olay_through_the_tools() {
     )
     .await
     .unwrap();
-    let dropped = jt_app::usecases::studio::library::material_add(
+    let dropped = materials::library::material_add(
         &deps,
         &person,
         serde_json::from_value(

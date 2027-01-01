@@ -11,9 +11,9 @@ use time::{Duration, OffsetDateTime};
 use super::Deps;
 use super::auth::{Principal, ctx_for};
 use super::results::{facts, watch};
-use super::studio::posts as post_rules;
 use crate::ctx::Ctx;
 use crate::error::AppError;
+use crate::usecases::social::posts as post_rules;
 
 /// The workspace as its members (and their agents) see it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]

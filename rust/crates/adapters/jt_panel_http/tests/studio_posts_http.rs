@@ -3,6 +3,7 @@
 //! or materialized, the planned posts and the week's summary, and the posting policy an owner's
 //! in person (a rep's is `403`).
 
+use jt_app::usecases::social;
 use std::sync::Arc;
 
 use axum::http::{Method, StatusCode};
@@ -48,7 +49,7 @@ async fn a_package_answers_a_request_and_the_week_shows_its_posts() {
         )
         .await;
     assert_eq!(removed.status(), StatusCode::OK);
-    jt_app::usecases::studio::planner::plan(&p.deps, ws, now + Duration::minutes(31))
+    social::planner::plan(&p.deps, ws, now + Duration::minutes(31))
         .await
         .unwrap();
     let requests = ok_json(p.get("/api/studio/post-requests", &owner).await).await;

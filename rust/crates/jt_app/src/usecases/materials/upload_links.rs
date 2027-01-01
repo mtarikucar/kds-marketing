@@ -144,7 +144,9 @@ pub async fn file_upload_link(
     ctx: &Ctx,
     i: FileUploadLinkInput,
 ) -> Result<UploadLinkOut, AppError> {
-    ctx.require_any(super::permissions::for_use_case("studio.file_upload_link"))?;
+    ctx.require_any(crate::usecases::studio::permissions::for_use_case(
+        "studio.file_upload_link",
+    ))?;
     key(&i.request_key)?;
     let (_, type_max) = upload_rules(&i.mime)?;
     if !crate::usecases::files::filename_ok(&i.filename) {
@@ -152,7 +154,7 @@ pub async fn file_upload_link(
     }
     // An inactive workspace refuses first, as every Studio write does.
     let mut r = d.uow.tenant(ctx.workspace_id).await?;
-    super::chain::active(r.as_mut()).await?;
+    crate::usecases::studio::chain::active(r.as_mut()).await?;
     let Some(connection_id) = ctx.agent_connection_id else {
         return Err(AppError::forbidden_with(
             "an upload link is an agent's: ask for it over MCP",
@@ -276,7 +278,9 @@ pub async fn upload_link_put(
         .ok_or_else(|| AppError::internal("studio.file_upload is not in the catalog"))?;
     check_gate(use_case, status, gate, ws).await?;
     let ctx = ctx_for_agent(&principal, link.connection_id, now);
-    ctx.require_any(super::permissions::for_use_case("studio.file_upload"))?;
+    ctx.require_any(crate::usecases::studio::permissions::for_use_case(
+        "studio.file_upload",
+    ))?;
     let (send_only, type_max) = upload_rules(&link.mime)?;
     let max = type_max.min(LINK_LIMIT);
     if declared_len.is_some_and(|len| len > max) {
@@ -300,7 +304,7 @@ pub async fn upload_link_put(
     ));
     {
         let mut r = d.uow.tenant(ws).await?;
-        super::chain::active(r.as_mut()).await?;
+        crate::usecases::studio::chain::active(r.as_mut()).await?;
         if let Some(v) = r
             .studio()
             .request_replay("studio.file_upload", &link.request_key, &payload)

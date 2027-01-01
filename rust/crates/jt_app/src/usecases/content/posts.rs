@@ -11,6 +11,7 @@
 //! the last [`POST_WINDOW_DAYS`] days, open requests), then ordered, filtered and paged; the
 //! counts are over every row.
 use super::pipeline::{PostReads, STAGES, StageKey, StageState, VersionFact};
+use crate::usecases::social;
 use crate::{
     ctx::Ctx,
     error::AppError,
@@ -23,9 +24,13 @@ use crate::{
     },
     usecases::{
         Deps, copies,
-        social::schedule::{VersionAccounts, area_key, caption},
-        social::watch::{self, Change},
-        studio::{chain, control, library, materials, posts as studio_posts},
+        materials::{gate, library},
+        social::{
+            posts as studio_posts,
+            schedule::{VersionAccounts, area_key, caption},
+            watch::{self, Change},
+        },
+        studio::{chain, control},
         wake::{self, AgentReach, ReachState},
     },
 };
@@ -727,7 +732,7 @@ struct Facts {
     content_agent: AgentReach,
     social_agent: AgentReach,
     materials_agent: AgentReach,
-    lib: materials::Library,
+    lib: gate::Library,
     content_module: bool,
     /// By area, its edit document's id and how many of the person's changes are in conflict
     /// (design 2026-11-29 §4.4).
@@ -775,7 +780,7 @@ impl Facts {
                 edits.insert(project, (id, count));
             }
         }
-        let lib = materials::library(r, now).await?;
+        let lib = gate::library(r, now).await?;
         // The posts of the areas, whenever they were planned; those of no content in the window,
         // and the weekly slots of the window that have no post.
         let from = now - Duration::days(POST_WINDOW_DAYS);
@@ -902,7 +907,7 @@ impl Facts {
             let Some(s) = reads.slot(*id) else { continue };
             if s.state == SlotState::Ready && reads.attempts(s.id).is_empty() {
                 let s = s.clone();
-                if let Err(e) = materials::publish_check(r, &s, now.max(s.scheduled_at)).await {
+                if let Err(e) = gate::publish_check(r, &s, now.max(s.scheduled_at)).await {
                     if e.code == crate::error::ErrorCode::Internal {
                         return Err(e);
                     }
@@ -1442,7 +1447,7 @@ fn post_row(
         if waiting {
             // An unaudited refusal is answered with a draft, which needs the draft grant: without
             // it the account is reconnected first.
-            let drafts = account.is_some_and(crate::usecases::studio::tiktok::drafts_granted);
+            let drafts = account.is_some_and(social::tiktok::drafts_granted);
             waits.push(wait(
                 WaitCode::Failed,
                 slot.scheduled_at,
@@ -1535,7 +1540,7 @@ fn post_row(
                     created,
                     json!({"finding": codes.first()}),
                 ));
-                if materials::hold_next_action(findings) == "fix_piece_or_release"
+                if gate::hold_next_action(findings) == "fix_piece_or_release"
                     && v.person()
                     && v.decider
                 {
@@ -2282,7 +2287,7 @@ async fn cover(
         (None, None)
     };
     let small_url = match sign {
-        true => crate::usecases::studio::library::small_url(d, ctx, m)
+        true => crate::usecases::materials::library::small_url(d, ctx, m)
             .await
             .unwrap_or(None),
         false => None,

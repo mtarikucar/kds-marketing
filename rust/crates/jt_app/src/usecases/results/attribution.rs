@@ -1,5 +1,5 @@
 //! Read-only joins of immutable M2b acquisition evidence; never an intake or reward writer.
-use super::chain::{active, capability_access, same_account};
+use crate::usecases::studio::chain::{active, capability_access, same_account};
 use crate::{
     ctx::Ctx,
     error::AppError,

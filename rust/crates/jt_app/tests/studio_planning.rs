@@ -5,7 +5,8 @@ use jt_app::{
     ports::{UnitOfWork, studio::SlotQuery},
     usecases::{
         jobs::Job,
-        studio::{planner, trends, work},
+        social::{planner, trends},
+        studio::work,
     },
 };
 use jt_strategy::{HypothesisInput, LaneKind};

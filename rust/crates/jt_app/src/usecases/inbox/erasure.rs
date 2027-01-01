@@ -12,6 +12,7 @@
 //! **The module graph.** A record about the person (by their id, or their conversation's) keeps its
 //! ids, its numbers and what it was ([`FLOW_WORDS_KEPT`]); its title, its words and what its
 //! readers noted go.
+use crate::usecases::materials;
 use crate::{
     ctx::Ctx,
     error::AppError,
@@ -117,8 +118,7 @@ pub async fn erase(
     // The materials that show the person, and the olays naming them (spec 2026-11-03 §9.2), in
     // the same transaction; the materials' bytes go once it is committed (best effort:
     // `StudioFilesCleanup` deletes an erased material's file too).
-    let mut files =
-        crate::usecases::studio::library::erase_person(deps, r.as_mut(), ctx, person).await?;
+    let mut files = materials::library::erase_person(deps, r.as_mut(), ctx, person).await?;
     // The files the person sent or was sent, by email (spec 2026-10-30 §3.15) and on chat
     // channels (`media`): their rows lose their names and become `deleted` here; their bytes go
     // once this is committed (best effort: the store's daily sweep deletes a file no row keeps).
@@ -155,11 +155,11 @@ pub async fn erase(
             usage
                 .pieces
                 .iter()
-                .any(|(_, p)| crate::usecases::studio::files::uses(p, id))
+                .any(|(_, p)| materials::files::uses(p, id))
                 || usage
                     .attempts
                     .iter()
-                    .any(|a| crate::usecases::studio::files::uses(a.piece(), id))
+                    .any(|a| materials::files::uses(a.piece(), id))
         };
         for id in chat
             .uploads

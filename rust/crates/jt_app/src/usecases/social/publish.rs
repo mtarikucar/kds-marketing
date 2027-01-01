@@ -1,7 +1,8 @@
 //! System-only publication. Sending is durable before I/O. A post is sent again only after a
 //! passing failure that posted nothing (`PublishAttempt::retry_at`); one whose outcome is unknown
 //! is first looked for on its account (`settle_unknown`).
-use super::chain::{self, ExecutionInput, authorize_execution_at};
+use crate::usecases::studio::chain::{self, ExecutionInput, authorize_execution_at};
+use crate::usecases::{ads, materials, results};
 use crate::{
     error::AppError,
     ports::{
@@ -119,7 +120,7 @@ async fn request(
     let (ai_generated, alt_texts) = told_of(d, ws, media).await?;
     let (cover, trial) = reel_of(d, ws, media, &c.kind_key, format, slot).await?;
     let (media_urls, media_mimes, media) =
-        super::files::resolve_typed_media(d, ws, media, &c.kind_key).await?;
+        materials::files::resolve_typed_media(d, ws, media, &c.kind_key).await?;
     let out = match tiktok {
         // A draft names no privacy: it is chosen in TikTok.
         Some(post) => PublishRequest {
@@ -182,7 +183,7 @@ async fn beside(
     slot: jt_studio::SlotId,
     c: &Capability,
 ) -> Result<(jt_studio::PostExtras, PublishExtras), AppError> {
-    let version = match crate::usecases::social::schedule::area_of(r, slot).await? {
+    let version = match super::schedule::area_of(r, slot).await? {
         Some(area) => r.studio_projects().get_project(area).await?,
         None => None,
     }
@@ -231,7 +232,7 @@ async fn commented(
     let mut r = d.uow.tenant(ws).await?;
     r.ledger()
         .append(crate::usecases::ledger_entry(
-            &super::measure::system_ctx(ws, d.clock.now()),
+            &results::measure::system_ctx(ws, d.clock.now()),
             action,
             "studio_slot",
             slot,
@@ -295,7 +296,7 @@ async fn reel_of(
     };
     let (found, trial) = {
         let mut r = d.uow.tenant(ws).await?;
-        let trial = match crate::usecases::social::schedule::area_of(r.as_mut(), slot).await? {
+        let trial = match super::schedule::area_of(r.as_mut(), slot).await? {
             Some(area) => r
                 .studio_projects()
                 .get_project(area)
@@ -320,7 +321,7 @@ async fn reel_of(
     let cover = match found {
         Some(Cover::At(ms)) => Some(ReelCover::At(ms)),
         Some(Cover::Picture(_, file)) => {
-            match super::files::resolve_typed_media(
+            match materials::files::resolve_typed_media(
                 d,
                 ws,
                 &[MediaAsset::File { id: file }],
@@ -560,7 +561,7 @@ pub async fn publish_due(d: &Deps, ws: WorkspaceId) -> Result<u32, AppError> {
                 count += 1;
                 continue;
             }
-            let spend = match super::budget::reserve_metered(
+            let spend = match ads::budget::reserve_metered(
                 r.as_mut(),
                 &c,
                 Some(slot.chain.clone()),
@@ -599,7 +600,7 @@ pub async fn publish_due(d: &Deps, ws: WorkspaceId) -> Result<u32, AppError> {
         if let Some(spend) = spend {
             let mut r = d.uow.tenant(ws).await?;
             r.strategy().lock_execution_frame().await?;
-            super::budget::settle_metered(
+            ads::budget::settle_metered(
                 r.as_mut(),
                 spend,
                 result.as_ref().map(|_| None).map_err(|e| e.kind()),
@@ -779,7 +780,7 @@ async fn finish(
             .find(a.capability_id())
             .await?
             .map(|c| c.kind_key);
-        let area = crate::usecases::social::schedule::area_of(r.as_mut(), a.slot_id()).await?;
+        let area = super::schedule::area_of(r.as_mut(), a.slot_id()).await?;
         let opened_by = match area {
             Some(id) => r.studio_projects().get_project(id).await?,
             None => None,
@@ -1405,7 +1406,7 @@ pub async fn hold_ahead(d: &Deps, ws: WorkspaceId) -> Result<u32, AppError> {
             {
                 continue;
             }
-            let spend = match super::budget::reserve_metered(
+            let spend = match ads::budget::reserve_metered(
                 r.as_mut(),
                 &c,
                 Some(slot.chain.clone()),
@@ -1426,7 +1427,7 @@ pub async fn hold_ahead(d: &Deps, ws: WorkspaceId) -> Result<u32, AppError> {
         if let Some(spend) = spend {
             let mut r = d.uow.tenant(ws).await?;
             r.strategy().lock_execution_frame().await?;
-            super::budget::settle_metered(
+            ads::budget::settle_metered(
                 r.as_mut(),
                 spend,
                 result.as_ref().map(|_| None).map_err(|e| e.kind()),
@@ -1585,9 +1586,9 @@ pub(crate) async fn withdraw_held(
                     )
                     .await?;
                 }
-                crate::usecases::social::schedule::free_version_of(
+                super::schedule::free_version_of(
                     r.as_mut(),
-                    &super::measure::system_ctx(ws, now),
+                    &results::measure::system_ctx(ws, now),
                     slot,
                 )
                 .await?;

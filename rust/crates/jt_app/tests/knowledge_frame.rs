@@ -18,6 +18,7 @@ use jt_app::ports::UnitOfWork;
 use jt_app::ports::wake::WakeReason;
 use jt_app::usecases::agents::{self, ClientInfo};
 use jt_app::usecases::api_keys::{self, CreateKey};
+use jt_app::usecases::content::owner_request;
 use jt_app::usecases::jobs::{self, Job};
 use jt_app::usecases::knowledge::cards::{
     CardCreateInput, CardUpdateInput, card_create, card_update,
@@ -31,7 +32,6 @@ use jt_app::usecases::knowledge::proposals::proposal_accept;
 use jt_app::usecases::knowledge::rules::{self, GoalsInput, goals_save};
 use jt_app::usecases::knowledge::{seed, settle};
 use jt_app::usecases::strategy::{self, ApproveInput, ArchiveInput};
-use jt_app::usecases::studio::owner_request;
 use jt_app::usecases::wake::{self, SetWake, WakeKind};
 use jt_knowledge::frame::{
     BOOTSTRAP_TITLE, DerivePart, FrameCause, FrameParts, ProspectingInput, TopicInput,
@@ -1196,10 +1196,10 @@ async fn a_derivation_leaving_out_a_paid_topic_with_a_binding_keeps_it_and_does_
     // The ad set runs on a budget the owner moved, reserved under the frame in force.
     w.provider_status("PAUSED", 10);
     w.ads.push_set_daily_budget(Ok(()));
-    jt_app::usecases::studio::ads::budget_move(
+    jt_app::usecases::ads::sets::budget_move(
         &w.d,
         &w.ctx,
-        jt_app::usecases::studio::ads::BudgetMoveInput {
+        jt_app::usecases::ads::sets::BudgetMoveInput {
             binding_id: b.id,
             daily_budget_minor: 10,
             currency: "TRY".into(),
@@ -1224,7 +1224,7 @@ async fn a_derivation_leaving_out_a_paid_topic_with_a_binding_keeps_it_and_does_
     // The binding's next pass refreshes its reservation under the new frame (the topic is
     // still live there, with its paid cadence), and nothing brakes the paid lane.
     assert_eq!(
-        jt_app::usecases::studio::ads::recheck_periods(&w.d, w.f.ws)
+        jt_app::usecases::ads::sets::recheck_periods(&w.d, w.f.ws)
             .await
             .unwrap(),
         1,
@@ -1281,7 +1281,7 @@ async fn send(w: &studio_support::World, key: &str, units: u64) -> Result<(), St
         .await
         .unwrap()
         .unwrap();
-    jt_app::usecases::studio::budget::reserve_metered_for(
+    jt_app::usecases::ads::budget::reserve_metered_for(
         r.as_mut(),
         &cap,
         None,

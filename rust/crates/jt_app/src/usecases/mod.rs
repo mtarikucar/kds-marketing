@@ -40,6 +40,7 @@ pub mod intake;
 pub mod jobs;
 pub mod knowledge;
 pub mod ledger;
+pub mod materials;
 pub mod mcp_oauth;
 pub mod modules;
 pub mod order_work;

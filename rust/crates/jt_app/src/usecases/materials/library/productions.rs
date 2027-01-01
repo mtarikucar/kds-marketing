@@ -11,7 +11,7 @@ use crate::{
     },
     usecases::{
         Deps, hash_token, ledger_entry,
-        studio::files::{decode, encode, key},
+        materials::files::{decode, encode, key},
     },
 };
 use jt_ledger::Actor;

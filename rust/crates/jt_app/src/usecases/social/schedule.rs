@@ -13,21 +13,26 @@ use crate::{
     },
     usecases::{
         Deps, content,
-        copies::{self, ScopeInput},
-        flow, hash_token, ledger_entry, modules,
-        studio::{
-            chain,
-            files::{decode, encode, key},
-            materials, owner_request,
+        content::{
+            owner_request,
             pieces::{PieceContent, store_piece},
+            projects,
+        },
+        copies::{self, ScopeInput},
+        flow, hash_token, ledger_entry,
+        materials::{
+            files::{decode, encode, key},
+            gate,
+        },
+        modules,
+        social::{
             planner::stable_id,
             posts::{
                 Channel, PackageProposalInput, PostOut, ProposedPost, content_types, open_channels,
                 post_out, postable, posts_propose_locked, retire_post_of,
             },
-            projects,
-            work::gated,
         },
+        studio::{chain, work::gated},
         wake,
     },
 };
@@ -376,7 +381,7 @@ pub async fn version_schedule(
     // check finds in the piece is released on their word, or the publisher would hold the post.
     if let Some(release) = released
         && let Some(check) =
-            materials::material_check(r.as_mut(), slot.id, &piece, ctx.now.max(slot.scheduled_at))
+            gate::material_check(r.as_mut(), slot.id, &piece, ctx.now.max(slot.scheduled_at))
                 .await?
         && !check.findings.is_empty()
     {
@@ -569,7 +574,7 @@ pub(crate) async fn free_version_of(
         }
     }
     if freed {
-        crate::usecases::studio::projects::save(r, ctx, p, "social.version.released").await?;
+        content::projects::save(r, ctx, p, "social.version.released").await?;
     }
     Ok(())
 }

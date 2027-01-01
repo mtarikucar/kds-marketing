@@ -1,8 +1,6 @@
 //! Agent observations and append-only draft suggestions; neither changes arm selection.
-use super::{
-    planner::{stable_id, validation},
-    work::gated,
-};
+use super::planner::{stable_id, validation};
+use crate::usecases::studio::work::gated;
 use crate::{
     ctx::Ctx,
     error::AppError,

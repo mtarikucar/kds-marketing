@@ -26,7 +26,6 @@ use uuid::Uuid;
 
 use super::inbox::erasure::{self, EraseInput};
 use super::knowledge::notes::{self, NoteAddInput};
-use super::studio::posts as post_rules;
 use super::{Deps, invalid, ledger_entry, modules};
 use crate::ctx::Ctx;
 use crate::error::AppError;
@@ -34,6 +33,7 @@ use crate::ports::setup::{
     AccountCare, AccountOwner, Call, DataRequest, Intake, RequestKind, SetupState,
 };
 use crate::ports::{ApiKeyStatus, CapabilityFilter, GuideFacts, MemberOut, TenantRepos};
+use crate::usecases::social::posts as post_rules;
 
 pub mod handover;
 pub mod intake;

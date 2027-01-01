@@ -16,8 +16,10 @@ use jt_app::{
         production_projects::*,
     },
     usecases::{
-        content, jobs, social,
-        studio::{projects, publish},
+        content,
+        content::projects,
+        jobs, social,
+        social::publish,
         work::{self, WorkKind},
     },
 };
@@ -298,7 +300,7 @@ async fn a_post_is_followed_back_to_its_idea_and_its_picture() {
     use jt_app::usecases::{
         flow_pieces::{self, PiecesInput},
         ideas,
-        studio::library,
+        materials::library,
     };
     let (mut w, x) = social_world().await;
     let idea = ideas::propose(&w.d, &w.ctx, input(json!({"title":"Yeni sezon"})))
@@ -1615,10 +1617,9 @@ async fn a_finished_package_with_no_time_says_so_and_a_blocked_version_is_a_prob
 async fn a_persons_cancel_ends_one_version_keeps_the_others_and_archives_the_content_with_the_last()
 {
     use content::pipeline::StageKey;
-    use jt_app::usecases::studio::{
-        planner,
-        posts::posts_list,
-        work::{CancelSlotInput, slot_cancel, slot_get},
+    use jt_app::usecases::{
+        social::{planner, posts::posts_list},
+        studio::work::{CancelSlotInput, slot_cancel, slot_get},
     };
     let (w, _) = social_world().await;
     let m = material(&w, true).await;

@@ -27,6 +27,7 @@
 //! from an idea whose hook has no score or a lower one (`hook_score_missing`,
 //! `hook_score_below_minimum`). No rule is set until someone sets one.
 
+use crate::usecases::{content, social};
 use std::collections::BTreeMap;
 
 use jt_ledger::Actor;
@@ -414,7 +415,7 @@ async fn named_materials(
     let mut out = Vec::new();
     for id in ids {
         if !out.contains(&id) {
-            crate::usecases::studio::projects::material(r, id).await?;
+            content::projects::material(r, id).await?;
             out.push(id);
         }
     }
@@ -439,7 +440,7 @@ async fn fresh_for(
     format: Option<PostFormat>,
     idea: Option<IdeaId>,
 ) -> Result<(), AppError> {
-    if ids.is_empty() || crate::usecases::studio::library::person(ctx).is_some() {
+    if ids.is_empty() || crate::usecases::materials::library::person(ctx).is_some() {
         return Ok(());
     }
     let refuse = |reason: &str, message: &str, id: MaterialId, day: Option<Date>| {
@@ -561,10 +562,10 @@ async fn room_to_shoot(r: &mut dyn TenantRepos, ctx: &Ctx, idea: &Idea) -> Resul
     let (true, Some(day)) = (idea.awaits_shoot(), idea.day) else {
         return Ok(());
     };
-    if crate::usecases::studio::library::person(ctx).is_some() {
+    if crate::usecases::materials::library::person(ctx).is_some() {
         return Ok(());
     }
-    let monday = crate::usecases::studio::posts::monday(day);
+    let monday = social::posts::monday(day);
     let asked = r
         .ideas()
         .list_ideas()
@@ -573,8 +574,7 @@ async fn room_to_shoot(r: &mut dyn TenantRepos, ctx: &Ctx, idea: &Idea) -> Resul
         .filter(|o| {
             o.id != idea.id
                 && o.awaits_shoot()
-                && o.day
-                    .is_some_and(|d| crate::usecases::studio::posts::monday(d) == monday)
+                && o.day.is_some_and(|d| social::posts::monday(d) == monday)
         })
         .count();
     if asked < SHOOTS_PER_WEEK {
@@ -882,8 +882,7 @@ pub async fn plan(d: &Deps, ctx: &Ctx, i: PlanInput) -> Result<IdeaOut, AppError
         && let Some(mut p) = r.studio_projects().get_project(area).await?
     {
         p.hints.publish_day = day;
-        crate::usecases::studio::projects::save(r.as_mut(), ctx, p, "content.area.day_moved")
-            .await?;
+        content::projects::save(r.as_mut(), ctx, p, "content.area.day_moved").await?;
     }
     r.ledger()
         .append(ledger_entry(
@@ -1309,10 +1308,10 @@ pub async fn start(d: &Deps, ctx: &Ctx, i: StartInput) -> Result<IdeaOut, AppErr
         }
     }
     let brief = goal_of(&idea);
-    crate::usecases::studio::projects::project_create(
+    content::projects::project_create(
         d,
         ctx,
-        crate::usecases::studio::projects::ProjectCreateInput {
+        content::projects::ProjectCreateInput {
             request_key: format!("idea:{}", idea.id.0),
             title: Some(idea.title.chars().take(160).collect()),
             brief,

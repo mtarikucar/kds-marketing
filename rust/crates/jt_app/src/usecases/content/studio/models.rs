@@ -27,7 +27,7 @@ use crate::{
         },
         studio_runs::{MAX_COST_MINOR, currency_ok},
     },
-    usecases::{Deps, content::areas, ledger_entry, studio::library},
+    usecases::{Deps, content::areas, ledger_entry, materials::library},
 };
 
 use super::{EffectiveModel, ModelBy, READ_PERMISSIONS, refused};

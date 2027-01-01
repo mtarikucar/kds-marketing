@@ -43,8 +43,8 @@ use crate::error::{AppError, ErrorCode};
 use crate::ports::TenantRepos;
 use crate::ports::ads::CampaignScope;
 use crate::ports::studio::{SlotQuery, StrategyChange};
-use crate::usecases::studio::owner_request;
-use crate::usecases::studio::planner::stable_id;
+use crate::usecases::content::owner_request;
+use crate::usecases::social::planner::stable_id;
 use crate::usecases::{Deps, ledger_entry, research, wake};
 
 /// A topic of the frame in force, as an agent names it.

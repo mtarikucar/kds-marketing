@@ -17,6 +17,7 @@
 //! differs between platforms is what a plan carries ([`platform`]) and what the adapter sends;
 //! opening, planning, building, watching, stopping and the money are the same everywhere.
 pub mod book;
+pub mod budget;
 pub mod build;
 pub mod conversions;
 mod customer_list;
@@ -24,6 +25,7 @@ pub mod plan;
 pub mod platform;
 pub mod reach;
 pub mod report;
+pub mod sets;
 pub mod signs;
 pub mod test;
 pub mod watch;
@@ -33,8 +35,11 @@ use crate::{
     error::{AppError, ErrorCode},
     ports::{TenantRepos, ads::*},
     usecases::{
-        Deps, hash_token, ledger_entry,
-        studio::{chain, control::human_approver, files, library, projects},
+        Deps,
+        content::projects,
+        hash_token, ledger_entry,
+        materials::{files, library},
+        studio::{chain, control::human_approver},
     },
 };
 use jt_capability::{BudgetItem, Capability, CapabilityId, StoredStatus, Unit, period_window};

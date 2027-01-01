@@ -933,7 +933,7 @@ async fn a_human_brake_and_a_removed_module_do_not_mix() {
 #[tokio::test]
 async fn the_planner_plans_no_lane_whose_module_is_removed() {
     use jt_app::usecases::modules::{self, ADS, InstallInput, SOCIAL};
-    use jt_app::usecases::studio::planner;
+    use jt_app::usecases::social::planner;
     use time::macros::datetime;
     let now = datetime!(2026-10-25 21:00 UTC);
     let paid_slots = |w: &support::World| {

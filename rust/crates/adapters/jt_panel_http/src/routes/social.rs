@@ -12,9 +12,9 @@ use jt_app::{
             self,
             accounts::{AccountDetail, SocialAccount},
             plan::PostPlanInput,
+            posts::PostOut,
             schedule::{VersionScheduleInput, VersionScheduleOut, WaitingPackage},
         },
-        studio::posts::PostOut,
     },
 };
 use serde_json::{Value, json};

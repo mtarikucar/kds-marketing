@@ -1,3 +1,4 @@
+use jt_app::usecases::{ads, content, materials, results, social};
 use jt_app::{
     catalog::{CATALOG, GateMode, StatusExemption},
     error::ErrorCode,
@@ -471,56 +472,56 @@ async fn call_studio(
 ) -> Result<(), jt_app::error::AppError> {
     use jt_app::usecases::studio;
     match action {
-        "post_requests" => studio::posts::post_requests(
+        "post_requests" => social::posts::post_requests(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "posts_propose" => studio::posts::posts_propose(
+        "posts_propose" => social::posts::posts_propose(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "posts_list" => studio::posts::posts_list(
+        "posts_list" => social::posts::posts_list(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "weekly_summary" => studio::posts::weekly_summary(
+        "weekly_summary" => social::posts::weekly_summary(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "posting_policy_set" => studio::posts::posting_policy_set(
+        "posting_policy_set" => social::posts::posting_policy_set(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "project_schedule" => studio::project_schedule::project_schedule(
+        "project_schedule" => social::project_schedule::project_schedule(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "file_upload" => studio::files::file_upload(
+        "file_upload" => materials::files::file_upload(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "file_upload_link" => studio::upload_links::file_upload_link(
+        "file_upload_link" => materials::upload_links::file_upload_link(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
@@ -528,10 +529,10 @@ async fn call_studio(
         .await
         .map(|_| ()),
         // A person's raw stream: its request is read off the headers, its body is the file.
-        "file_stream" => studio::files::file_stream(
+        "file_stream" => materials::files::file_stream(
             d,
             ctx,
-            studio::files::FileStreamInput {
+            materials::files::FileStreamInput {
                 request_key: v["request_key"].as_str().unwrap_or("test").into(),
                 filename: v["filename"].as_str().unwrap_or("a.png").into(),
                 content_type: v["content_type"].as_str().map(str::to_owned),
@@ -543,7 +544,7 @@ async fn call_studio(
         .await
         .map(|_| ()),
         "file_stream_abort" => {
-            studio::files::file_stream_abort(d, ctx, v["request_key"].as_str().unwrap_or("test"))
+            materials::files::file_stream_abort(d, ctx, v["request_key"].as_str().unwrap_or("test"))
                 .await
                 .map(|_| ())
         }
@@ -562,21 +563,21 @@ async fn call_studio(
         )
         .await
         .map(|_| ()),
-        "adsets_list" => studio::ads::adsets_list(
+        "adsets_list" => ads::sets::adsets_list(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "adset_bind" => studio::ads::adset_bind(
+        "adset_bind" => ads::sets::adset_bind(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "budget_move" => studio::ads::budget_move(
+        "budget_move" => ads::sets::budget_move(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
@@ -597,70 +598,70 @@ async fn call_studio(
         )
         .await
         .map(|_| ()),
-        "material_check_release" => studio::materials::material_check_release(
+        "material_check_release" => materials::gate::material_check_release(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "project_list" => studio::projects::project_list(
+        "project_list" => content::projects::project_list(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "project_get" => studio::projects::project_get(
+        "project_get" => content::projects::project_get(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "project_create" => studio::projects::project_create(
+        "project_create" => content::projects::project_create(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "project_update" => studio::projects::project_update(
+        "project_update" => content::projects::project_update(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "project_materials" => studio::projects::project_materials(
+        "project_materials" => content::projects::project_materials(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "project_request" => studio::projects::project_request(
+        "project_request" => content::projects::project_request(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "project_request_update" => studio::projects::project_request_update(
+        "project_request_update" => content::projects::project_request_update(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "project_production" => studio::projects::project_production(
+        "project_production" => content::projects::project_production(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "project_publication" => studio::projects::project_publication(
+        "project_publication" => content::projects::project_publication(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
@@ -688,320 +689,322 @@ async fn call_studio(
         )
         .await
         .map(|_| ()),
-        "learned" => studio::learning::learned(
+        "learned" => results::learning::learned(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "judgment_record" => studio::learning::judgment_record(
+        "judgment_record" => results::learning::judgment_record(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "tiktok_posting" => studio::tiktok::tiktok_posting(
+        "tiktok_posting" => social::tiktok::tiktok_posting(
             d,
             ctx,
             serde_json::from_value(v["slot_id"].clone()).unwrap(),
         )
         .await
         .map(|_| ()),
-        "tiktok_metrics" => studio::tiktok::tiktok_metrics(
+        "tiktok_metrics" => social::tiktok::tiktok_metrics(
             d,
             ctx,
             serde_json::from_value(v["slot_id"].clone()).unwrap(),
         )
         .await
         .map(|_| ()),
-        "tiktok_post" => studio::tiktok::tiktok_post(
+        "tiktok_post" => social::tiktok::tiktok_post(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "piece_submit" => studio::pieces::piece_submit(
+        "piece_submit" => content::pieces::piece_submit(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "trend_record" => studio::trends::trend_record(
+        "trend_record" => social::trends::trend_record(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "hypothesis_propose" => studio::trends::hypothesis_propose(
+        "hypothesis_propose" => social::trends::hypothesis_propose(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "olays_list" => studio::library::olays_list(
+        "olays_list" => materials::library::olays_list(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "olay_get" => studio::library::olay_get(
+        "olay_get" => materials::library::olay_get(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "olay_create" => studio::library::olay_create(
+        "olay_create" => materials::library::olay_create(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "olay_update" => studio::library::olay_update(
+        "olay_update" => materials::library::olay_update(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "olay_confirm" => studio::library::olay_confirm(
+        "olay_confirm" => materials::library::olay_confirm(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "material_production_list" => studio::library::material_production_list(
+        "material_production_list" => materials::library::material_production_list(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "material_production_request" => studio::library::material_production_request(
+        "material_production_request" => materials::library::material_production_request(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "material_production_claim" => studio::library::material_production_claim(
+        "material_production_claim" => materials::library::material_production_claim(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "material_production_complete" => studio::library::material_production_complete(
+        "material_production_complete" => materials::library::material_production_complete(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "material_production_fail" => studio::library::material_production_fail(
+        "material_production_fail" => materials::library::material_production_fail(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "materials_list" => studio::library::materials_list(
+        "materials_list" => materials::library::materials_list(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "material_get" => studio::library::material_get(
+        "material_get" => materials::library::material_get(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "material_add" => studio::library::material_add(
+        "material_add" => materials::library::material_add(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "material_tag" => studio::library::material_tag(
+        "material_tag" => materials::library::material_tag(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "material_permission" => studio::library::material_permission(
+        "material_permission" => materials::library::material_permission(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "material_free" => studio::library::material_free(
+        "material_free" => materials::library::material_free(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "material_bind" => studio::library::material_bind(
+        "material_bind" => materials::library::material_bind(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "material_delete" => studio::library::material_delete(
+        "material_delete" => materials::library::material_delete(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "slot_materials" => studio::library::slot_materials(
+        "slot_materials" => materials::library::slot_materials(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "material_intelligence_get" => studio::library::material_intelligence_get(
+        "material_intelligence_get" => materials::library::material_intelligence_get(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "material_preview" => studio::library::material_preview(
+        "material_preview" => materials::library::material_preview(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "material_analysis_claim" => studio::library::material_analysis_claim(
+        "material_analysis_claim" => materials::library::material_analysis_claim(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "material_analysis_complete" => studio::library::material_analysis_complete(
+        "material_analysis_complete" => materials::library::material_analysis_complete(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "material_analysis_fail" => studio::library::material_analysis_fail(
+        "material_analysis_fail" => materials::library::material_analysis_fail(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "material_analysis_retry" => studio::library::material_analysis_retry(
+        "material_analysis_retry" => materials::library::material_analysis_retry(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "material_intelligence_update" => studio::library::material_intelligence_update(
+        "material_intelligence_update" => materials::library::material_intelligence_update(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "material_intelligence_list" => studio::library::material_intelligence_list(d, ctx)
+        "material_intelligence_list" => materials::library::material_intelligence_list(d, ctx)
             .await
             .map(|_| ()),
-        "shoot_list" => studio::library::shoot_list(
+        "shoot_list" => materials::library::shoot_list(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "shoot_request" => studio::library::shoot_request(
+        "shoot_request" => materials::library::shoot_request(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "shoot_resolve" => studio::library::shoot_resolve(
+        "shoot_resolve" => materials::library::shoot_resolve(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "material_rights" => studio::library::material_rights(
+        "material_rights" => materials::library::material_rights(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "shoot_plan" => studio::library::shoot_plan(
+        "shoot_plan" => materials::library::shoot_plan(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "shoot_link_get" => studio::shoot_page::shoot_link_get(d, ctx).await.map(|_| ()),
-        "shoot_link_open" => studio::shoot_page::shoot_link_open(d, ctx, Default::default())
+        "shoot_link_get" => materials::shoot_page::shoot_link_get(d, ctx)
             .await
             .map(|_| ()),
-        "shoot_link_close" => studio::shoot_page::shoot_link_close(d, ctx)
+        "shoot_link_open" => materials::shoot_page::shoot_link_open(d, ctx, Default::default())
             .await
             .map(|_| ()),
-        "calendar_list" => studio::library::calendar_list(
+        "shoot_link_close" => materials::shoot_page::shoot_link_close(d, ctx)
+            .await
+            .map(|_| ()),
+        "calendar_list" => materials::library::calendar_list(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "calendar_set" => studio::library::calendar_set(
+        "calendar_set" => materials::library::calendar_set(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "material_policy_set" => studio::library::material_policy_set(
+        "material_policy_set" => materials::library::material_policy_set(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "post_templates" => studio::render::post_templates(d, ctx).await.map(|_| ()),
-        "brand_get" => studio::render::brand_get(d, ctx).await.map(|_| ()),
-        "post_render" => studio::render::post_render(
+        "post_templates" => content::render::post_templates(d, ctx).await.map(|_| ()),
+        "brand_get" => content::render::brand_get(d, ctx).await.map(|_| ()),
+        "post_render" => content::render::post_render(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
         )
         .await
         .map(|_| ()),
-        "brand_set" => studio::render::brand_set(
+        "brand_set" => content::render::brand_set(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
@@ -1246,7 +1249,7 @@ async fn overview_with_valid_window_accepts_each_control_permission() {
 async fn module_work_world() -> (support::World, jt_studio::BudgetMoveId) {
     use jt_app::{
         ports::material_productions::*,
-        usecases::studio::{library, projects},
+        usecases::{content::projects, materials::library},
     };
     use jt_testkit::fakes::FIXED_NOW;
     let w = support::world().await;

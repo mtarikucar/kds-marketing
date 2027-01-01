@@ -1,12 +1,15 @@
 //! Offline M3 acceptance: real services and scheduled jobs, scripted providers only.
 #[path = "support/studio_acceptance.rs"]
 mod scenarios;
+use jt_app::usecases::{content, materials};
 use jt_app::{
     ports::UnitOfWork,
     usecases::{
         jobs::Job,
+        results::measure,
+        social::{planner, posts, publish},
         strategy,
-        studio::{measure, planner, posts, publish, views},
+        studio::views,
     },
 };
 use jt_testkit::fakes::{FIXED_NOW, FixedClock, InMemoryUow};
@@ -96,7 +99,7 @@ pub async fn run_acceptance() {
     assert_eq!(approved.status, jt_strategy::VersionStatus::Approved);
     // The owner gives a material: a human makes an upload a material of a confirmed olay (spec
     // 2026-11-03 D1). Everything else follows from it.
-    let file = jt_app::usecases::studio::files::file_upload(
+    let file = materials::files::file_upload(
         &w.d,
         &w.ctx,
         serde_json::from_value(json!({
@@ -170,7 +173,7 @@ pub async fn run_acceptance() {
     w.f.slot = planned.clone();
     // From its preparation start the agent submits the piece, about the post's subject.
     ctx.now = package.posts[0].post.prep_start_at;
-    let input = jt_app::usecases::studio::pieces::PieceInput {
+    let input = content::pieces::PieceInput {
         slot_id: planned.id,
         expected_revision: 0,
         request_key: "piece".into(),
@@ -179,10 +182,10 @@ pub async fn run_acceptance() {
         adaptations: Default::default(),
         subject: None,
     };
-    jt_app::usecases::studio::pieces::piece_submit(&w.d, &ctx, input.clone())
+    content::pieces::piece_submit(&w.d, &ctx, input.clone())
         .await
         .unwrap();
-    jt_app::usecases::studio::pieces::piece_submit(&w.d, &ctx, input)
+    content::pieces::piece_submit(&w.d, &ctx, input)
         .await
         .unwrap();
     let published_at = planned.scheduled_at;

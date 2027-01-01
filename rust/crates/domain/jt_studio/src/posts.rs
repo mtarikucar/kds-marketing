@@ -137,11 +137,11 @@ pub struct PostingPolicy {
     /// How far ahead a post may be planned, in days (spec D27).
     pub horizon_days: u16,
     /// Whether the people who run the workspace get the weekly account of its posts by email
-    /// (`usecases::studio::weekly_report`). Written only once it is turned off.
+    /// (`usecases::social::weekly_report`). Written only once it is turned off.
     #[serde(skip_serializing_if = "is_on")]
     pub weekly_report: bool,
     /// How many days of a week an agent keeps a feed post planned on
-    /// (`usecases::studio::outlook`): 1 to 7. Written only once it is changed.
+    /// (`usecases::social::outlook`): 1 to 7. Written only once it is changed.
     #[serde(skip_serializing_if = "is_usual_rhythm")]
     pub post_days_per_week: u8,
     /// How many days of a week it keeps a story planned on, where an account takes stories: 0 (no

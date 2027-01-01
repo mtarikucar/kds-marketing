@@ -67,6 +67,7 @@
 //!
 //! No log line, ledger entry or error names a file, an address, a token or a media id: codes only.
 
+use crate::usecases::materials;
 use std::time::Duration as StdDuration;
 
 use base64::Engine as _;
@@ -381,10 +382,10 @@ fn webm(data: &[u8]) -> bool {
 
 /// The video type `data` is by its first bytes: QuickTime (an `ftyp` box whose major brand is
 /// `qt  `), 3GP (one whose major brand is a 3GPP one), MP4 (one the file store takes as an MP4:
-/// studio's own check, `studio::files::validate_head`), or WebM (an EBML header of the `webm`
+/// studio's own check, `materials::files::validate_head`), or WebM (an EBML header of the `webm`
 /// document type); `None` for anything else.
 pub fn video_type(data: &[u8]) -> Option<&'static str> {
-    use crate::usecases::studio::files::{QUICKTIME, validate_head};
+    use crate::usecases::materials::files::{QUICKTIME, validate_head};
     if webm(data) {
         return Some("video/webm");
     }
@@ -1443,14 +1444,14 @@ pub const MAX_FILES_PER_SEND: usize = 5;
 pub const MAX_MAIL_FILES_BYTES: u64 = 7 * 1024 * 1024;
 /// The most bytes of a PDF sent on any channel (WhatsApp's own limit is 100 MB, Instagram's and
 /// Messenger's 25 MB): the most studio's upload keeps of a PDF
-/// (`studio::files::PDF_LIMIT`), so nothing is promised that cannot be uploaded.
-pub const MAX_SENT_PDF_BYTES: u64 = crate::usecases::studio::files::PDF_LIMIT;
+/// (`materials::files::PDF_LIMIT`), so nothing is promised that cannot be uploaded.
+pub const MAX_SENT_PDF_BYTES: u64 = materials::files::PDF_LIMIT;
 /// The most bytes of an Office document or a plain text sent on any channel: the most the file
 /// store keeps of one (`usecases::files::SEND_DOCUMENT_LIMIT`).
 pub const MAX_SENT_OFFICE_BYTES: u64 = crate::usecases::files::SEND_DOCUMENT_LIMIT;
 /// The most bytes of a Messenger image: the most studio's upload keeps of an image
-/// (`studio::files::IMAGE_LIMIT`, under Messenger's 25 MB, unverified).
-pub const MAX_MESSENGER_IMAGE_BYTES: u64 = crate::usecases::studio::files::IMAGE_LIMIT;
+/// (`materials::files::IMAGE_LIMIT`, under Messenger's 25 MB, unverified).
+pub const MAX_MESSENGER_IMAGE_BYTES: u64 = materials::files::IMAGE_LIMIT;
 /// The most bytes of a photo Telegram fetches by its address (Telegram's limit, 5 MB).
 pub const MAX_TELEGRAM_PHOTO_BYTES: u64 = 5 * 1024 * 1024;
 /// The most bytes of any other file Telegram fetches by its address (Telegram's limit, 20 MB).
@@ -1929,7 +1930,7 @@ pub fn material_refusal(m: &jt_studio::Material, cx: &SendContext<'_>) -> Option
 }
 
 /// Why material `m` may not be sent at `at`, if it may not: [`material_refusal`], then the
-/// publication fence (`studio::library::blocked_derivatives`, `material_source_restricted`): a
+/// publication fence (`materials::library::blocked_derivatives`, `material_source_restricted`): a
 /// derivative whose source is restricted, erased or unfiled, whatever its own share says.
 async fn material_refused(
     r: &mut dyn TenantRepos,
@@ -1946,7 +1947,7 @@ async fn material_refused(
     if let Some(reason) = material_refusal(m, &cx) {
         return Ok(Some(reason));
     }
-    if crate::usecases::studio::library::blocked_derivatives(r)
+    if materials::library::blocked_derivatives(r)
         .await?
         .contains(&m.id)
     {

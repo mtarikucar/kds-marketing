@@ -8,11 +8,15 @@ use crate::{
     error::AppError,
     ports::production_projects::*,
     usecases::{
-        Deps, flow, hash_token, modules,
-        studio::{
+        Deps,
+        content::{owner_request, projects},
+        flow, hash_token,
+        materials::{
             files::{decode, encode, key},
-            library, owner_request, projects, work,
+            library,
         },
+        modules,
+        studio::work,
         wake,
     },
 };

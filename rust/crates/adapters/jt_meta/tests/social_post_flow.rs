@@ -13,8 +13,8 @@ mod support;
 use std::sync::Arc;
 
 use jt_app::ctx::Ctx;
-use jt_app::usecases::studio::{projects, publish};
 use jt_app::usecases::{Deps, content, social, work};
+use jt_app::usecases::{content::projects, social::publish};
 use jt_capability::CapabilityId;
 use jt_connector::Credential;
 use jt_testkit::fakes::{FIXED_NOW, FixedClock};

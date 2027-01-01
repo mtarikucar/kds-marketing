@@ -404,7 +404,7 @@ pub static CATALOG: &[UseCase] = &[
     twin("studio.shoot_request", Exempt, "jeeta_studio_shoot_request", ("POST", "/api/studio/shoot-requests"), Write),
     twin("studio.shoot_resolve", Exempt, "jeeta_studio_shoot_resolve", ("POST", "/api/studio/shoot-requests/{request_id}/resolve"), Write),
     twin("studio.shoot_plan", Exempt, "jeeta_studio_shoot_plan", ("POST", "/api/studio/shoot-plan"), Write),
-    // The shoot page (`usecases::studio::shoot_page`): a person opens its link; whoever holds the
+    // The shoot page (`usecases::materials::shoot_page`): a person opens its link; whoever holds the
     // link sees what is to be shot and sends it, with no account and no agent.
     panel_only("studio.shoot_link_get", Exempt, ("GET", "/api/studio/shoot-link"), Read),
     panel_only("studio.shoot_link_open", Exempt, ("POST", "/api/studio/shoot-link"), Write),

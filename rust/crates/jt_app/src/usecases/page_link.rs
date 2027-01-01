@@ -1,5 +1,5 @@
 //! The address of a page opened by its link alone, with no session: the shoot page
-//! (`studio::shoot_page`) and the plan page (`social::plan_page`).
+//! (`materials::shoot_page`) and the plan page (`social::plan_page`).
 //!
 //! A token is the workspace's id and a MAC of the link's nonce under the workspace's key for the
 //! page's purpose, each 32 hex digits: the same link is shown again though its address is stored

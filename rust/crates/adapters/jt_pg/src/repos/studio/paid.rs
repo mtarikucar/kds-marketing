@@ -1,5 +1,6 @@
 use super::*;
 use jt_app::ports::StrategyRepo;
+use jt_app::usecases::ads;
 #[async_trait]
 impl StudioBudgetRepo for PgTenantRepos {
     async fn list_reservations(
@@ -45,7 +46,7 @@ impl StudioBudgetRepo for PgTenantRepos {
             return Ok(saved);
         }
         let _ = frame;
-        let reservation = jt_app::usecases::studio::budget::validate_reservation(self, &r).await?;
+        let reservation = ads::budget::validate_reservation(self, &r).await?;
         sqlx::query("insert into studio_spend_reservations(workspace_id,id,data,capability_id,executed_version_id,evidence_key,at,amount_minor) values($1,$2,$3,$4,$5,$6,$7,$8)")
             .bind(self.workspace_id().0).bind(reservation.id.0).bind(encode(&reservation)?).bind(r.capability_id.0).bind(r.executed_version_id.0).bind(&r.evidence_key).bind(r.at).bind(r.amount_minor).execute(self.tx.conn()).await.map_err(|e|map_sqlx(e,"reserve Studio spend"))?;
         self.studio_receipt("spend.reserve", &r.evidence_key, &payload, &reservation)

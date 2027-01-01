@@ -4,7 +4,7 @@ import type { Subject } from './materials';
 
 // Olay-driven publishing of Growth Studio (spec 2026-11-03 §14): the post requests the planner's
 // triggers write for agents, the planned posts, the weekly summary and the posting policy. Shapes
-// are the serde forms of `jt_studio::{package, posts}` and `jt_app::usecases::studio::posts`;
+// are the serde forms of `jt_studio::{package, posts}` and `jt_app::usecases::social::posts`;
 // instants are RFC 3339, days `YYYY-MM-DD`.
 
 /** `jt_studio::PostFormat`, every variant, in its order. */

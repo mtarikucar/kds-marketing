@@ -43,10 +43,10 @@ use super::{Change, Locked, system};
 use crate::ctx::Ctx;
 use crate::error::AppError;
 use crate::ports::{CapabilityFilter, MAX_CONSULTATION_PAGE, TenantRepos};
+use crate::usecases::content::owner_request;
+use crate::usecases::social::planner::stable_id;
+use crate::usecases::social::posts::postable;
 use crate::usecases::studio::chain::ORGANIC_KINDS;
-use crate::usecases::studio::owner_request;
-use crate::usecases::studio::planner::stable_id;
-use crate::usecases::studio::posts::postable;
 use crate::usecases::{Deps, ledger_entry};
 
 /// Seeds the workspace's knowledge base when it has none (see the module docs); whether this call

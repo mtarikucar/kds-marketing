@@ -7,8 +7,8 @@ use std::collections::BTreeSet;
 use jt_archtest::{rust_sources_in, workspace_dir};
 use syn::visit::Visit;
 
-/// The use cases' files by the modules whose work they hold (the first match counts). The studio
-/// engine is one body of code under several modules; a file named nowhere here belongs to none.
+/// The use cases' files by the modules whose work they hold (the first match counts). The
+/// ground in `studio/` stands under several modules; a file named nowhere here belongs to none.
 const OWNERS: &[(&str, &[&str])] = &[
     ("prospects/", &["prospects"]),
     ("outreach/", &["outreach"]),
@@ -29,6 +29,7 @@ const OWNERS: &[(&str, &[&str])] = &[
     ("results.rs", &["results"]),
     ("strategy.rs", &["strategy"]),
     ("knowledge/", &["strategy"]),
+    ("materials/", &["materials"]),
     (
         "studio/",
         &["content", "materials", "ideas", "social", "ads", "results"],
@@ -47,6 +48,26 @@ const MAP: &[(&str, &str)] = &[
 
 /// The names a file may use besides its own, each with why. One nobody uses any more fails too.
 const ALLOWED: &[(&str, &str, &str)] = &[
+    (
+        "social/outlook.rs",
+        "content",
+        "the weeks ahead say at which step a post waits, from the idea to the calendar",
+    ),
+    (
+        "social/planner.rs",
+        "content",
+        "a request is opened only where an installed module can answer it",
+    ),
+    (
+        "social/planner.rs",
+        "materials",
+        "a request is opened only where an installed module can answer it",
+    ),
+    (
+        "social/planner.rs",
+        "ideas",
+        "a request is opened only where an installed module can answer it",
+    ),
     (
         "outreach/audience.rs",
         "another's",

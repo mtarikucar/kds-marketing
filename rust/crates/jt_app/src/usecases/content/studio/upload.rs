@@ -28,7 +28,7 @@ use crate::{
         studio_edits::EditRecord,
         studio_runs::{MAX_RUN_PAGE, RunActor, RunInputs, RunOutputs, RunRow, RunStatus},
     },
-    usecases::{Deps, studio::projects, wake},
+    usecases::{Deps, content::projects, wake},
 };
 
 use super::{Loaded, gates, nodes::Pipeline, refused};

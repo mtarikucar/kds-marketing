@@ -6,7 +6,7 @@ use jt_app::{
         connectors::{OwnPost, OwnPostKind, OwnPostsPage, PublishReceipt},
         studio::{ApprovalTarget, PublishOutcome},
     },
-    usecases::studio::{publish::*, work},
+    usecases::{social::publish::*, studio::work},
 };
 use jt_connector::{ConnectorError, Provider};
 use jt_studio::{PublishState, SlotState};
@@ -368,7 +368,7 @@ async fn metered_publication_requires_persisted_price() {
 }
 #[tokio::test]
 async fn full_request_uses_account_adaptation_and_stored_bytes() {
-    use jt_app::usecases::studio::pieces::{PieceInput, piece_submit};
+    use jt_app::usecases::content::pieces::{PieceInput, piece_submit};
     use jt_studio::{ChannelContent, MediaAsset};
     use std::collections::BTreeMap;
     let (mut w, c) = world().await;
@@ -425,7 +425,7 @@ async fn full_request_uses_account_adaptation_and_stored_bytes() {
 }
 #[test]
 fn media_delivery_per_kind() {
-    use jt_app::usecases::studio::files::MediaDelivery::{self, Bytes, SignedUrl};
+    use jt_app::usecases::materials::files::MediaDelivery::{self, Bytes, SignedUrl};
     for (kind, mime, expected) in [
         ("x", "image/png", Bytes),
         ("x", "video/mp4", Bytes),
@@ -1008,7 +1008,7 @@ async fn media_the_provider_could_not_fetch_is_its_own_failure() {
 /// either way; no other kind changes.
 #[test]
 fn tiktok_videos_are_pulled_only_behind_the_switch() {
-    use jt_app::usecases::studio::files::{
+    use jt_app::usecases::materials::files::{
         MediaDelivery::{self, Bytes, SignedUrl},
         PROVIDER_URL_LIFETIME, TIKTOK_PULL_WINDOW,
     };

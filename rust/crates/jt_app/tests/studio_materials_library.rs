@@ -12,7 +12,7 @@ use jt_app::{
     ports::UnitOfWork,
     usecases::{
         inbox::{erasure, people},
-        studio::{files, library},
+        materials::{files, library},
         work,
     },
 };

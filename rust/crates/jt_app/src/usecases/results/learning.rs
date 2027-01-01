@@ -83,7 +83,7 @@ pub async fn learned(d: &Deps, ctx: &Ctx, q: LearnedQuery) -> Result<LearnedOut,
         d,
         ctx,
         q,
-        super::permissions::for_use_case("studio.learned"),
+        crate::usecases::studio::permissions::for_use_case("studio.learned"),
     )
     .await
 }
@@ -103,7 +103,7 @@ pub(crate) async fn learned_for(
         ));
     }
     let mut r = d.uow.tenant(ctx.workspace_id).await?;
-    let frame = super::work::gated(r.as_mut(), ctx, permissions).await?;
+    let frame = crate::usecases::studio::work::gated(r.as_mut(), ctx, permissions).await?;
     let arms = r.studio().list_arms().await?;
     let rows: Vec<_> = r
         .studio()
@@ -340,7 +340,7 @@ pub async fn judgment_record(
     i.evidence_ids.dedup();
     let payload = serde_json::to_value(&i).map_err(|_| AppError::internal("judgment"))?;
     let mut r = d.uow.tenant(ctx.workspace_id).await?;
-    let frame = super::work::gated(
+    let frame = crate::usecases::studio::work::gated(
         r.as_mut(),
         ctx,
         crate::usecases::studio::permissions::for_use_case("studio.judgment_record"),
@@ -400,7 +400,7 @@ pub async fn reweight_week(
 ) -> Result<bool, AppError> {
     let mut r = d.uow.tenant(ws).await?;
     r.strategy().lock_execution_frame().await?;
-    super::chain::active(r.as_mut()).await?;
+    crate::usecases::studio::chain::active(r.as_mut()).await?;
     r.studio_control().lock_control().await?;
     let key = istanbul_week_start(now).to_string();
     let payload = json!({"week":key,"rule":LEARNING_RULE});

@@ -7,7 +7,7 @@ use acceptance::{publishing_world, world::World};
 use jt_app::{
     error::ErrorCode,
     ports::UnitOfWork,
-    usecases::{ideas, studio::projects},
+    usecases::{content::projects, ideas},
 };
 use jt_studio::IdeaStatus;
 use serde_json::{Value, json};

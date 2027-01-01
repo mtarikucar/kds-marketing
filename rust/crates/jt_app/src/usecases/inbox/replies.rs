@@ -4,6 +4,7 @@ use super::{
     record,
     templates::{self, Resolved, TemplateInput},
 };
+use crate::usecases::ads;
 use crate::{
     catalog::{self, GateMode},
     ctx::Ctx,
@@ -17,9 +18,9 @@ use crate::{
     },
     usecases::{
         Deps,
+        ads::budget::is_metered,
         connector::{adapter_public, open_credential},
         failure, required,
-        studio::budget::is_metered,
     },
 };
 use jt_capability::{Capability, EffectiveStatus, effective_status};
@@ -2100,7 +2101,7 @@ async fn claim(deps: &Deps, ctx: &Ctx, id: Uuid) -> Result<Claim, AppError> {
             return Ok(Claim::Done(output(&row)));
         }
     };
-    let spend = crate::usecases::studio::budget::reserve_metered_for(
+    let spend = ads::budget::reserve_metered_for(
         r.as_mut(),
         &cap,
         None,
@@ -2706,7 +2707,7 @@ async fn record_result_with(
         .find_reservation(&format!("outbox:{id}"))
         .await?
     {
-        crate::usecases::studio::budget::settle_metered(
+        ads::budget::settle_metered(
             r,
             spend,
             result

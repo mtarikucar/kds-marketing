@@ -25,9 +25,11 @@ The last 500 agent calls of one busy workspace, 31 December 2026, 08:02 to 21:28
 
 ## Size
 
-Lines of use case code, 31 December 2026: Inbox 35,500 (one file of 8,000), the engine Studio, Calendar,
-Ads, Materials, Past results and Ideas share 25,900, Knowledge base 7,800, Calls 7,200, Outreach 5,800,
-Prospects 3,800, Sales 1,600, Design 1,300.
+Lines of use case code, 1 January 2027: Inbox 36,500 (one file of 8,000), Studio 19,900, Calendar 12,900,
+Ads 10,200, Materials 8,700, Knowledge base 7,800, Past results 7,400, Calls 7,200, Outreach 5,800, Ideas
+4,300, Prospects 4,700, Sales 1,900, Design 1,300. The ground they all stand on (the strategy chain, the
+brake, permissions) is 2,900. Where one module uses another's code, and the files over 2,000 lines, are two
+lists in `rust/crates/jt_archtest/tests/module_links.rs` that may only get shorter.
 
 ## Not measured
 

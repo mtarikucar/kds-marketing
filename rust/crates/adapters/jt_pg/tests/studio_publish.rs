@@ -298,7 +298,7 @@ async fn wait_for_lock(db: &TestDb, query: &str) {
 
 #[tokio::test]
 async fn publish_and_plan_never_deadlock() {
-    use jt_app::usecases::studio::{planner::plan, publish::publish_due};
+    use jt_app::usecases::social::{planner::plan, publish::publish_due};
     use jt_testkit::fakes::{ScriptedConnector, ScriptedRegistry};
     use std::sync::Arc;
     let (db, uow, f, mut d, _, _) = fence_fixture().await;

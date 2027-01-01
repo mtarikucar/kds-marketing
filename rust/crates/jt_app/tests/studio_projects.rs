@@ -7,7 +7,10 @@ use jt_app::{
     ctx::Ctx,
     error::ErrorCode,
     ports::{material_productions::ProductionStatus, production_projects::ProductionProject},
-    usecases::studio::{files, library, projects},
+    usecases::{
+        content::projects,
+        materials::{files, library},
+    },
 };
 use jt_ledger::Actor;
 use jt_studio::Material;

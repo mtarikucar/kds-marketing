@@ -522,7 +522,7 @@ pub async fn material_preview_image(
 }
 
 /// `file`'s picture as an agent sees it in an answer; `None` for a video or a larger file.
-pub(in crate::usecases::studio) async fn shown_image(
+pub(crate) async fn shown_image(
     d: &Deps,
     ctx: &Ctx,
     file: &StoredFile,

@@ -34,10 +34,10 @@ use crate::ctx::Ctx;
 use crate::error::AppError;
 use crate::ports::{CapabilityFilter, TenantRepos};
 use crate::usecases::Deps;
+use crate::usecases::ads::budget::is_metered;
+use crate::usecases::content::owner_request;
+use crate::usecases::social::posts::postable;
 use crate::usecases::strategy::{StrategyOut, VersionOut};
-use crate::usecases::studio::budget::is_metered;
-use crate::usecases::studio::owner_request;
-use crate::usecases::studio::posts::postable;
 use crate::usecases::wake::{self, AgentReach};
 
 /// How long a file's link in a read stays usable.
