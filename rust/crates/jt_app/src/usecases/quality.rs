@@ -281,7 +281,9 @@ const QUESTIONS: &[Question] = &[
         but: &[
             (
                 &[INBOX],
-                missing("About 36 thousand lines, 8 thousand of them in one file."),
+                partly(
+                    "Its code is its own and no file of its use cases is over 2 thousand lines, but they are about 37 thousand lines.",
+                ),
             ),
             (
                 &[CONTENT],

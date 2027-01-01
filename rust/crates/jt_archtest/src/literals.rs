@@ -68,10 +68,11 @@ pub fn sql_literals_in(crate_dir: &Path) -> Vec<SqlLiteral> {
 }
 
 /// Every string literal of the `.rs` files under `crate_dir/src` that ships, as path, line and
-/// text: a file's literals before its first `#[cfg(test)] mod`.
+/// text: a file's literals before its first `#[cfg(test)] mod`, and none of a `tests.rs`.
 pub fn shipped_literals_in(crate_dir: &Path) -> Vec<(PathBuf, usize, String)> {
     rust_sources_in(crate_dir)
         .into_iter()
+        .filter(|(path, _)| !path.ends_with("tests.rs"))
         .flat_map(|(path, source)| {
             let end = ["#[cfg(test)]\nmod ", "#[cfg(test)]\npub(crate) mod "]
                 .iter()

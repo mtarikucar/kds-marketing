@@ -1398,12 +1398,12 @@ fn all_connector_write_sites_have_reservation_paths() {
             "set_daily_budget".into(),
         ),
         (
-            "crates/jt_app/src/usecases/inbox/replies.rs".into(),
+            "crates/jt_app/src/usecases/inbox/replies/dispatch.rs".into(),
             "send_step".into(),
             "send".into(),
         ),
         (
-            "crates/jt_app/src/usecases/inbox/replies.rs".into(),
+            "crates/jt_app/src/usecases/inbox/replies/dispatch.rs".into(),
             "send_step".into(),
             "send_text".into(),
         ),
@@ -1484,9 +1484,9 @@ fn all_connector_write_sites_have_reservation_paths() {
             "reconcile_one",
             "reserve_connector_spend",
         ),
-        ("inbox/replies.rs", "send_step", "claim"),
+        ("inbox/replies/dispatch.rs", "send_step", "claim"),
         // The inbox names the module that spends (a campaign's step, else the inbox).
-        ("inbox/replies.rs", "claim", "reserve_metered_for"),
+        ("inbox/replies/dispatch.rs", "claim", "reserve_metered_for"),
         ("inbox/notices.rs", "queue_in", "count_since"),
         ("inbox/autoreply/orders.rs", "decide", "orders_since"),
         ("inbox/autoreply/orders.rs", "decide", "order_insert"),

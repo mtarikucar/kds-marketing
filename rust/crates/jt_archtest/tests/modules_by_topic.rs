@@ -94,7 +94,7 @@ const ALLOWED: &[(&str, &str, &str)] = &[
         "a line from the calendar taken off before the inbox received comments itself stays off",
     ),
     (
-        "inbox/replies.rs",
+        "inbox/replies/outcome.rs",
         "outreach",
         "a campaign's message goes out by the inbox's own way and is written as outreach's",
     ),

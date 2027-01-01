@@ -5,7 +5,7 @@ the Claude API, within what the workspace owner set in Kurallar and what the kno
 standard is asked of the owner, and the conversation stays the agent's. This reverses the "no AI inside Jeeta" rule for inbox replies only
 (spec `docs/superpowers/specs/2026-10-22-jeeta-rust-yeniden-yazim-design.md`, addendum C).
 
-Code: `rust/crates/jt_app/src/usecases/inbox/autoreply.rs` (the use case), `rust/crates/domain/
+Code: `rust/crates/jt_app/src/usecases/inbox/autoreply.rs` and its folder (the use case), `rust/crates/domain/
 jt_inbox/src/autoreply.rs` (the server's rules), `rust/crates/adapters/jt_claude` (the API
 adapter), migrations `0047_inbox_auto_reply`, `0048_inbox_person_latest` (an index for the
 person's-hold lookup), `0049_owner_notices` (the owner's email notices) and
