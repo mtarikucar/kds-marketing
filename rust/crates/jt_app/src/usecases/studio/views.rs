@@ -415,7 +415,7 @@ pub async fn ledger(
             }
             let mut entry = e.redacted();
             redact_transport(&mut entry.payload);
-            entries.push(LedgerEntryOut { id: row.id, entry });
+            entries.push(LedgerEntryOut::new(row.id, entry));
             if entries.len() == q.limit as usize {
                 return Ok(StudioLedgerPage {
                     entries,

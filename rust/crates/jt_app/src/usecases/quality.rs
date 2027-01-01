@@ -432,8 +432,9 @@ const QUESTIONS: &[Question] = &[
     Question {
         id: "auditability",
         asks: "Does the record say which module did the work?",
-        base: partly(
-            "The ledger names who did each step, and the module when an agent did it; a person's step does not name it.",
+        base: met(
+            "Every line of the ledger names the module whose work it was and who did it: a person, an agent or Jeeta.",
+            "rust/crates/jt_app/tests/ledger.rs#every_line_names_the_module_whoever_did_it",
         ),
         but: &[],
         made: made(
