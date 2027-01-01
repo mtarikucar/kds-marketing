@@ -195,6 +195,9 @@ impl TenantRepos for SpyTenant {
     fn showcase(&mut self) -> &mut dyn jt_app::ports::showcase::ShowcaseRepo {
         self.inner.showcase()
     }
+    fn snapshots(&mut self) -> &mut dyn jt_app::ports::snapshots::SnapshotRepo {
+        self.inner.snapshots()
+    }
     fn board(&mut self) -> &mut dyn jt_app::ports::board::BoardRepo {
         self.inner.board()
     }

@@ -59,6 +59,7 @@ mod sales;
 mod services;
 mod sessions;
 pub(crate) mod showcase;
+mod snapshots;
 mod strategy;
 pub(crate) mod upload_links;
 mod users;

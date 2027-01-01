@@ -44,6 +44,9 @@ pub const DESIGN: &str = "design";
 /// The sales and order module (`usecases::sales`): what happens after a sale, through the
 /// workspace's own stages. A workspace installs it itself, like the design module.
 pub const SALES: &str = "sales";
+pub const CALLS: &str = "calls";
+pub const OUTREACH: &str = "outreach";
+pub const PROSPECTS: &str = "prospects";
 /// The modules a registry older than the materials library had it with: such a registry gets it
 /// (and what came later beside it) when it is read. An installation brings nothing with it: every
 /// module works alone (owner 2026-12-22).

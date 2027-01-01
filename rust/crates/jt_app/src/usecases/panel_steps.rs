@@ -166,6 +166,8 @@ pub static STEPS: &[Step] = &[
     read("design.file", "A design's file.", r#"{"file_id":"<file_id>"}"#),
     free("flow.canvas_set", "Where the map draws each module.", r#"{"canvas":{}}"#),
     read("flow.module_seat", "Who sits in a module and what its work is.", r#"{"module_id":"content"}"#),
+    person("modules.records_read", "Read out what a module holds here, page by page, as it stands now: without table its tables with how many rows each has; with one a page of its rows (limit at most 1000), and next is the after of the next page. People and messages are in it. Works for Jeeta's own modules, those the business wrote and those from the store.", r#"{"module_id":"design","table":"designs","after":0,"limit":100}"#),
+    person("modules.put_back", "Put a module back to what a snapshot of it holds. First read jeeta_modules_snapshot_check and show the person how many records come back, go back and are left. Nothing is deleted, sent or posted; the answer's undo is the snapshot that changes the changed records back (null: none changed); records that came back stay.", r#"{"snapshot_id":"<snapshot_id>"}"#),
     free("modules.guide_close", "Close a module's first steps, or open them again.", r#"{"module_id":"content","closed":true}"#),
 
     // Accounts, agents, the workspace itself.

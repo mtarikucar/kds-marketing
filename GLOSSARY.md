@@ -134,6 +134,11 @@ Aynı çalışma alanında bir kez daha duran **Modül**: kendi adı, hesapları
 yalnız birinde durur; gönderi, planı ve sayıları hesabını izler. Şimdilik yalnız **Takvim** birden çok kurulur.
 _Avoid_: marka, kopya çalışma alanı
 
+**Kayıt görüntüsü** (`snapshot`):
+Bir yerleşik **Modülün**, geri konabilen kayıtlarının bir andaki hâli. Her gün ve istenince alınır, 30 gün durur. Geri
+koymak eksik kaydı ekler, değişeni eski hâline çevirir; hiçbir şey silmez, göndermez.
+_Avoid_: yedek (bütün veritabanınındır), paket
+
 **Sabitlenen modül** (`pinned module`):
 Menüde herkes için duran **Modül**. Kalanı "Tümü"nün içindedir; sabitlemek **Modülün** yaptığı işi değiştirmez.
 _Avoid_: favori, kısayol

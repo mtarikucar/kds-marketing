@@ -104,6 +104,8 @@ pub struct Intervals {
     /// Looks for what a workspace's people should know the same day, and mails it and the reports.
     pub results_watch: Duration,
     pub showcase_sales: Duration,
+    /// Keeps the modules that were not kept for a day; often, as a release starts the clock anew.
+    pub module_snapshots: Duration,
     pub knowledge_settle: Duration,
     /// The longest random delay before each job's first run.
     pub first_run_jitter: Duration,
@@ -171,6 +173,7 @@ impl Default for Intervals {
             community: MINUTE,
             results_watch: 30 * MINUTE,
             showcase_sales: 10 * MINUTE,
+            module_snapshots: HOUR,
             first_run_jitter: Duration::from_secs(30),
         }
     }
@@ -228,6 +231,7 @@ impl Intervals {
             Job::Community => self.community,
             Job::ResultsWatch => self.results_watch,
             Job::ShowcaseSales => self.showcase_sales,
+            Job::ModuleSnapshots => self.module_snapshots,
         }
     }
 }
@@ -603,6 +607,7 @@ mod tests {
             community: every,
             results_watch: every,
             showcase_sales: every,
+            module_snapshots: every,
             first_run_jitter: Duration::ZERO,
         }
     }

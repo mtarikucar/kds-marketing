@@ -32,7 +32,8 @@ use super::{Change, FrameWrite, conflict, editor, invalid, lock, moves, refused,
 use crate::ctx::Ctx;
 use crate::error::{AppError, ErrorCode};
 use crate::ports::TenantRepos;
-use crate::usecases::{Deps, nothing_to_change};
+use crate::usecases::records::Left;
+use crate::usecases::{Deps, acting_user, nothing_to_change};
 
 /// `strategy.card_create`'s input.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -256,6 +257,47 @@ pub async fn card_history(
         revisions,
         next_before,
     })
+}
+
+/// A card's row of a snapshot (`records::put_back`): its texts, its place and whether it is removed.
+#[derive(Deserialize)]
+struct Kept {
+    id: KnowledgeCardId,
+    title: String,
+    body: String,
+    position: u32,
+    #[serde(default, with = "time::serde::rfc3339::option")]
+    archived_at: Option<OffsetDateTime>,
+}
+
+/// Puts a card back to what `row` says, as an owner's edit does; the caller commits. Otherwise why
+/// it was left: it is no longer there, or there is no room for one more.
+pub(crate) async fn put_back(
+    deps: &Deps,
+    ctx: &Ctx,
+    r: &mut dyn TenantRepos,
+    row: &serde_json::Value,
+) -> Result<Option<Left>, AppError> {
+    let kept = Kept::deserialize(row).map_err(|_| AppError::internal("read a kept card"))?;
+    let person = acting_user(&ctx.actor)
+        .ok_or_else(|| AppError::forbidden("somebody has to put a card back"))?;
+    let mut kb = lock(r, FrameWrite::WithoutFrame).await?;
+    let Some(before) = r.knowledge().lock_card(kept.id).await? else {
+        return Ok(Some(Left::Refused));
+    };
+    let card = Card {
+        title: kept.title,
+        body: kept.body,
+        position: kept.position,
+        archived_at: kept.archived_at,
+        ..before.clone()
+    };
+    if card.is_live() && !before.is_live() && live(&r.knowledge().cards().await?) >= MAX_LIVE_CARDS
+    {
+        return Ok(Some(Left::NoRoom));
+    }
+    write(deps, ctx, r, &mut kb, &before, card, person).await?;
+    Ok(None)
 }
 
 /// Stores `card`, changed from `before` by `person`, at the next revision, records the change,

@@ -486,7 +486,10 @@ pub struct PageFrom {
     pub limit: u64,
 }
 
-/// A page of the records of a module from the store.
+/// In place of an offer: the modules a business wrote itself, which share their records.
+pub const OWN: &str = "own";
+
+/// A page of the records of a module a business wrote or took from the store.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Records {
     /// Every table, with how many rows it has.
@@ -552,7 +555,7 @@ pub trait OwnCode: Send + Sync {
     ) -> Result<Option<Moved>, AppError>;
     /// The offers whose records are kept here, in use or not.
     async fn with_records(&self, ws: WorkspaceId) -> Result<Vec<String>, AppError>;
-    /// A page of the records `offer` keeps here; the tables alone without `from`.
+    /// A page of the records `offer`, or [`OWN`], keeps here; the tables alone without `from`.
     async fn records(
         &self,
         ws: WorkspaceId,

@@ -10,6 +10,7 @@ use jt_app::usecases::auth::{self, RegisterInput};
 use jt_app::usecases::flow::{self, EmitInput, RecordsInput, RecordsView, Side, WireInput};
 use jt_app::usecases::modules::{self, Blueprint, InstallInput};
 use jt_app::usecases::own_code::{self, DecideInput, ProposalOut, ProposeInput};
+use jt_app::usecases::records;
 use jt_app::usecases::topics::{self, PortInput, TopicInput};
 use jt_app::usecases::{Deps, jobs};
 use jt_ledger::Actor;
@@ -265,6 +266,42 @@ async fn an_agent_brings_a_module_and_only_the_owner_lets_it_in() {
     );
     let out = own_code::list(&w.deps, &w.agent).await.unwrap();
     assert_eq!(out.closed, ["takip"]);
+}
+
+/// The records of a module the business wrote are read out as those of the store's are; a module
+/// of steps alone keeps none.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_module_of_the_business_keeps_is_read_out() {
+    let w = world("records").await;
+    let p = propose(&w, Some(CODE)).await;
+    own_code::decide(&w.deps, &w.owner, p.proposal.id, yes())
+        .await
+        .unwrap();
+    for name in ["bir", "iki"] {
+        run(&w, "ekle", json!({ "ad": name })).await.unwrap();
+    }
+    let read = async |module: &str, input: Value| {
+        let input = serde_json::from_value(input).unwrap();
+        records::read(&w.deps, &w.owner, module, input).await
+    };
+    let tables = read("takip", json!({})).await.unwrap().tables;
+    let kept = tables.iter().find(|t| t.name == "takip_is").unwrap();
+    assert_eq!(kept.rows, 2);
+    let page = json!({ "table": "takip_is", "limit": 1 });
+    let first = read("takip", page).await.unwrap();
+    assert_eq!(first.rows[0]["ad"], "bir");
+    let page = json!({ "table": "takip_is", "after": first.next.unwrap() });
+    let rest = read("takip", page).await.unwrap();
+    assert_eq!(
+        (rest.rows[0]["ad"].clone(), rest.next),
+        (json!("iki"), None)
+    );
+
+    let none = read("trend-watch", json!({})).await.unwrap_err();
+    assert_eq!(reason(&none), "no_records");
+    assert!(none.message.contains("jeeta_flow_records"));
+    let agents = records::read(&w.deps, &w.agent, "takip", Default::default()).await;
+    assert_eq!(reason(&agents.unwrap_err()), "human_required");
 }
 
 #[tokio::test(flavor = "multi_thread")]

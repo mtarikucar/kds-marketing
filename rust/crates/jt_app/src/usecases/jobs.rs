@@ -173,11 +173,13 @@ pub enum Job {
     /// Moves the showcase's paid modules on: trials that are over, modules not in place yet, the
     /// sellers' shares (`showcase_sales::tick`).
     ShowcaseSales,
+    /// Keeps every module's records as they stood each day (`records::nightly`).
+    ModuleSnapshots,
 }
 
 impl Job {
     /// Every job.
-    pub const ALL: [Job; 48] = [
+    pub const ALL: [Job; 49] = [
         Job::RefreshTokens,
         Job::RefreshTenantHosts,
         Job::ProbeAll,
@@ -226,6 +228,7 @@ impl Job {
         Job::Community,
         Job::ResultsWatch,
         Job::ShowcaseSales,
+        Job::ModuleSnapshots,
     ];
 
     /// The module whose work the job does, if it does one's (owner 2026-12-18, one rule for
@@ -286,6 +289,7 @@ impl Job {
             | Job::TiktokDmPoll
             | Job::FlowRun
             | Job::OwnCode
+            | Job::ModuleSnapshots
             | Job::ShowcaseSales => None,
         }
     }
@@ -307,6 +311,7 @@ impl Job {
             | Job::ProbeAll
             | Job::FlowRun
             | Job::OwnCode
+            | Job::ModuleSnapshots
             | Job::StudioFilesCleanup
             | Job::RefreshTokens => 45 * MINUTE,
             Job::RefreshTenantHosts
@@ -402,6 +407,7 @@ impl Job {
             | Job::OwnerNotices
             | Job::FlowRun
             | Job::ShowcaseSales
+            | Job::ModuleSnapshots
             | Job::ResearchPlan
             | Job::OutreachDispatch
             | Job::LeadDistribution
@@ -464,6 +470,7 @@ impl Job {
             Job::Community => "community",
             Job::ResultsWatch => "results_watch",
             Job::ShowcaseSales => "showcase_sales",
+            Job::ModuleSnapshots => "module_snapshots",
         }
     }
 
@@ -523,6 +530,7 @@ impl Job {
             Job::Community => run_community(deps, now).await,
             Job::ResultsWatch => run_results_watch(deps, now).await,
             Job::ShowcaseSales => run_showcase_sales(deps, now).await,
+            Job::ModuleSnapshots => run_module_snapshots(deps, now).await,
         }
     }
 }
@@ -1853,6 +1861,38 @@ pub async fn run_showcase_sales(deps: &Deps, now: OffsetDateTime) -> JobReport {
                 code = e.code.as_str(),
                 "the showcase's sales could not be read"
             );
+        }
+    }
+    finish(job, report)
+}
+
+/// Keeps, in every active workspace, each module as it stood that day, and deletes the snapshots
+/// whose time is over ([`super::records::nightly`]). `touched` counts both, `changed` the snapshots
+/// taken.
+pub async fn run_module_snapshots(deps: &Deps, now: OffsetDateTime) -> JobReport {
+    let job = Job::ModuleSnapshots;
+    let mut report = JobReport::default();
+    for ws in workspaces(deps, job, ACTIVE, &mut report).await {
+        let ctx = system_ctx(job, ws, now);
+        match super::records::nightly(deps, &ctx).await {
+            Ok(night) => {
+                report.touched += night.taken + night.over;
+                report.changed += night.taken;
+                for (module, e) in night.failed {
+                    report.failed += 1;
+                    tracing::warn!(
+                        job = job.name(),
+                        module,
+                        workspace_id = %ws,
+                        code = e.code.as_str(),
+                        "a module could not be kept as it stands"
+                    );
+                }
+            }
+            Err(e) => {
+                report.failed += 1;
+                step_failed(job, ws, None, &Failure::App(e));
+            }
         }
     }
     finish(job, report)

@@ -14,11 +14,12 @@ use jt_app::usecases::Deps;
 use jt_app::usecases::api_keys::{self, CreateKey};
 use jt_app::usecases::capabilities::UowChannelCatalog;
 use jt_app::usecases::panel_steps::{STEPS, sum_of};
+use jt_app::usecases::records::TABLES;
 use jt_app::usecases::strategy::NoopArchivedHook;
 use jt_ledger::Actor;
 use jt_mcp::McpState;
 use jt_panel_http::{AppState, InProcess};
-use jt_pg::{PgStrategyGate, PgUnitOfWork};
+use jt_pg::{PgStrategyGate, PgUnitOfWork, TenantTx};
 use jt_tenancy::{Permission, SystemRole, UserId, WorkspaceId};
 use jt_testkit::TestDb;
 use jt_testkit::fakes::{
@@ -286,6 +287,76 @@ async fn ledger(agent: &Agent, action: &str) -> Vec<Value> {
         .unwrap();
     let rows = page["entries"].as_array().expect("entries").clone();
     rows.into_iter().map(|r| r["entry"].clone()).collect()
+}
+
+/// A module goes back to an earlier state from the agent's hand alone: kept, spoiled, looked at, put
+/// back on the person's word with what was lost, no other module touched, and the change taken back
+/// the same way.
+#[tokio::test]
+async fn an_agent_puts_a_module_back_on_its_persons_word() {
+    let db = TestDb::new().await;
+    let (ws, user) = db.seed_workspace("alpha").await;
+    let deps = deps(&db);
+    let agent = Agent::new(&app(&db, &deps), &deps, ws, user, SystemRole::Owner, &[]).await;
+    let name = |label: &str| json!({ "key": "price", "label": label, "active": true });
+    let set = "jeeta_inbox_lost_reasons_set";
+    let label = async || {
+        let all = agent.call("jeeta_inbox_lost_reasons_list", json!({})).await;
+        let all = all.unwrap();
+        let found = all.as_array().expect("reasons").iter();
+        let mut found = found.filter(|r| r["key"] == "price");
+        found.next().expect("the reason")["label"].clone()
+    };
+    agent.call(set, name("Too dear")).await.unwrap();
+    let silent = json!({ "key": "went_silent", "label": "Went silent", "active": true });
+    agent.call(set, silent).await.unwrap();
+
+    let take = json!({ "module_id": "inbox" });
+    let kept = agent.call("jeeta_modules_snapshot_take", take).await;
+    let it = json!({ "snapshot_id": kept.unwrap()["id"] });
+    agent.call(set, name("Spoiled")).await.unwrap();
+    let mut tx = TenantTx::begin(&db.pool, ws).await.unwrap();
+    sqlx::query("delete from lost_reasons where key = 'went_silent'")
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    // Every other module's rows, and whatever waits to be sent.
+    let elsewhere = async || {
+        let mut r = deps.uow.tenant(ws).await.unwrap();
+        let mut all = vec![];
+        for t in TABLES {
+            let queue = ["outbox", "outbound_jobs", "owner_notices"].contains(&t.name);
+            if queue || (t.module.is_some() && t.name != "lost_reasons") {
+                all.push((t.name, r.snapshots().rows(t.name, 0, 1_000).await.unwrap()));
+            }
+        }
+        all
+    };
+    let before = elsewhere().await;
+    let would = agent
+        .call("jeeta_modules_snapshot_check", it.clone())
+        .await
+        .unwrap();
+    assert_eq!(would["done"], false);
+    assert_eq!(label().await, "Spoiled", "looking changes nothing");
+
+    let unasked = json!({ "step": "modules.put_back", "input": it });
+    let e = agent.call("jeeta_panel_do", unasked).await.unwrap_err();
+    assert_eq!(e["details"]["next"]["step"], "modules.put_back");
+    let done = agent.on_their_word("modules.put_back", it).await.unwrap();
+    assert_eq!(done["done"], true);
+    let did = &done["tables"][0];
+    assert_eq!((&did["added"], &did["changed"]), (&json!(1), &json!(1)));
+    assert_eq!(label().await, "Too dear");
+    assert_eq!(elsewhere().await, before);
+    let undo = json!({ "snapshot_id": done["undo"] });
+    agent.on_their_word("modules.put_back", undo).await.unwrap();
+    assert_eq!(label().await, "Spoiled");
+
+    let read = json!({ "module_id": "inbox", "table": "lost_reasons" });
+    let page = agent.on_their_word("modules.records_read", read).await;
+    assert!(page.unwrap()["rows"].to_string().contains("Spoiled"));
 }
 
 /// The two that kept this week's posts waiting: a goal an agent proposed, and a photo's

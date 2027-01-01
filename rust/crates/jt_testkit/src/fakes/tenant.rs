@@ -167,6 +167,9 @@ impl TenantRepos for MemTenant {
     fn showcase(&mut self) -> &mut dyn jt_app::ports::showcase::ShowcaseRepo {
         self
     }
+    fn snapshots(&mut self) -> &mut dyn jt_app::ports::snapshots::SnapshotRepo {
+        self
+    }
     fn board(&mut self) -> &mut dyn jt_app::ports::board::BoardRepo {
         self
     }

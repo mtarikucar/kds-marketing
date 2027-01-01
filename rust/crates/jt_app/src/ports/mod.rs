@@ -60,6 +60,7 @@ pub mod services;
 pub mod setup;
 pub mod shop;
 pub mod showcase;
+pub mod snapshots;
 pub mod studio;
 pub mod studio_edits;
 pub mod studio_models;
@@ -2094,6 +2095,8 @@ pub trait TenantRepos: Send + Sync {
     fn results(&mut self) -> &mut dyn crate::ports::results::ResultsRepo;
     fn community(&mut self) -> &mut dyn crate::ports::community::CommunityRepo;
     fn board(&mut self) -> &mut dyn crate::ports::board::BoardRepo;
+    /// One module's records taken and put back (`0108_module_snapshots`).
+    fn snapshots(&mut self) -> &mut dyn crate::ports::snapshots::SnapshotRepo;
     /// The modules businesses offer to one another (`0099_showcase`).
     fn showcase(&mut self) -> &mut dyn crate::ports::showcase::ShowcaseRepo;
     /// The module graph's shared records and their consumers' marks (`ports::flow`,

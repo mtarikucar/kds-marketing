@@ -61,6 +61,55 @@ describe('modular agent center', () => {
     expect(box.getByText(answer.why)).toBeInTheDocument();
   });
 
+  it('puts an earlier state of a module back after showing what it does, and offers to undo it', async () => {
+    const user = userEvent.setup();
+    const snapshot = (id: string, cause: string) => ({ id, module_id: 'strategy', cause, taken_at: '2027-01-01T08:00:00Z', expires_at: '2027-01-31T08:00:00Z', rows: 7 });
+    const out = (done: boolean) => ({ snapshot: snapshot('s1', 'nightly'), done, tables: [{ table: 'knowledge_cards', added: 2, changed: 1, same: 3, left: 1 }], left: [{ table: 'knowledge_cards', name: 'Prices', why: 'place_taken' }, { table: 'design_versions', name: '', why: 'decided' }], gone: [{ table: 'ideas', field: 'old_mood' }], undo: done ? 's2' : null });
+    const calls = mockFetch(answers({
+      'GET /api/workspace/modules/strategy/snapshots': { module_id: 'strategy', tables: [{ table: 'knowledge_cards', how: 'back' }], snapshots: [snapshot('s1', 'nightly')] },
+      'GET /api/workspace/snapshots/s1': out(false), 'PUT /api/workspace/snapshots/s1': out(true), 'GET /api/workspace/snapshots/s2': { ...out(false), snapshot: snapshot('s2', 'before_put_back') },
+    }));
+    renderAt('/modules/strategy');
+    const box = await screen.findByRole('region', { name: 'Records' });
+    await user.click(await within(box).findByRole('button', { name: /^Go back to/ }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(await dialog.findByText('Prices')).toBeInTheDocument();
+    expect(dialog.getByText('Its place is taken')).toBeInTheDocument();
+    expect(dialog.getByText('Design version')).toBeInTheDocument();
+    expect(dialog.getByText('No longer kept in Jeeta: old mood')).toBeInTheDocument();
+    expect(dialog.getByRole('status')).toHaveTextContent('Come back');
+    expect(calls.some(c => c.method === 'PUT')).toBe(false);
+    await user.click(dialog.getByRole('button', { name: 'Go back' }));
+    expect(await dialog.findByText('Back to this state')).toBeInTheDocument();
+    expect(dialog.getByText('2 that came back will stay')).toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(calls.some(c => c.path === '/api/workspace/snapshots/s2')).toBe(true));
+    expect(dialog.getByText('Go back to this state?')).toBeInTheDocument();
+  });
+
+  it('downloads every record of a module, page after page', async () => {
+    let file: Blob | undefined;
+    const before = { create: URL.createObjectURL, revoke: URL.revokeObjectURL };
+    URL.createObjectURL = (b: Blob) => { file = b; return 'blob:x'; };
+    URL.revokeObjectURL = () => undefined;
+    try {
+      const at = '/api/workspace/modules/field-research/records';
+      const calls = mockFetch(answers({
+        [`GET ${at}`]: { tables: [{ name: 'notes', rows: 2 }], rows: [], next: null },
+        [`GET ${at}?table=notes&after=0&limit=1000`]: { tables: [], rows: [{ id: 1 }], next: 1 },
+        [`GET ${at}?table=notes&after=1&limit=1000`]: { tables: [], rows: [{ id: 2 }], next: null },
+      }));
+      renderAt('/modules/field-research');
+      const box = await screen.findByRole('region', { name: 'Records' });
+      expect(within(box).queryByRole('button', { name: 'Keep as it is now' })).toBeNull();
+      await userEvent.click(within(box).getByRole('button', { name: 'Download all' }));
+      await waitFor(() => expect(file).toBeDefined());
+      expect(calls.filter(c => c.path.startsWith(at))).toHaveLength(4);
+      const text = await new Promise<string>(done => { const r = new FileReader(); r.onload = () => done(String(r.result)); r.readAsText(file!); });
+      expect(JSON.parse(text).records).toEqual({ notes: [{ id: 1 }, { id: 2 }] });
+    } finally { URL.createObjectURL = before.create; URL.revokeObjectURL = before.revoke; }
+  });
+
   it('names an either-or requirement in words and marks whether it is connected', async () => {
     const outreach = { ...legacyModules.modules.find(m => m.blueprint.id === 'outreach')!, blueprint: { ...legacyModules.modules.find(m => m.blueprint.id === 'outreach')!.blueprint, requirements: ['mailbox|sms_line|whatsapp_cloud', 'Serbest not'] } };
     const data = { ...legacyModules, modules: legacyModules.modules.map(m => m.blueprint.id === 'outreach' ? outreach : m), availability: { outreach: { ready: false, missing: ['mailbox|sms_line|whatsapp_cloud'] } } };

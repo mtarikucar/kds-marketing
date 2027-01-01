@@ -23,6 +23,7 @@ import { FormField } from './FormField';
 import { ActivationNotice } from './ActivationNotice';
 import { useModuleCopy } from './copy';
 import { ModuleIdentity, useTeam } from './ModuleIdentity';
+import { ModuleSnapshots } from './ModuleSnapshots';
 import { TourHere } from '@/tour/TourProvider';
 import { ModulePlace, ModuleRecords } from '@/pages/flow/ModuleRecords';
 import { ModuleSeat } from '@/pages/flow/ModuleSeat';
@@ -182,6 +183,7 @@ function InstalledModule({ module }: { module: WorkspaceModule }) {
         <ModuleIdentity config={module.config} />
         {module.config.brief && <section><h2 className="mb-3 text-base font-medium">{copy('storedInstructions')}</h2><p className="whitespace-pre-wrap break-words text-sm leading-6 text-muted-foreground">{module.config.brief}</p></section>}
         <section data-tour="module-steps"><h2 className="mb-4 text-base font-medium">{copy('steps')}</h2>{module.blueprint.workflow.length ? <Steps steps={module.blueprint.workflow} /> : <p className="text-sm text-muted-foreground">{copy('emptyWorkflow')}</p>}</section>
+        {workspaceActive && <ModuleSnapshots module={module.blueprint.id} builtin={module.blueprint.builtin} />}
         <ModuleQuality module={module.blueprint.id} />
         <Button variant="outline" size="sm" className="self-start" onClick={() => setTab('setup')}><SlidersHorizontal className="h-4 w-4" aria-hidden="true" />{copy('configure')}</Button>
       </div>
