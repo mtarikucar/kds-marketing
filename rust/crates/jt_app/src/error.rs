@@ -274,6 +274,58 @@ impl AppError {
         Err(said)
     }
 
+    /// What was refused and why, by the names of fields and reasons alone: `field: reason`. Never a
+    /// value somebody sent. At most [`MOST_NAMES`].
+    pub fn names(&self) -> Vec<String> {
+        fn name(v: &Value) -> Option<&str> {
+            let fits = |s: &&str| {
+                s.len() <= 80
+                    && s.contains(|c: char| c.is_ascii_alphabetic())
+                    && s.chars()
+                        .all(|c| c.is_ascii_alphanumeric() || "_-.[]".contains(c))
+            };
+            v.as_str().filter(fits)
+        }
+        fn of(message: &str, details: &Value, all: &mut Vec<String>) {
+            let read = |kind: &str| {
+                let after = message.strip_prefix(INVALID_INPUT)?.strip_prefix(kind)?;
+                // The caller's own word when it is unknown, so only what looks like a field's name.
+                let field = after.split('`').nth(1)?;
+                let named = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_';
+                let fits = field.len() <= 40 && field.chars().all(named);
+                name(&json!(field)).filter(|_| fits).map(str::to_owned)
+            };
+            let said = match (name(&details["field"]), name(&details["reason"])) {
+                (Some(field), Some(reason)) => Some(format!("{field}: {reason}")),
+                (one, other) => one.or(other).map(str::to_owned),
+            };
+            let said = said
+                .or_else(|| Some(format!("{}: unknown_field", read("unknown field")?)))
+                .or_else(|| Some(format!("{}: missing_field", read("missing field")?)));
+            if let Some(said) = said.filter(|s| !all.contains(s)) {
+                all.push(said);
+            }
+            let list = |v: &Value| v.as_array().cloned().unwrap_or_default();
+            for version in list(&details["versions"]) {
+                for finding in list(&version["findings"]) {
+                    if let Some(code) = name(&finding["code"]).map(str::to_owned)
+                        && !all.contains(&code)
+                    {
+                        all.push(code);
+                    }
+                }
+            }
+            for problem in list(&details["problems"]) {
+                let message = problem["message"].as_str().unwrap_or_default();
+                of(message, &problem["details"], all);
+            }
+        }
+        let mut all = vec![];
+        of(&self.message, &self.details, &mut all);
+        all.truncate(MOST_NAMES);
+        all
+    }
+
     /// What [`AppError::all_of`] says, with its first problem alone.
     pub fn first_alone(mut self) -> AppError {
         let listed = self
@@ -302,6 +354,9 @@ impl AppError {
         }
     }
 }
+
+/// How many names [`AppError::names`] gives.
+pub const MOST_NAMES: usize = 12;
 
 /// How the message of input that cannot be read begins.
 pub const INVALID_INPUT: &str = "invalid input: ";
@@ -377,6 +432,31 @@ mod tests {
             AppError::upstream_unavailable("x", "temporary failure: reset", None).details,
             json!({ "provider": "x", "retryable": true, "reason": "temporary failure: reset" })
         );
+    }
+
+    #[test]
+    fn names_say_the_field_and_the_reason_and_never_a_value() {
+        #[derive(Debug, serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct In {
+            #[serde(rename = "limit")]
+            _limit: u8,
+        }
+        let read = |v: Value| AppError::from(serde_json::from_value::<In>(v).unwrap_err());
+        assert_eq!(read(json!({"max": 1})).names(), ["max: unknown_field"]);
+        assert_eq!(read(json!({})).names(), ["limit: missing_field"]);
+        assert!(read(json!({"limit": "Jane Doe"})).names().is_empty());
+        for person in ["Jane Doe", "JaneDoe", "5550001"] {
+            assert!(read(json!({ person: 1 })).names().is_empty());
+        }
+
+        let text = AppError::validation("m", json!({"field": "text", "reason": "too_long"}));
+        let held = AppError {
+            details: json!({"versions": [{"findings": [{"code": "not_shared"}]}]}),
+            ..AppError::conflict("m")
+        };
+        let all = AppError::all_of(vec![text.clone(), held, text]).unwrap_err();
+        assert_eq!(all.names(), ["text: too_long", "not_shared"]);
     }
 
     #[test]

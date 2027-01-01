@@ -101,7 +101,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         },
         ToolDef {
             use_case: "modules.snapshot_check",
-            description: "What putting a snapshot back would do, without doing it: per table how many records come back (added), go back to what they were (changed), are the same and are left, and for the left ones their name and why (went_on: a production was opened, an agent holds or took the work further, a post was planned or is out; decided: somebody chose, confirmed or switched it since; in_use; needs_another: it names a record that is gone or was erased; place_taken; no_room; refused); gone names fields Jeeta no longer has. What was added since stays. A person decides to do it: the step modules.put_back with jeeta_panel_do. [risk: READ]",
+            description: "What putting a snapshot back would do, without doing it: per table how many records come back (added), go back to what they were (changed), are the same and are left, and for the left ones their name and why (went_on: a production was opened, an agent holds or took the work further, a post was planned or is out; decided: somebody chose, confirmed or switched it since; in_use; erased: it was erased since; needs_another: it names a record that is gone or was erased; place_taken; no_room; refused); gone names fields Jeeta no longer has. What was added since stays. A person decides to do it: the step modules.put_back with jeeta_panel_do. [risk: READ]",
             permissions: &[Permission::CapabilitiesManage],
             schema: schema_for::<SnapshotArgs>,
             run: snapshot_check,

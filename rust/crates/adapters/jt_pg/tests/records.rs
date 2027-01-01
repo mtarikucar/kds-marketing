@@ -8,12 +8,14 @@ use jt_app::ctx::Ctx;
 use jt_app::error::ErrorCode;
 use jt_app::ports::snapshots::{TakenFor, Written};
 use jt_app::usecases::knowledge::cards::{self, CardCreateInput, CardUpdateInput};
-use jt_app::usecases::records::{self, How, Left, PutBackOut, ReadInput, TABLES};
-use jt_app::usecases::{Deps, jobs};
+use jt_app::usecases::prospects::{self, EraseInput};
+use jt_app::usecases::records::{self, How, Left, PARTS, PutBackOut, ReadInput, TABLES};
+use jt_app::usecases::{Deps, jobs, modules};
 use jt_ledger::Actor;
 use jt_pg::{PgUnitOfWork, TenantTx};
+use jt_prospects::ProspectId;
 use jt_tenancy::{SystemRole, UserId, WorkspaceId};
-use jt_testkit::{TestDb, fakes};
+use jt_testkit::{TestDb, fakes, prospects_contract};
 use serde_json::{Value, json};
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
@@ -181,6 +183,11 @@ fn one_of_each(ws: WorkspaceId) -> Vec<(&'static str, Value)> {
             "subject": "Hello", "body": "Hello", "revision": 1, "archived": false,
             "created_by": {"kind": "system", "component": "test"}, "updated_at": AT}),
         ),
+        (
+            "ads_books",
+            json!({"data": {"tax_percent": 20, "invoices": [], "lists": {}, "signals": {}},
+            "updated_at": AT}),
+        ),
         ("designs", design(70, "a-part")),
         (
             "design_versions",
@@ -205,7 +212,7 @@ async fn every_kept_table_comes_back_row_by_row_and_nothing_else_moves() {
     }
     let kept: Vec<&str> = TABLES
         .iter()
-        .filter(|t| matches!(t.how, How::Back { .. } | How::Add))
+        .filter(|t| matches!(t.how, How::Back { adds: true, .. } | How::Add))
         .map(|t| t.name)
         .collect();
     for table in &kept {
@@ -214,6 +221,7 @@ async fn every_kept_table_comes_back_row_by_row_and_nothing_else_moves() {
     }
     let before = w.all().await;
     let modules = [
+        "ads",
         "ideas",
         "materials",
         "content",
@@ -404,11 +412,6 @@ async fn only_a_person_puts_back_and_only_in_the_same_workspace() {
     records::snapshot_check(&w.deps, &agent, snapshot)
         .await
         .unwrap();
-    // What was sent or paid has nothing to go back to, and says where it is read.
-    let calls = records::snapshot_take(&w.deps, &w.ctx, "calls")
-        .await
-        .unwrap_err();
-    assert_eq!(calls.details["reason"], "nothing_to_put_back");
 }
 
 #[tokio::test]
@@ -445,7 +448,11 @@ async fn a_module_is_read_out_page_by_page_without_its_keys() {
         "another module's table"
     );
     // Every table that can be read, reads.
-    for t in TABLES.iter().filter(|t| !matches!(t.how, How::Stays)) {
+    for t in TABLES
+        .iter()
+        .chain(PARTS)
+        .filter(|t| !matches!(t.how, How::Stays))
+    {
         let input = ReadInput {
             table: Some(t.name.into()),
             ..Default::default()
@@ -594,4 +601,164 @@ async fn a_field_jeeta_no_longer_has_is_said_and_is_no_change() {
         .map(|g| (g.table, g.field.as_str()))
         .collect();
     assert_eq!(gone, [("ideas", "mood")]);
+}
+
+#[tokio::test]
+async fn every_module_has_something_that_goes_back_alone() {
+    let w = World::new("records-every").await;
+    for module in modules::catalog() {
+        let out = records::snapshots(&w.deps, &w.ctx, &module.id).await;
+        let goes_back = out.unwrap().tables.iter().any(|t| t.how != "out");
+        assert!(goes_back, "{}", module.id);
+        w.take(&module.id).await;
+    }
+}
+
+#[tokio::test]
+async fn the_bills_and_the_tax_go_back_and_what_the_platform_said_stays() {
+    let w = World::new("records-ads").await;
+    let bill = |n: u128, month: &str, amount: i64| {
+        json!({"id": Uuid::from_u128(n), "month": month, "platform": "meta", "amount_minor": amount,
+            "tax_minor": 0, "currency": "EUR", "number": format!("N{n}"), "link": null, "saved_at": AT})
+    };
+    let book = |tax: Value, bills: Value, lists: Value| {
+        json!({"data": {"tax_percent": tax, "invoices": bills, "lists": lists, "signals": {}},
+            "updated_at": AT})
+    };
+    let first = json!([bill(1, "2026-10-01", 500)]);
+    w.rows("ads_books", &[book(json!(20), first, json!({}))])
+        .await;
+    let snapshot = w.take("ads").await;
+    let lists = json!({"a1": {"name": "Customers", "at": AT, "people": 7}});
+    let spoiled = json!([bill(2, "2026-10-01", 5), bill(3, "2026-11-01", 900)]);
+    w.rows("ads_books", &[book(json!(2), spoiled, lists.clone())])
+        .await;
+    let out = w.put_back(snapshot).await;
+    assert_eq!(did(&out, "ads_books"), [0, 1, 0, 0]);
+    let data = w.all().await["ads_books"][0]["data"].clone();
+    assert_eq!(data["tax_percent"], 20);
+    let amounts: Vec<&Value> = data["invoices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| &i["amount_minor"])
+        .collect();
+    assert_eq!(amounts, [500, 900], "a bill saved since stays");
+    assert_eq!(data["lists"]["a1"]["people"], 7);
+    assert_eq!(did(&w.check(snapshot).await, "ads_books"), [0, 0, 1, 0]);
+    w.put_back(out.undo.unwrap()).await;
+    assert_eq!(w.all().await["ads_books"][0]["data"]["tax_percent"], 2);
+}
+
+#[tokio::test]
+async fn call_settings_go_back_alone_and_what_is_allowed_stays() {
+    let w = World::new("records-calls").await;
+    let set = async |calls: Value| {
+        let row = json!({"agent_checkin_interval_minutes": 60, "updated_at": AT,
+            "leads_policy": {"timezone": "Europe/Berlin"}, "calls": calls});
+        w.rows("workspace_policies", &[row]).await;
+    };
+    let worker = |skills: Value, state: &str| {
+        json!({"key": "user:1", "updated_at": AT, "data": {"key": "user:1", "kind": "human",
+            "state": state, "since": AT, "skills": skills}})
+    };
+    let inbound = json!({"inbound": {"blocked": ["+10005550001"]}});
+    set(json!({"greeting_inbound": "Hello", "business_lines": true, "desk": inbound})).await;
+    w.rows("call_workers", &[worker(json!(["sales"]), "available")])
+        .await;
+    let snapshot = w.take("calls").await;
+    let kept = format!("{:?}", w.all().await["module_snapshots"]);
+    assert!(
+        kept.contains("Hello") && !kept.contains("5550001"),
+        "{kept}"
+    );
+    set(json!({"greeting_inbound": "Spoiled", "business_lines": false})).await;
+    w.rows("call_workers", &[worker(json!([]), "offline")])
+        .await;
+    let before = w.all().await;
+    let out = w.put_back(snapshot).await;
+    assert_eq!(did(&out, "workspace_policies"), [0, 1, 0, 0]);
+    let after = w.all().await;
+    let (was, is) = (
+        &before["workspace_policies"][0],
+        &after["workspace_policies"][0],
+    );
+    assert_eq!(is["calls"]["greeting_inbound"], "Hello");
+    assert_eq!(is["calls"]["business_lines"], false);
+    for other in ["leads_policy", "agent_checkin_interval_minutes"] {
+        assert_eq!(is[other], was[other], "another module's setting moved");
+    }
+    let worker = &after["call_workers"][0]["data"];
+    assert_eq!(worker["skills"], json!(["sales"]));
+    assert_eq!(worker["state"], "offline", "nobody is put back on duty");
+    assert_eq!(
+        did(&w.check(snapshot).await, "workspace_policies"),
+        [0, 0, 1, 0]
+    );
+    // Only the calls of the shared row are read out with the module.
+    let input = ReadInput {
+        table: Some("workspace_policies".into()),
+        ..Default::default()
+    };
+    let read = records::read(&w.deps, &w.ctx, "calls", input)
+        .await
+        .unwrap();
+    let names: Vec<&String> = read.rows[0].as_object().unwrap().keys().collect();
+    assert_eq!(names, ["calls"]);
+    w.put_back(out.undo.unwrap()).await;
+    let after = w.all().await;
+    assert_eq!(
+        after["workspace_policies"][0]["calls"]["greeting_inbound"],
+        "Spoiled"
+    );
+}
+
+#[tokio::test]
+async fn notes_on_a_business_go_back_and_an_erased_one_is_forgotten() {
+    let w = World::new("records-prospects").await;
+    let Actor::Human { user_id } = w.ctx.actor else {
+        unreachable!()
+    };
+    let mut ids: Vec<ProspectId> = vec![];
+    for (name, phone) in [("Spoiled one", "1"), ("Erased one", "2"), ("Decided", "3")] {
+        let input = prospects_contract::input(name, &format!("+90532000000{phone}"));
+        let p = prospects_contract::prospect(w.ctx.workspace_id, user_id, input, w.ctx.now);
+        prospects_contract::store(&w.deps.uow, &p).await;
+        ids.push(p.id);
+    }
+    let snapshot = w.take("prospects").await;
+    let held = async || {
+        let all = w.all().await;
+        let held = all["module_snapshots"]
+            .iter()
+            .find(|s| s["id"] == json!(snapshot));
+        held.unwrap()["data"]["prospects"].clone()
+    };
+    let kept = held().await;
+    assert_eq!(kept.as_array().unwrap().len(), 3);
+    for private in ["Spoiled one", "+90532"] {
+        assert!(!kept.to_string().contains(private), "{private} is copied");
+    }
+    w.sql("update prospects set sector = 'x', data = jsonb_set(data, '{notes}', '\"x\"')")
+        .await;
+    w.sql("update prospects set status = 'qualified' where business_name = 'Decided'")
+        .await;
+    let yes = EraseInput { confirm: true };
+    prospects::erase(&w.deps, &w.ctx, ids[1], yes)
+        .await
+        .unwrap();
+    assert!(!held().await.to_string().contains(&ids[1].to_string()));
+
+    let before = w.all().await;
+    let out = w.put_back(snapshot).await;
+    assert_eq!(did(&out, "prospects"), [0, 1, 0, 1], "{out:?}");
+    assert_eq!(out.left[0].why, Left::Decided);
+    let mut r = w.deps.uow.tenant(w.ctx.workspace_id).await.unwrap();
+    let p = r.prospects().get(ids[0]).await.unwrap().unwrap();
+    assert_eq!(
+        (p.sector.as_deref(), p.notes.as_str()),
+        (Some("kafe"), "a corner cafe")
+    );
+    assert!(p.contact.phone.is_some(), "how it is reached stays");
+    assert_eq!(w.all().await["prospect_keys"], before["prospect_keys"]);
 }

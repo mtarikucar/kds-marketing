@@ -34,7 +34,7 @@ function context(at, module, depth) {
     call: (other, fn, input = {}) => run(at, other, fn, input, depth + 1),
     emit: (event, data) => {
       if (depth > 8) throw new Error("Events keep causing each other without end");
-      for (const [key, m] of modules) if (m.on?.[event]) sync(body(key, "on", event, m.on[event])(context(at, key, depth + 1), plain(data)));
+      for (const [key, m] of modules) if (m.on?.[event]) sync(body(key, "on", event, (c, d) => m.on[event](c, d))(context(at, key, depth + 1), plain(data)));
     },
     jeeta: {
       read: (tool, args = {}) => (asked.add(String(tool)), at.fakes && tool in at.fakes ? plain(typeof at.fakes[tool] === "function" ? at.fakes[tool](args) : at.fakes[tool]) : JSON.parse(__jeeta(module, String(tool), JSON.stringify(plain(args))))),
@@ -89,7 +89,7 @@ const ops = {
       watch: (module, name) => watched(at("system"), module, name),
       /** From here on it is this moment. */
       time: (iso) => { now = new Date(iso).toISOString(); },
-      event: (module, event, data) => sync(body(module, "on", event, moduleOf(module).on[event])(context(at("system"), module, 0), plain(data))),
+      event: (module, event, data) => sync(body(module, "on", event, (c, d) => moduleOf(module).on[event](c, d))(context(at("system"), module, 0), plain(data))),
       equal: (a, b, note = "") => { if (text(a) !== text(b)) throw new Error(`${note} expected ${text(b)}, got ${text(a)}`.trim()); },
       ok: (v, note = "the condition did not hold") => { if (!v) throw new Error(note); },
       throws: (fn, part = "") => { let m; try { fn(); } catch (e) { m = String(e.message); } if (m === undefined || !m.includes(part)) throw new Error(`expected an error (${part}), got: ${m ?? "none"}`); },

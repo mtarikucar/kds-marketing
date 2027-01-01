@@ -94,6 +94,9 @@ pub trait SnapshotRepo: Send + Sync {
         cause: TakenFor,
         keep: u32,
     ) -> Result<(), AppError>;
+    /// Takes the row `id` of `table` out of every snapshot of `module`: it was erased.
+    async fn forget(&mut self, module: &str, table: &'static str, id: Uuid)
+    -> Result<(), AppError>;
     /// Keeps the rows of `table` from changing until this bundle ends.
     async fn hold(&mut self, table: &'static str) -> Result<(), AppError>;
     /// The names a row of `table` has now, without the workspace.

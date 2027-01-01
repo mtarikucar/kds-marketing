@@ -30,6 +30,9 @@ impl SnapshotRepo for MemTenant {
     async fn keep_newest(&mut self, _: &str, _: TakenFor, _: u32) -> Result<(), AppError> {
         Ok(())
     }
+    async fn forget(&mut self, _: &str, _: &'static str, _: Uuid) -> Result<(), AppError> {
+        Ok(())
+    }
     async fn hold(&mut self, _: &'static str) -> Result<(), AppError> {
         Ok(())
     }

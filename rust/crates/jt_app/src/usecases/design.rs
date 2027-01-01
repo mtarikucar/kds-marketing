@@ -596,13 +596,13 @@ pub async fn get(
 pub struct SaveInput {
     /// What people call the part: 1 to 120 characters.
     pub name: String,
-    /// The request, in the engineer's words: at most 4000 characters.
+    /// The request, in the engineer's words: at most 4000 characters. Left out, the part's stays.
     #[serde(default)]
-    pub request: String,
+    pub request: Option<String>,
     pub process: Process,
-    /// The material's name: at most 120 characters.
+    /// The material's name: at most 120 characters. Left out, the part's stays.
     #[serde(default)]
-    pub material: String,
+    pub material: Option<String>,
     /// What changed, in a line: at most 500 characters.
     #[serde(default)]
     pub note: String,
@@ -610,7 +610,8 @@ pub struct SaveInput {
 }
 
 /// Saves a new version of part `key`, creating the part when the workspace has none of that key.
-/// The part takes the input's name, request, process and material; the version its record. Its
+/// The part takes the input's name and process, and its request and material where they are given;
+/// the version its record. Its
 /// open items are derived here ([`open_items`]); a version saved after one that was sent starts
 /// unsent.
 pub async fn version_save(
@@ -622,8 +623,8 @@ pub async fn version_save(
     ctx.require(Permission::DesignWork)?;
     key_ok(key)?;
     text("name", input.name.trim(), 1, 120)?;
-    text("request", &input.request, 0, 4000)?;
-    text("material", &input.material, 0, 120)?;
+    text("request", input.request.as_deref().unwrap_or(""), 0, 4000)?;
+    text("material", input.material.as_deref().unwrap_or(""), 0, 120)?;
     text("note", &input.note, 0, 500)?;
     check_record(&input.record)?;
     let open = open_items(&input.record, &[]);
@@ -635,9 +636,9 @@ pub async fn version_save(
                 .checked_add(1)
                 .ok_or_else(|| invalid("key", "the design has too many versions"))?;
             d.name = input.name.trim().to_owned();
-            d.request = input.request;
+            d.request = input.request.unwrap_or(d.request);
             d.process = input.process;
-            d.material = input.material;
+            d.material = input.material.unwrap_or(d.material);
             d.status = status_of(&open);
             d.open_items = count(&open);
             d.image_file_id = None;
@@ -650,9 +651,9 @@ pub async fn version_save(
                 id: deps.ids.uuid(),
                 key: key.to_owned(),
                 name: input.name.trim().to_owned(),
-                request: input.request,
+                request: input.request.unwrap_or_default(),
                 process: input.process,
-                material: input.material,
+                material: input.material.unwrap_or_default(),
                 status: status_of(&open),
                 latest_version: 1,
                 open_items: count(&open),

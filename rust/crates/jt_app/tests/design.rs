@@ -136,9 +136,9 @@ fn record(dimensions: Vec<DimensionCheck>, items: Vec<WorkshopItem>) -> VersionR
 fn save(record: VersionRecord) -> SaveInput {
     SaveInput {
         name: "Motor braketi".into(),
-        request: "3 mm S235 sac, taban 80, kanat 60".into(),
+        request: Some("3 mm S235 sac, taban 80, kanat 60".into()),
         process: Process::Sheet,
-        material: "S235 çelik".into(),
+        material: Some("S235 çelik".into()),
         note: "İlk tasarım".into(),
         record,
     }
@@ -210,11 +210,16 @@ async fn a_part_is_created_by_its_first_version_and_grows_by_the_next() {
     ));
     changed.name = "Motor braketi (uzun kanat)".into();
     changed.note = "Kanat 80".into();
+    // What a new version does not say about the part stays as it was.
+    changed.request = None;
+    changed.material = None;
     let second = design::version_save(&w.deps, &w.a, "motor-braketi", changed)
         .await
         .unwrap();
     assert_eq!(second.design.id, first.design.id);
     assert_eq!(second.design.name, "Motor braketi (uzun kanat)");
+    assert_eq!(second.design.request, first.design.request);
+    assert_eq!(second.design.material, first.design.material);
     assert_eq!(second.design.status, DesignStatus::OpenItems);
     assert_eq!(
         (second.design.latest_version, second.design.open_items),

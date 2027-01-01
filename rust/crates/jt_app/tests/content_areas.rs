@@ -887,6 +887,38 @@ async fn a_delivery_is_told_everything_it_lacks_in_one_answer() {
     assert_eq!(out.project.packages.len(), 1);
 }
 
+/// A delivery sent to be checked only answers what the real one would, and leaves no trace.
+#[tokio::test]
+async fn a_delivery_is_checked_before_it_counts() {
+    let (w, _) = publishing_world().await;
+    let (p, m) = ready_area(&w, "checked").await;
+    let a = agent(&w);
+    let c = take(&w, &a, &p).await;
+    let send = async |key: &str, version: Value, check_only: bool| {
+        let mut sent = delivery(&p, &c.claim_token, key, vec![version]);
+        sent["check_only"] = json!(check_only);
+        content::area_deliver(&w.d, &a, input(sent)).await.unwrap()
+    };
+    let mut wrong = version(&w, &m);
+    wrong["tags"] = json!(["handmadefigures"]);
+    wrong["material_ids"] = json!([Uuid::new_v4()]);
+    let before = json!(get(&w, p.id).await);
+    for _ in 1..=4 {
+        let check = send("same", wrong.clone(), true).await.check.unwrap();
+        let named: Vec<String> = check.problems.iter().flat_map(|p| p.names()).collect();
+        assert!(!check.ready);
+        for wanted in ["versions[0].tags: tag_not_readable", "material_not_in_area"] {
+            assert!(named.iter().any(|n| n == wanted), "{wanted}: {named:?}");
+        }
+    }
+    let ready = send("same", version(&w, &m), true).await;
+    assert!(ready.check.unwrap().ready);
+    assert_eq!(json!(get(&w, p.id).await), before, "nothing is kept");
+    let out = send("same", version(&w, &m), false).await;
+    assert!(out.check.is_none());
+    assert_eq!(out.project.packages.len(), 1);
+}
+
 /// Version 2 of the Studio names every problem; the module goes back to version 1 alone, which
 /// named the first, and forward again.
 #[tokio::test]

@@ -883,6 +883,7 @@ async fn call_writes_ledger_mcp_tool_call_entry() {
             "risk": "write",
             "ok": false,
             "error_code": "VALIDATION",
+            "refused_for": ["email"],
         })
     );
     assert_eq!(

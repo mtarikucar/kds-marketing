@@ -1062,6 +1062,7 @@ async fn record_tool_call_counts_the_call_and_ledgers_it() {
             ok: true,
             duration_ms: 12,
             error_code: None,
+            refused_for: vec![],
         },
     )
     .await
@@ -1077,6 +1078,7 @@ async fn record_tool_call_counts_the_call_and_ledgers_it() {
             ok: false,
             duration_ms: 1,
             error_code: Some(ErrorCode::NotFound),
+            refused_for: vec![],
         },
     )
     .await
@@ -1129,6 +1131,7 @@ async fn record_tool_call_counts_the_call_and_ledgers_it() {
             ok: true,
             duration_ms: 0,
             error_code: None,
+            refused_for: vec![],
         },
     )
     .await

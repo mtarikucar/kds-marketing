@@ -431,6 +431,7 @@ async fn the_map_says_when_an_agent_last_worked_in_each_module() {
             ok: true,
             duration_ms: 1,
             error_code: None,
+            refused_for: vec![],
         };
         agents::record_tool_call(&w.deps, &at, call).await.unwrap();
     }
@@ -478,6 +479,7 @@ async fn a_call_that_names_its_module_is_that_modules_work() {
         ok: true,
         duration_ms: 1,
         error_code: None,
+        refused_for: vec![],
     };
     agents::record_tool_call(&w.deps, &ctx, call).await.unwrap();
     let g = flow::graph(&w.deps, &w.owner).await.unwrap();
@@ -514,6 +516,7 @@ async fn an_agent_is_at_work_where_it_called_in_the_last_hour() {
             ok: true,
             duration_ms: 1,
             error_code: None,
+            refused_for: vec![],
         };
         agents::record_tool_call(&w.deps, &at, call).await.unwrap();
     }

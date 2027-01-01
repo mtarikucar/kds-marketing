@@ -613,7 +613,7 @@ fn a_part_that_no_test_misses_is_named_and_so_is_what_the_tests_asked_of_jeeta()
     who: { about: "Who it is", run: (ctx) => ctx.jeeta.read("jeeta_inbox_people_get", {}).name },
     count: { about: "How many", run: (ctx) => ctx.one("select count(*) n from notes").n },
   },
-  on: { sale(ctx, d) { ctx.insert("insert into notes(text) values(?)", d.title); } },
+  on: { sale(ctx, d) { if (!this.sale) throw new Error("no this"); ctx.insert("insert into notes(text) values(?)", d.title); } },
   does: { tidy: { about: "Empties old notes", run(ctx) { ctx.run("delete from notes"); } } },
   watch: { many: { run: (ctx) => ctx.one("select count(*) n from notes").n > 1 ? [{ key: "many", title: "Many" }] : [] } },
 };"#;
