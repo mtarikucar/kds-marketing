@@ -9,16 +9,13 @@
 //! that it is there).
 
 use super::Deps;
-use super::modules::{self, ADS, CONTENT, DESIGN, IDEAS, INBOX, MATERIALS, RESULTS, SALES, SOCIAL};
-use super::modules::{Blueprint, STRATEGY};
+use super::modules::{self, ADS, CALLS, CONTENT, DESIGN, IDEAS, INBOX, MATERIALS, OUTREACH};
+use super::modules::{Blueprint, PROSPECTS, RESULTS, SALES, SOCIAL, STRATEGY};
 use crate::{ctx::Ctx, error::AppError};
 use jt_tenancy::Permission;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::BTreeMap;
-
-const OUTREACH: &str = "outreach";
-const CALLS: &str = "calls";
 
 /// How a question is answered.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -102,6 +99,10 @@ const ROLLED_BACK: &str = "rust/crates/adapters/jt_pg/tests/repos.rs#uow_tenant_
 const APART: &str = "rust/crates/adapters/jt_pg/tests/rls.rs#tenant_tx_sees_only_its_workspace";
 const BY_TOPIC: &str =
     "rust/crates/jt_app/tests/topics.rs#a_topic_of_a_type_is_another_channel_with_the_same_fields";
+const PUT_BACK: &str = "rust/crates/adapters/jt_pg/tests/records.rs#a_change_goes_back_what_went_on_stays_and_the_whole_can_be_undone";
+const READ_OUT: &str = "rust/crates/adapters/jt_pg/tests/records.rs#a_module_is_read_out_page_by_page_without_its_keys";
+const OWN_READ_OUT: &str =
+    "rust/bin/jeeta/tests/own_code.rs#what_a_module_of_the_business_keeps_is_read_out";
 const STUDIO_FAMILY: &[&str] = &[CONTENT, SOCIAL, ADS, MATERIALS, RESULTS, IDEAS];
 
 const QUESTIONS: &[Question] = &[
@@ -224,13 +225,24 @@ const QUESTIONS: &[Question] = &[
     Question {
         id: "recoverability",
         asks: "Can it alone go back to an earlier state?",
-        base: missing("Only the whole database can be restored."),
-        but: &[(
-            &[STRATEGY, DESIGN],
-            partly(
-                "Keeps its earlier versions, but its records as a whole come back only with the whole database.",
+        base: partly(
+            "What people wrote and set here goes back alone to an earlier day, up to 30 days; what was sent, paid or said stays as it happened.",
+        ),
+        but: &[
+            (
+                &[STRATEGY, IDEAS, DESIGN],
+                met(
+                    "It goes back alone to an earlier day, up to 30 days, after showing what will change, and that can be undone.",
+                    PUT_BACK,
+                ),
             ),
-        )],
+            (
+                &[ADS, CALLS, PROSPECTS],
+                missing(
+                    "Its records come from calls, platforms and research; only the whole database can be restored.",
+                ),
+            ),
+        ],
         made: made(
             partly("Its last change can be undone, but its records stay as they are."),
             missing("Only the whole database can be restored."),
@@ -415,11 +427,15 @@ const QUESTIONS: &[Question] = &[
     Question {
         id: "portability",
         asks: "Can its records be taken out?",
-        base: missing("Its records cannot be taken out as a whole."),
+        base: met(
+            "All its records can be read out, page by page or as one file; its pictures and videos are named there and downloaded one by one.",
+            READ_OUT,
+        ),
         but: &[],
         made: made(
-            partly(
-                "The records of a module taken from the store can be read out page by page; those of one the business wrote itself cannot, as a whole.",
+            met(
+                "All its records can be read out, page by page or as one file.",
+                OWN_READ_OUT,
             ),
             partly("Its records can be read by topic, but not taken out as a whole."),
         ),

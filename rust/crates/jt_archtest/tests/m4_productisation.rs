@@ -25,7 +25,7 @@ const ADDED: [&str; 11] = [
 /// pool, leads L1-T6; the playbook and the research tasks, leads L2; promotion, distribution and
 /// the recipient kind, leads L3; the materials library's twins; olay-driven publishing's; the
 /// pool's report, leads L4-T6; outreach, leads L4-T7).
-const POST_M4_ADDED: [(&str, &str); 317] = [
+const POST_M4_ADDED: [(&str, &str); 320] = [
     ("panel.steps", "jeeta_panel_steps"),
     ("panel.read", "jeeta_panel_read"),
     ("panel.do", "jeeta_panel_do"),
@@ -52,6 +52,9 @@ const POST_M4_ADDED: [(&str, &str); 317] = [
     ("modules.remove", "jeeta_modules_remove"),
     ("modules.copy_save", "jeeta_modules_copy_save"),
     ("modules.copy_remove", "jeeta_modules_copy_remove"),
+    ("modules.snapshots", "jeeta_modules_snapshots"),
+    ("modules.snapshot_take", "jeeta_modules_snapshot_take"),
+    ("modules.snapshot_check", "jeeta_modules_snapshot_check"),
     ("studio.project_list", "jeeta_studio_project_list"),
     ("studio.project_create", "jeeta_studio_project_create"),
     ("studio.project_get", "jeeta_studio_project_get"),
@@ -476,7 +479,11 @@ const POST_M4_REMOVED: [(&str, &str); 12] = [
     ("strategy.archive", "jeeta_strategy_archive"),
 ];
 
-const POST_M4_PANEL_ONLY: [&str; 117] = [
+const POST_M4_PANEL_ONLY: [&str; 119] = [
+    // Putting a module back writes over its records: a person's own answer, asked of them over MCP
+    // (`panel_steps`), and a module's records page by page, one by one for a person's download.
+    "modules.put_back",
+    "modules.records_read",
     // The tax on the ad platforms' bills is the business's own to say.
     "ads.tax_set",
     // Which sign-ins the connect page may offer: an agent learns it from connector.start_oauth.

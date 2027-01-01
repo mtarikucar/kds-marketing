@@ -4,7 +4,7 @@ use crate::registry::{ToolFuture, schema_for};
 use jt_app::{
     ctx::Ctx,
     error::AppError,
-    usecases::{Deps, copies, guide, modules, quality},
+    usecases::{Deps, copies, guide, modules, quality, records},
 };
 use jt_capability::CapabilityId;
 use jt_tenancy::{AgentConnectionId, Permission, UserId};
@@ -72,6 +72,27 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             run: copy_save,
         },
         ToolDef {
+            use_case: "modules.snapshots",
+            description: "What of one of Jeeta's own modules can go back to an earlier state, alone. tables: each with how (back: missing records come back and changed ones go back to what they were; add: missing ones come back; out: what was sent, paid, planned or said, read out only). snapshots: the module as it stood at a moment, newest first, each with snapshot id, cause (nightly, asked, or before_put_back), taken_at, rows and expires_at; one is taken every day something changed. Next: jeeta_modules_snapshot_check. [risk: READ]",
+            permissions: &[Permission::CapabilitiesManage],
+            schema: schema_for::<IdArgs>,
+            run: snapshots,
+        },
+        ToolDef {
+            use_case: "modules.snapshot_take",
+            description: "Keep a module as it stands now, for 30 days: take one before changing many of its records. Nothing changed since the newest snapshot: that one is answered. Returns the snapshot. [risk: WRITE]",
+            permissions: &[Permission::CapabilitiesManage],
+            schema: schema_for::<IdArgs>,
+            run: snapshot_take,
+        },
+        ToolDef {
+            use_case: "modules.snapshot_check",
+            description: "What putting a snapshot back would do, without doing it: per table how many records come back (added), go back to what they were (changed), are the same and are left, and for the left ones their name and why (went_on: a production was opened, an agent holds or took the work further, a post was planned or is out; decided: somebody chose, confirmed or switched it since; in_use; needs_another: it names a record that is gone or was erased; place_taken; no_room; refused); gone names fields Jeeta no longer has. What was added since stays. A person decides to do it: the step modules.put_back with jeeta_panel_do. [risk: READ]",
+            permissions: &[Permission::CapabilitiesManage],
+            schema: schema_for::<SnapshotArgs>,
+            run: snapshot_check,
+        },
+        ToolDef {
             use_case: "modules.copy_remove",
             description: "Take a copy of a module away (copy_id: jeeta_modules_list, copies). Its accounts, with every post and plan on them, are the module's own again; files kept for it may go out anywhere again. Posts already planned still go out at their time. Returns the copies left. [risk: WRITE]",
             permissions: &[Permission::CapabilitiesManage],
@@ -84,6 +105,12 @@ pub(super) fn definitions() -> Vec<ToolDef> {
 #[serde(deny_unknown_fields)]
 struct IdArgs {
     module_id: String,
+}
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct SnapshotArgs {
+    /// From jeeta_modules_snapshots.
+    snapshot_id: Uuid,
 }
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -405,6 +432,24 @@ fn copy_save<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
         };
         let out = copies::save(d, c, &a.module_id, input, keep).await?;
         to_json(&json!({ "copies": out.copies }))
+    })
+}
+fn snapshots<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let IdArgs { module_id } = args(v)?;
+        to_json(&records::snapshots(d, c, &module_id).await?)
+    })
+}
+fn snapshot_take<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let IdArgs { module_id } = args(v)?;
+        to_json(&records::snapshot_take(d, c, &module_id).await?)
+    })
+}
+fn snapshot_check<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let SnapshotArgs { snapshot_id } = args(v)?;
+        to_json(&records::snapshot_check(d, c, snapshot_id).await?)
     })
 }
 fn copy_remove<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {

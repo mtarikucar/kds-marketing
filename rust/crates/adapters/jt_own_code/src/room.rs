@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 
 use jt_app::ports::own_code::{
     AT, Alert, Alone, Change, Code, Fault, FunctionInfo, Held, JeetaWrite, Left, ModuleInfo, Moved,
-    Origin, PageFrom, Person, Proposal, Ran, Reach, Records, Report, Screen, ScreenName, Source,
-    Status, TrialStep, Version, WRITES,
+    OWN, Origin, PageFrom, Person, Proposal, Ran, Reach, Records, Report, Screen, ScreenName,
+    Source, Status, TrialStep, Version, WRITES,
 };
 use jt_app::usecases::own_code::{PRESSED, reach};
 use jt_own_box::Module;
@@ -1332,7 +1332,8 @@ impl Room {
     /// A page of what the modules of `offer` keep, read out in their box: no other place opens what
     /// they wrote.
     pub fn records_page(&self, offer: &str, from: Option<&PageFrom>) -> Res<Records> {
-        if !self.with_records()?.iter().any(|o| o == offer) {
+        let apart = (offer != OWN).then_some(offer);
+        if !self.dir.join(records(apart)).exists() {
             return Err(no_records());
         }
         let set = Set {
@@ -1345,10 +1346,10 @@ impl Room {
                 base: None,
                 stays: false,
             }],
-            apart: Some(offer.to_owned()),
+            apart: apart.map(str::to_owned),
             ..Set::default()
         };
-        let mut data = self.load(&records(Some(offer)))?;
+        let mut data = self.load(&records(apart))?;
         let nobody_there = Person {
             id: None,
             name: "Jeeta".into(),

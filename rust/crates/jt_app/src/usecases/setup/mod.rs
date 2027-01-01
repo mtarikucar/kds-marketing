@@ -535,7 +535,7 @@ pub struct SetupSaveInput {
     pub handed_over: bool,
 }
 
-fn runs_it(ctx: &Ctx) -> Result<UserId, AppError> {
+pub(super) fn runs_it(ctx: &Ctx) -> Result<UserId, AppError> {
     ctx.require(Permission::TeamManage)?;
     match ctx.actor {
         Actor::Human { user_id } => Ok(user_id),

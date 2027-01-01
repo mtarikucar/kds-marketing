@@ -558,6 +558,11 @@ pub static CATALOG: &[UseCase] = &[
     twin("modules.pin", Exempt, "jeeta_modules_pin", ("PUT", "/api/workspace/pins"), Write),
     twin("modules.remove", Exempt, "jeeta_modules_remove", ("DELETE", "/api/workspace/modules/{module_id}"), Write),
     twin("modules.copy_save", Exempt, "jeeta_modules_copy_save", ("POST", "/api/workspace/modules/{module_id}/copies"), Write),
+    twin("modules.snapshots", Exempt, "jeeta_modules_snapshots", ("GET", "/api/workspace/modules/{module_id}/snapshots"), Read),
+    twin("modules.snapshot_take", Exempt, "jeeta_modules_snapshot_take", ("POST", "/api/workspace/modules/{module_id}/snapshots"), Write),
+    twin("modules.snapshot_check", Exempt, "jeeta_modules_snapshot_check", ("GET", "/api/workspace/snapshots/{snapshot_id}"), Read),
+    panel_only("modules.put_back", Exempt, ("PUT", "/api/workspace/snapshots/{snapshot_id}"), Write),
+    panel_only("modules.records_read", Exempt, ("GET", "/api/workspace/modules/{module_id}/records"), Read),
     twin("modules.copy_remove", Exempt, "jeeta_modules_copy_remove", ("DELETE", "/api/workspace/copies/{copy_id}"), Write),
     // A business's own modules (`usecases::own_code`, ADR 0004): its agent writes one, Jeeta tries
     // it on a copy of the records, the owner decides and may take it back. An agent brings the

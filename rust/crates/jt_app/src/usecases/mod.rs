@@ -55,6 +55,7 @@ pub mod platform_payments;
 pub mod prospects;
 pub mod quality;
 pub mod readiness;
+pub mod records;
 pub mod relay;
 pub mod research;
 pub mod results;

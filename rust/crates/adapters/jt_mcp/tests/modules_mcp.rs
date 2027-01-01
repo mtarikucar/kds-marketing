@@ -7,7 +7,7 @@ fn module_tools_are_discoverable_with_strict_schemas_and_explicit_permissions() 
         .into_iter()
         .filter(|tool| tool.name.starts_with("jeeta_modules_"))
         .collect();
-    assert_eq!(tools.len(), 9);
+    assert_eq!(tools.len(), 12);
     for tool in tools {
         assert_eq!(
             tool.permissions,

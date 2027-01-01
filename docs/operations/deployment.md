@@ -507,6 +507,24 @@ shows as text with no file; their kept bytes go with the file store's daily swee
 keeps, a day later at most. The other images and the documents of WhatsApp customers stay as they
 were.
 
+### Release note: kept modules 0108 (going back to the release before it)
+
+`0108_module_snapshots` adds one table, the modules as they stood at a moment. The release before
+refuses a database holding the migration (`VersionMissing`).
+
+To go back, after step 5's fence and recovery set, as the schema owner from a checkout of this
+release, in one transaction:
+
+```sql
+begin;
+\i rust/migrations/0108_module_snapshots.down.sql
+delete from _sqlx_migrations where version = 108;
+commit;
+```
+
+Then switch `current` to the release before and start it once; its migrator sees 107 applied. What is
+lost: the kept states. The modules' records stay as they are.
+
 ### Release note: read indexes 0107 (going back to the release before it)
 
 `0107_read_indexes` adds twelve indexes and changes no row. The release before refuses a database

@@ -78,6 +78,7 @@ mod ideas;
 pub mod payments;
 pub mod results;
 pub mod sales;
+pub mod snapshots;
 pub use payments::ScriptedDesk;
 pub mod showcase;
 pub use designs::MemDesigns;

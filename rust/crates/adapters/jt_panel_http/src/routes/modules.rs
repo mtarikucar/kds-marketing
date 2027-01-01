@@ -6,10 +6,13 @@ use crate::{
     state::AppState,
 };
 use axum::{Json, extract::State};
+use jt_app::ports::{own_code::Records, snapshots::Snapshot};
 use jt_app::usecases::copies;
 use jt_app::usecases::guide::{self, CloseInput, GuideOut};
 use jt_app::usecases::modules::{self, InstallInput, ModulesOut, PinInput, UpdateInput};
 use jt_app::usecases::quality;
+use jt_app::usecases::records::{self, PutBackOut, ReadInput, SnapshotsOut};
+use uuid::Uuid;
 pub async fn list(
     State(s): State<AppState>,
     WorkspaceCtx(c): WorkspaceCtx,
@@ -91,4 +94,40 @@ pub async fn copy_remove(
     ApiPath(id): ApiPath<String>,
 ) -> Result<Json<ModulesOut>, ApiError> {
     Ok(Json(copies::remove(&s.deps, &c, &id).await?))
+}
+pub async fn snapshots(
+    State(s): State<AppState>,
+    WorkspaceCtx(c): WorkspaceCtx,
+    ApiPath(id): ApiPath<String>,
+) -> Result<Json<SnapshotsOut>, ApiError> {
+    Ok(Json(records::snapshots(&s.deps, &c, &id).await?))
+}
+pub async fn snapshot_take(
+    State(s): State<AppState>,
+    WorkspaceCtx(c): WorkspaceCtx,
+    ApiPath(id): ApiPath<String>,
+) -> Result<Json<Snapshot>, ApiError> {
+    Ok(Json(records::snapshot_take(&s.deps, &c, &id).await?))
+}
+pub async fn snapshot_check(
+    State(s): State<AppState>,
+    WorkspaceCtx(c): WorkspaceCtx,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<PutBackOut>, ApiError> {
+    Ok(Json(records::snapshot_check(&s.deps, &c, id).await?))
+}
+pub async fn put_back(
+    State(s): State<AppState>,
+    WorkspaceCtx(c): WorkspaceCtx,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<PutBackOut>, ApiError> {
+    Ok(Json(records::put_back(&s.deps, &c, id).await?))
+}
+pub async fn records_read(
+    State(s): State<AppState>,
+    WorkspaceCtx(c): WorkspaceCtx,
+    ApiPath(id): ApiPath<String>,
+    ApiQuery(q): ApiQuery<ReadInput>,
+) -> Result<Json<Records>, ApiError> {
+    Ok(Json(records::read(&s.deps, &c, &id, q).await?))
 }
