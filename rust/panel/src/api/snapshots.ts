@@ -17,7 +17,7 @@ export interface SnapshotsOut {
   /** The newest first. */
   snapshots: Snapshot[];
 }
-export type LeftWhy = 'went_on' | 'decided' | 'in_use' | 'needs_another' | 'place_taken' | 'no_room' | 'refused';
+export type LeftWhy = 'went_on' | 'decided' | 'in_use' | 'erased' | 'needs_another' | 'place_taken' | 'no_room' | 'refused';
 export interface PutBackOut {
   snapshot: Snapshot;
   done: boolean;

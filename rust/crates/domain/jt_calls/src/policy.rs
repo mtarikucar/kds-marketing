@@ -198,7 +198,7 @@ pub struct PolicyError {
     pub message: &'static str,
 }
 
-fn refuse(field: &'static str, message: &'static str) -> PolicyError {
+pub(crate) fn refuse(field: &'static str, message: &'static str) -> PolicyError {
     PolicyError { field, message }
 }
 

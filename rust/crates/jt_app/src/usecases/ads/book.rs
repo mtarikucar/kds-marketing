@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use jt_capability::CapabilityId;
 use jt_tenancy::Permission;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{Value, json};
 use time::{Date, Duration, OffsetDateTime};
 
 use super::reach::ad_account;
@@ -16,6 +16,7 @@ use crate::ports::TenantRepos;
 use crate::ports::ads::*;
 use crate::ports::connectors::SiteSignal;
 use crate::usecases::connector::provider_error;
+use crate::usecases::records::Left;
 use crate::usecases::{Deps, ledger_entry};
 
 /// The most bills kept, about five years of five platforms.
@@ -189,6 +190,28 @@ pub async fn tax_set(d: &Deps, ctx: &Ctx, i: TaxInput) -> Result<BookOut, AppErr
     let campaigns = campaigns(r.as_mut()).await?;
     r.commit().await?;
     Ok(out(&campaigns, book, ctx.now))
+}
+
+/// Puts the tax and the bills of `then` back over `now` (`usecases::records`): a bill saved since
+/// stays, and one saved again since is the earlier one again.
+pub(crate) fn put_back(now: &Value, then: &mut Value) -> Option<Left> {
+    let read = |v: &Value| serde_json::from_value::<AdsBook>(v["data"].clone()).ok();
+    let (Some(book), Some(mut old)) = (read(now), read(then)) else {
+        return Some(Left::Refused);
+    };
+    let of = |i: &AdInvoice| (i.month, format!("{:?}", i.platform), i.currency.clone());
+    let had: BTreeSet<_> = old.invoices.iter().map(of).collect();
+    let since = book.invoices.iter().filter(|i| !had.contains(&of(i)));
+    old.invoices.extend(since.cloned());
+    if old.invoices.len() > MAX_INVOICES {
+        return Some(Left::NoRoom);
+    }
+    then["data"] = if old == book {
+        now["data"].clone()
+    } else {
+        json!(old)
+    };
+    None
 }
 
 async fn keep(

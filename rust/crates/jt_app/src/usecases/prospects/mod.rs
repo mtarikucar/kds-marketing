@@ -134,12 +134,15 @@ pub(crate) fn with_purge_after(mut p: Prospect, policy: &ProspectsPolicy) -> Pro
 
 /// Forgets the create requests that recorded prospect `id` (an erasure, a do-not-contact mark, a
 /// purge): a replay of one never answers a row that is gone or scrubbed. What the business's own
-/// fields say of it goes too.
+/// fields and the module's snapshots say of it goes too.
 pub(crate) async fn forget_requests(
     r: &mut dyn TenantRepos,
     id: ProspectId,
 ) -> Result<u64, AppError> {
     own_fields::forget(r, modules::PROSPECTS, id.as_uuid()).await?;
+    r.snapshots()
+        .forget(modules::PROSPECTS, "prospects", id.as_uuid())
+        .await?;
     r.request_keys()
         .forget(REQUEST_KEY_PREFIX, "prospect_id", &id.as_uuid().to_string())
         .await

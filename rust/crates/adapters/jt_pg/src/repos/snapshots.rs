@@ -190,6 +190,28 @@ impl SnapshotRepo for PgTenantRepos {
         Ok(())
     }
 
+    async fn forget(
+        &mut self,
+        module: &str,
+        table: &'static str,
+        id: Uuid,
+    ) -> Result<(), AppError> {
+        sqlx::query(
+            "update module_snapshots set data = jsonb_set(data, array[$3], coalesce((\
+             select jsonb_agg(r) from jsonb_array_elements(data->$3) r where r->>'id' <> $4), '[]')) \
+             where workspace_id = $1 and module_id = $2 \
+             and data->$3 @> jsonb_build_array(jsonb_build_object('id', $4))",
+        )
+        .bind(self.workspace_id().as_uuid())
+        .bind(module)
+        .bind(table)
+        .bind(id.to_string())
+        .execute(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "forget a record in the modules' states"))?;
+        Ok(())
+    }
+
     async fn hold(&mut self, table: &'static str) -> Result<(), AppError> {
         sqlx::query(&format!(
             "select 1 from {table} where workspace_id = $1 for update"

@@ -29,7 +29,7 @@ use super::modules::{
     ADS, CALLS, CONTENT, DESIGN, IDEAS, INBOX, MATERIALS, OUTREACH, PROSPECTS, RESULTS, SALES,
     SOCIAL, STRATEGY,
 };
-use super::{Deps, hash_token, invalid, knowledge, ledger_entry, setup};
+use super::{Deps, ads, hash_token, invalid, knowledge, ledger_entry, setup};
 use crate::ctx::Ctx;
 use crate::error::AppError;
 use crate::ports::own_code::{OWN, PageFrom, Records, Table as Counted};
@@ -60,8 +60,11 @@ pub enum How {
         stays: &'static [&'static str],
         /// A person in it, who may ask to be forgotten: it stays too, and no snapshot holds it.
         never: &'static [&'static str],
-        /// Why a row that stands now (the first) is not put back to the one of the snapshot.
+        /// Why a row that stands now (the first) is not put back to the one of the snapshot, which
+        /// it may change first: what was added to it since stays.
         unless: Option<Unless>,
+        /// Whether one that is missing is added. Not where a missing one was erased.
+        adds: bool,
     },
     /// Its rows are never changed: a missing one is added.
     Add,
@@ -77,6 +80,9 @@ pub struct Table {
     /// `None`: no module's own.
     pub module: Option<&'static str>,
     pub how: How,
+    /// The fields a snapshot holds and putting back changes, `data.x` for one in its `data`; all of
+    /// them when empty.
+    pub only: &'static [&'static str],
 }
 
 const fn of(module: &'static str, name: &'static str, how: How) -> Table {
@@ -84,6 +90,20 @@ const fn of(module: &'static str, name: &'static str, how: How) -> Table {
         name,
         module: Some(module),
         how,
+        only: &[],
+    }
+}
+const fn part(
+    module: &'static str,
+    name: &'static str,
+    only: &'static [&'static str],
+    how: How,
+) -> Table {
+    Table {
+        name,
+        module: Some(module),
+        how,
+        only,
     }
 }
 const fn shared(name: &'static str) -> Table {
@@ -91,6 +111,7 @@ const fn shared(name: &'static str) -> Table {
         name,
         module: None,
         how: How::Stays,
+        only: &[],
     }
 }
 const BACK: How = back(&[]);
@@ -99,14 +120,25 @@ const fn back(stays: &'static [&'static str]) -> How {
         stays,
         never: &[],
         unless: None,
+        adds: true,
     }
 }
-type Unless = fn(&Value, &Value) -> Option<Left>;
+type Unless = fn(&Value, &mut Value) -> Option<Left>;
 const fn back_unless(stays: &'static [&'static str], unless: Unless) -> How {
     How::Back {
         stays,
         never: &[],
         unless: Some(unless),
+        adds: true,
+    }
+}
+/// A missing one was erased, or is not there for a reason: it stays away.
+const fn back_if_there(stays: &'static [&'static str], unless: Option<Unless>) -> How {
+    How::Back {
+        stays,
+        never: &[],
+        unless,
+        adds: false,
     }
 }
 
@@ -132,7 +164,7 @@ pub const TABLES: &[Table] = &[
     of(IDEAS, "studio_trends", How::Out),
     // Materials: who agreed to be shown, and what was erased, is never undone.
     of(MATERIALS, "studio_material_policy", BACK),
-    of(MATERIALS, OLAYS, How::Back { stays: &[], never: &["client"], unless: Some(day_decided) }),
+    of(MATERIALS, OLAYS, How::Back { stays: &[], never: &["client"], unless: Some(day_decided), adds: true }),
     of(MATERIALS, MATERIAL_ROWS, How::Out),
     of(MATERIALS, "studio_material_intelligence", How::Out),
     of(MATERIALS, "studio_material_productions", How::Out),
@@ -158,8 +190,8 @@ pub const TABLES: &[Table] = &[
     of(SOCIAL, "studio_publish_attempts", How::Out),
     of(SOCIAL, "studio_publications", How::Out),
     of(SOCIAL, "social_account_days", How::Out),
-    // Ads: all of it is money.
-    of(ADS, "ads_books", How::Out),
+    // Ads: the tax and the bills people wrote down. The rest is money.
+    of(ADS, "ads_books", back_unless(&["lists", "signals"], ads::book::put_back)),
     of(ADS, "ads_campaigns", How::Out),
     of(ADS, "studio_arms", How::Out),
     of(ADS, "studio_adset_bindings", How::Out),
@@ -206,7 +238,7 @@ pub const TABLES: &[Table] = &[
     of(INBOX, "public_cursors", How::Stays),
     of(INBOX, "mail_cursors", How::Stays),
     // Calls.
-    of(CALLS, "call_workers", How::Out),
+    of(CALLS, "call_workers", back_if_there(&["kind", "state", "since", "days", "tested"], None)),
     of(CALLS, "call_queue_items", How::Out),
     of(CALLS, "call_sessions", How::Out),
     of(CALLS, "call_turns", How::Out),
@@ -221,7 +253,9 @@ pub const TABLES: &[Table] = &[
     of(OUTREACH, "outreach_enrollments", How::Out),
     of(OUTREACH, "outreach_sends", How::Out),
     // The prospect pool.
-    of(PROSPECTS, "prospects", How::Out),
+    // What was written about a business. Who it is, how it is reached and what was decided on it
+    // stay as they are, and one that was erased does not come back.
+    part(PROSPECTS, "prospects", WRITTEN_OF_A_BUSINESS, back_if_there(&[], Some(business_decided))),
     of(PROSPECTS, "prospect_keys", How::Out),
     of(PROSPECTS, "prospect_scores", How::Out),
     of(PROSPECTS, "research_tasks", How::Out),
@@ -290,6 +324,29 @@ pub const TABLES: &[Table] = &[
     shared("workspaces"),
 ];
 
+/// What a module keeps in a table that is not its own, and may be read out and put back with it.
+pub const PARTS: &[Table] = &[part(
+    CALLS,
+    POLICIES,
+    &["calls"],
+    back_if_there(&[], Some(call_settings)),
+)];
+const POLICIES: &str = "workspace_policies";
+/// The city is not one: the pool finds a business by its name and city.
+const WRITTEN_OF_A_BUSINESS: &[&str] = &[
+    "id",
+    "status",
+    "sector",
+    "district",
+    "language",
+    "segment_key",
+    "icp_key",
+    "labels",
+    "data.size",
+    "data.signals",
+    "data.notes",
+];
+
 /// Put back by the knowledge base itself: a card's change moves the frame made from it.
 const KNOWLEDGE_CARDS: &str = "knowledge_cards";
 /// What the business added to the modules' records (`usecases::own_fields`).
@@ -318,12 +375,15 @@ fn packed(module: &str) -> impl Iterator<Item = &'static Table> {
     of_module(module).filter(back)
 }
 fn of_module(module: &str) -> impl Iterator<Item = &'static Table> {
-    TABLES.iter().filter(move |t| t.module == Some(module))
+    TABLES
+        .iter()
+        .chain(PARTS)
+        .filter(move |t| t.module == Some(module))
 }
 
 /// A production was opened from the idea, or it was chosen to be made, and was not then; or the
 /// other way round.
-fn idea_went_on(now: &Value, then: &Value) -> Option<Left> {
+fn idea_went_on(now: &Value, then: &mut Value) -> Option<Left> {
     let is = |idea: &Value, status: &str| idea["status"] == status;
     if is(now, "in_production") != is(then, "in_production") {
         return Some(Left::WentOn);
@@ -331,11 +391,31 @@ fn idea_went_on(now: &Value, then: &Value) -> Option<Left> {
     (is(now, "accepted") != is(then, "accepted")).then_some(Left::Decided)
 }
 /// Posts are asked for a day only once it is confirmed.
-fn day_decided(now: &Value, then: &Value) -> Option<Left> {
+fn day_decided(now: &Value, then: &mut Value) -> Option<Left> {
+    (now["status"] != then["status"]).then_some(Left::Decided)
+}
+/// What people wrote goes back into the call settings; what is allowed stays as it is now.
+fn call_settings(now: &Value, then: &mut Value) -> Option<Left> {
+    let read = |v: &Value| serde_json::from_value::<jt_calls::CallPolicy>(v["calls"].clone()).ok();
+    let (Some(policy), Some(old)) = (read(now), read(then)) else {
+        return Some(Left::Refused);
+    };
+    let Ok(back) = policy.put_back(&old) else {
+        return Some(Left::Refused);
+    };
+    then["calls"] = if back == policy {
+        now["calls"].clone()
+    } else {
+        json!(back)
+    };
+    None
+}
+/// It was qualified, turned down, moved to the inbox or put on the list since.
+fn business_decided(now: &Value, then: &mut Value) -> Option<Left> {
     (now["status"] != then["status"]).then_some(Left::Decided)
 }
 /// Posts are asked for an occasion only while it is on.
-fn switched(now: &Value, then: &Value) -> Option<Left> {
+fn switched(now: &Value, then: &mut Value) -> Option<Left> {
     (now["enabled"] != then["enabled"]).then_some(Left::Decided)
 }
 /// What says how far a work is: with one of these as it was, an agent would take it up again.
@@ -355,7 +435,7 @@ const HOW_FAR: &[&str] = &[
     "studio",
 ];
 /// The work moved since, an agent holds it, or some of it is planned or out.
-fn work_went_on(now: &Value, then: &Value) -> Option<Left> {
+fn work_went_on(now: &Value, then: &mut Value) -> Option<Left> {
     fn planned(v: &Value) -> bool {
         match v {
             Value::Object(o) => o
@@ -370,7 +450,7 @@ fn work_went_on(now: &Value, then: &Value) -> Option<Left> {
     (moved || !now["claim"].is_null() || planned(now)).then_some(Left::WentOn)
 }
 /// Orders stand in the stages by their key.
-fn stages_moved(now: &Value, then: &Value) -> Option<Left> {
+fn stages_moved(now: &Value, then: &mut Value) -> Option<Left> {
     let keys = |v: &Value| -> Vec<Value> {
         let stages = v["stages"].as_array();
         stages
@@ -392,6 +472,8 @@ pub enum Left {
     Decided,
     /// What it would change is in use.
     InUse,
+    /// It was erased since.
+    Erased,
     /// It names a record that is gone.
     NeedsAnother,
     /// Another record has taken its name or place since.
@@ -501,13 +583,6 @@ pub async fn snapshots(deps: &Deps, ctx: &Ctx, id: &str) -> Result<SnapshotsOut,
 pub async fn snapshot_take(deps: &Deps, ctx: &Ctx, id: &str) -> Result<Snapshot, AppError> {
     ctx.require(Permission::CapabilitiesManage)?;
     let module = built_in(id)?;
-    if packed(module).next().is_none() {
-        return Err(AppError::conflict_with(
-            "Nothing of this module can go back to an earlier state: what it holds was sent, paid \
-             or said. Its records can be read out with the step modules.records_read",
-            json!({ "module_id": module, "reason": "nothing_to_put_back" }),
-        ));
-    }
     let mut r = deps.uow.tenant(ctx.workspace_id).await?;
     let snapshot = take(deps, ctx, r.as_mut(), module, TakenFor::Asked).await?;
     r.commit().await?;
@@ -601,17 +676,32 @@ async fn as_it_stands(r: &mut dyn TenantRepos, module: &str) -> Result<Rows, App
                 json!({ "module_id": module, "reason": "too_many_records" }),
             ));
         }
-        rows.iter_mut().for_each(|row| bare(t.how, row));
+        rows.iter_mut().for_each(|row| bare(t, row));
         all.insert(t.name.to_owned(), Value::Array(rows));
     }
     Ok(all)
 }
 
 /// Takes out of `row` what no snapshot holds.
-fn bare(how: How, row: &mut Value) {
+fn bare(t: &Table, row: &mut Value) {
     without_secrets(row);
-    if let How::Back { never, .. } = how {
+    only(t.only, row);
+    if let How::Back { never, .. } = t.how {
         never.iter().for_each(|name| without(row, name));
+    }
+}
+
+/// Keeps of `row` the fields `names` says, all of them when it says none.
+fn only(names: &[&str], row: &mut Value) {
+    let Some(fields) = row.as_object_mut().filter(|_| !names.is_empty()) else {
+        return;
+    };
+    let in_data = |name: &str| names.iter().any(|n| n.strip_prefix("data.") == Some(name));
+    fields.retain(|k, _| {
+        names.contains(&k.as_str()) || k == "data" && names.iter().any(|n| n.starts_with("data."))
+    });
+    if let Some(data) = fields.get_mut("data").and_then(Value::as_object_mut) {
+        data.retain(|k, _| in_data(k));
     }
 }
 
@@ -679,6 +769,10 @@ async fn put(
     };
     let tables: Vec<&Table> = packed(&out.snapshot.module_id).collect();
     for t in &tables {
+        if t.name == POLICIES {
+            // Every edit of the policies takes turns under this lock.
+            r.workspace_policy().get().await?;
+        }
         r.snapshots().hold(t.name).await?;
     }
     let mut before = Rows::new();
@@ -739,7 +833,7 @@ async fn put_table(
         let needs = new_links(&then, now.as_ref())
             .iter()
             .any(|l| gone.contains(l));
-        match step(t.how, then, now.as_ref(), ctx.now) {
+        match step(t, then, now.as_ref(), ctx.now) {
             Step::Same => did.same += 1,
             Step::Leave(why) => left.push((name, why)),
             Step::Write(_) if needs => left.push((name, Left::NeedsAnother)),
@@ -760,7 +854,7 @@ async fn put_table(
             Some(why) => left.push((name_of(row), why)),
             None => {
                 did.changed += 1;
-                bare(t.how, &mut stood);
+                bare(t, &mut stood);
                 before.push(stood);
             }
         }
@@ -881,35 +975,66 @@ const MARKS: &[&str] = &[
 ];
 
 /// `then`: the row as the snapshot has it; `now`: as it stands.
-fn step(how: How, mut then: Value, now: Option<&Value>, at: OffsetDateTime) -> Step {
-    let (
-        How::Back {
-            stays,
-            never,
-            unless,
-        },
-        Some(now),
-    ) = (how, now)
+fn step(t: &Table, mut then: Value, now: Option<&Value>, at: OffsetDateTime) -> Step {
+    let Some(now) = now else {
+        return match t.how {
+            How::Back { adds: false, .. } => Step::Leave(Left::Erased),
+            _ => Step::Write(then),
+        };
+    };
+    let How::Back {
+        stays,
+        never,
+        unless,
+        ..
+    } = t.how
     else {
         // Only [`How::Back`] changes a row that is there.
-        return now.map_or(Step::Write(then), |_| Step::Same);
+        return Step::Same;
     };
     for name in stays.iter().chain(never).chain(MARKS) {
         keep(&mut then, now, name);
     }
-    // A snapshot holds no keys, so a row that differs in them alone did not change.
-    let mut known = now.clone();
-    without_secrets(&mut known);
-    let differs = |(k, v): (&String, &Value)| known.get(k) != Some(v);
-    if !then.as_object().is_some_and(|o| o.iter().any(differs)) {
+    if !t.only.is_empty() {
+        rest_of(&mut then, now);
+    }
+    if same(&then, now) {
         return Step::Same;
     }
-    if let Some(why) = unless.and_then(|u| u(now, &then)) {
+    if let Some(why) = unless.and_then(|u| u(now, &mut then)) {
         return Step::Leave(why);
+    }
+    if same(&then, now) {
+        return Step::Same;
     }
     secrets_of(&mut then, now);
     moved_on(&mut then, at);
     Step::Write(then)
+}
+
+/// Whether `now` has all of `then`. A snapshot holds no keys, so a row that differs in them alone
+/// did not change.
+fn same(then: &Value, now: &Value) -> bool {
+    let mut known = now.clone();
+    without_secrets(&mut known);
+    let has = |(k, v): (&String, &Value)| known.get(k) == Some(v);
+    then.as_object().is_none_or(|o| o.iter().all(has))
+}
+
+/// Gives `then`, and its `data`, what it does not say from `now`: the table takes whole rows.
+fn rest_of(then: &mut Value, now: &Value) {
+    fn one(then: Option<&mut Value>, now: Option<&Value>) {
+        let then = then.and_then(Value::as_object_mut);
+        if let (Some(then), Some(now)) = (then, now.and_then(Value::as_object)) {
+            for (k, v) in now {
+                then.entry(k.clone()).or_insert_with(|| v.clone());
+            }
+        }
+    }
+    let mut now = now.clone();
+    without_secrets(&mut now);
+    one(then.get_mut("data"), now.get("data"));
+    one(Some(then), Some(&now));
 }
 
 /// `name` in `row` and in its `data` as `now` has it.
@@ -1075,7 +1200,13 @@ pub async fn read(deps: &Deps, ctx: &Ctx, id: &str, input: ReadInput) -> Result<
         ));
     };
     out.rows = r.snapshots().rows(table.name, input.after, limit).await?;
-    out.rows.iter_mut().for_each(without_secrets);
+    let part = PARTS.iter().any(|p| std::ptr::eq(p, table));
+    for row in &mut out.rows {
+        without_secrets(row);
+        if part {
+            only(table.only, row);
+        }
+    }
     out.next = more(&out.rows);
     Ok(out)
 }
@@ -1127,7 +1258,7 @@ pub async fn nightly(deps: &Deps, ctx: &Ctx) -> Result<Night, AppError> {
     };
     let modules: BTreeSet<&'static str> = TABLES.iter().filter_map(|t| t.module).collect();
     for module in modules {
-        if fresh(module) || packed(module).next().is_none() {
+        if fresh(module) {
             continue;
         }
         let one = async {
@@ -1150,15 +1281,15 @@ mod tests {
 
     const AT: OffsetDateTime = OffsetDateTime::UNIX_EPOCH;
 
-    fn back(stays: &'static [&'static str]) -> How {
-        super::back(stays)
+    fn back(stays: &'static [&'static str]) -> Table {
+        of(IDEAS, "ideas", super::back(stays))
     }
 
     #[test]
     fn a_row_that_only_moved_on_did_not_change() {
         let then = json!({"id":"a","revision":1,"data":{"title":"x","revision":1}});
         let now = json!({"id":"a","revision":4,"new":true,"data":{"title":"x","revision":4}});
-        assert_eq!(step(BACK, then, Some(&now), AT), Step::Same);
+        assert_eq!(step(&back(&[]), then, Some(&now), AT), Step::Same);
     }
 
     #[test]
@@ -1167,7 +1298,7 @@ mod tests {
         let now = json!({"id":"a","paused":["b"],"data":{"title":"y","revision":4}});
         let want = json!({"id":"a","paused":["b"],"data":{"title":"x","revision":5}});
         assert_eq!(
-            step(back(&["paused"]), then, Some(&now), AT),
+            step(&back(&["paused"]), then, Some(&now), AT),
             Step::Write(want)
         );
     }
@@ -1176,16 +1307,16 @@ mod tests {
     fn a_work_that_is_planned_is_left() {
         let row =
             |title: &str, slot: Value| json!({"data":{"title":title,"posts":[{"slot_id":slot}]}});
-        let how = || back_unless(&[], work_went_on);
+        let how = of(CONTENT, PROJECTS, back_unless(&[], work_went_on));
         let free = row("y", Value::Null);
         let then = || row("x", Value::Null);
         assert!(matches!(
-            step(how(), then(), Some(&free), AT),
+            step(&how, then(), Some(&free), AT),
             Step::Write(_)
         ));
         let planned = row("y", json!("s"));
         assert_eq!(
-            step(how(), then(), Some(&planned), AT),
+            step(&how, then(), Some(&planned), AT),
             Step::Leave(Left::WentOn)
         );
     }
