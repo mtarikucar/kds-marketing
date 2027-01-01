@@ -162,7 +162,7 @@ const QUESTIONS: &[Question] = &[
             (
                 &[OUTREACH],
                 partly(
-                    "One real campaign went out, to our own mailbox; none has gone to other businesses yet.",
+                    "One real campaign, to our own mailbox, was accepted by the mail server, but its arrival was not seen; none has gone to other businesses yet.",
                 ),
             ),
             (
