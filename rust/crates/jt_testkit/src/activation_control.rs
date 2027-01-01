@@ -460,6 +460,14 @@ impl PlatformRepos for Platform {
     ) -> Result<(), AppError> {
         self.inner.showcase_decide(version).await
     }
+    async fn showcase_inspected(
+        &mut self,
+        offer: uuid::Uuid,
+        version: i32,
+        found: &jt_app::ports::showcase::Inspection,
+    ) -> Result<(), AppError> {
+        self.inner.showcase_inspected(offer, version, found).await
+    }
     async fn showcase_version(
         &mut self,
         offer: uuid::Uuid,

@@ -104,6 +104,11 @@ sunduğu kendi modülleri. Sunulan **Modülün** tarifi ve varsa kodu gider, **K
 evetiyle çıkar. Ekrandaki adı **Store**.
 _Avoid_: pazar yeri
 
+**Denetim** (`inspection`):
+Bir **Vitrin** sürümünün onaycıdan önce kendiliğinden geçtiği, herkes için aynı olan kıstaslar. Kalan gönderilemez,
+geçen onaycıyı bekler; makinenin karar veremediği satırları onaycı okur.
+_Avoid_: inceleme (o, onaycının işidir)
+
 **Durdurulan sürüm** (`stopped version`):
 Kendi kodunu çalıştıran bir **Vitrin** **Modülünün**, onaycının nedenini yazarak bütün işletmelerde birden
 durdurduğu sürümü. **Kayıtlar** kalır; onaycı izin verince ya da yeni sürüm gelince yine çalışır.

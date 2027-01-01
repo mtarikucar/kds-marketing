@@ -601,6 +601,51 @@ fn a_module_of_another_business_keeps_its_name_and_its_seller() {
     );
 }
 
+#[test]
+fn a_part_that_no_test_misses_is_named_and_so_is_what_the_tests_asked_of_jeeta() {
+    let code = r#"export default {
+  title: "Notes", about: "Keeps notes", place: null, uses: ["jeeta_inbox_people_get", "jeeta_inbox_notes_add"],
+  migrations: [{ id: "notes-1", sql: "create table notes(id integer primary key, text text not null)" }],
+  functions: {
+    add: { about: "Add a note", write: true, input: { properties: { text: { type: "string" } }, required: ["text"] },
+      run(ctx, g) { ctx.insert("insert into notes(text) values(?)", g.text); } },
+    list: { about: "The notes", run: (ctx) => ctx.all("select text from notes order by id") },
+    who: { about: "Who it is", run: (ctx) => ctx.jeeta.read("jeeta_inbox_people_get", {}).name },
+    count: { about: "How many", run: (ctx) => ctx.one("select count(*) n from notes").n },
+  },
+  on: { sale(ctx, d) { ctx.insert("insert into notes(text) values(?)", d.title); } },
+  does: { tidy: { about: "Empties old notes", run(ctx) { ctx.run("delete from notes"); } } },
+  watch: { many: { run: (ctx) => ctx.one("select count(*) n from notes").n > 1 ? [{ key: "many", title: "Many" }] : [] } },
+};"#;
+    let tests = r#"
+export function keeps_a_note(t) { t.call("notes", "add", { text: "a" }); t.equal(t.call("notes", "list"), [{ text: "a" }]); }
+export function hears_a_sale(t) { t.event("notes", "sale", { title: "b" }); t.equal(t.call("notes", "list"), [{ text: "b" }]); }
+export function names_them(t) { t.fake("jeeta_inbox_people_get", { name: "Ada" }); t.equal(t.call("notes", "who"), "Ada"); }
+export function is_quiet(t) { t.call("notes", "count"); t.does("notes", "tidy"); t.equal(t.watch("notes", "many"), []); }
+"#;
+    let temp = Temp::new();
+    let code = Code {
+        key: "notes".into(),
+        code: code.into(),
+        tests: tests.into(),
+        from: None,
+        apart: None,
+        base: None,
+        stays: false,
+    };
+    let weighed = temp.room().weigh(&code).unwrap();
+    assert_eq!(
+        weighed.tests,
+        ["hears_a_sale", "is_quiet", "keeps_a_note", "names_them"]
+    );
+    assert_eq!(
+        weighed.unnoticed,
+        ["functions.count", "does.tidy", "watch.many"]
+    );
+    assert_eq!(weighed.asked, ["jeeta_inbox_people_get"]);
+    assert!(weighed.untried.is_empty());
+}
+
 /// A module that keeps notes in a table of the name every module here uses, and tries to reach
 /// the module beside it.
 fn notes(other: &str) -> String {

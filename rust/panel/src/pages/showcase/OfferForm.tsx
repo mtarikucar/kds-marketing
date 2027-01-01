@@ -1,13 +1,17 @@
 import { KeepForm } from '@/lib/keepForm';
 import { useState } from 'react';
+import { useMutation } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { LockKeyhole, Send } from 'lucide-react';
-import { sendOffer, type OfferInput, type OwnOffer, type Pricing, type Showcase } from '@/api/showcase';
+import { checkOffer, sendOffer, type OfferInput, type OwnOffer, type Pricing, type Showcase } from '@/api/showcase';
 import { QueryState } from '@/components/QueryState';
-import { Button, Callout, Checkbox, Field, Input, SegmentedControl, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Textarea } from '@/components/ui';
+import { Button, Callout, Checkbox, Field, Input, SegmentedControl, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Textarea, toast } from '@/components/ui';
+import { errorMessage } from '@/lib/errors';
 import { minorDigits, minorToInput, parseMinor } from '@/lib/format';
 import { MakerAnswers, complete, type Given } from '@/pages/quality/MakerAnswers';
 import { useModuleQuality } from '@/pages/quality/Quality';
+import { InspectionList } from './Inspection';
+import { EMPTY, MakingFields } from './MakingFields';
 import { useDeal } from './shared';
 
 /** Sending a module to the showcase: how it reads there and how it is given. An offer whose own module is gone goes on under one of `choices`. */
@@ -32,13 +36,21 @@ export function OfferForm({ data, choices, before, onDone }: { data: Showcase; c
   const stood = Object.fromEntries(questions.flatMap((q) => (q.state ? [[q.question, { state: q.state, why: q.why ?? '' }]] : [])));
   const given: Given = { ...before?.answers, ...stood, ...typed };
   const said = asked.data ? complete(questions, given) : null;
+  const [making, setMaking] = useState(before?.making ?? EMPTY);
+  const body = {
+    module_id: module.id, ...(before ? { offer_id: before.offer_id } : {}), title: title.trim(), summary: summary.trim(), note: note.trim(), making,
+    answers: said ?? {}, ...(code && health ? { health_records: health === 'yes' } : {}),
+  };
+  const check = useMutation({ mutationFn: () => checkOffer(body), onError: (e) => { toast.error(errorMessage(t, e)); } });
   const ready = !!said && !!title.trim() && !!summary.trim() && !!pricing && (!code || (read && !!health));
   return (
     <KeepForm
       className="flex flex-col gap-5"
       onSubmit={(e) => {
         e.preventDefault();
-        if (ready && pricing && said) send.mutate({ module_id: module.id, ...(before ? { offer_id: before.offer_id } : {}), title: title.trim(), summary: summary.trim(), pricing, note: note.trim(), answers: said, ...(code ? { code_is_read: true, health_records: health === 'yes' } : {}) });
+        if (!ready || !pricing) return;
+        // What falls short stays here, with what it lacks beside it.
+        check.mutate(undefined, { onSuccess: (found) => { if (found.ready) send.mutate({ ...body, pricing, ...(code ? { code_is_read: true } : {}) }); } });
       }}
     >
       {module.id !== before?.module_id && before && (
@@ -63,6 +75,7 @@ export function OfferForm({ data, choices, before, onDone }: { data: Showcase; c
         <div><dt className="flex items-center gap-1.5 font-medium"><LockKeyhole className="h-4 w-4 text-muted-foreground" aria-hidden="true" />{t('showcase.staysHere')}</dt><dd className="mt-1 text-muted-foreground">{t('showcase.staysHereList')}</dd></div>
       </dl>
       <QueryState query={asked}><MakerAnswers questions={questions} given={given} onChange={(question, answer) => setTyped((old) => ({ ...old, [question]: answer }))} /></QueryState>
+      <MakingFields value={making} onChange={setMaking} code={code} defaultOpen={!before?.making} />
       {code && (
         <div className="space-y-1.5">
           <span className="block text-sm font-medium">{t('showcase.asksHealth')}</span>
@@ -72,7 +85,11 @@ export function OfferForm({ data, choices, before, onDone }: { data: Showcase; c
       )}
       {code && !data.seller_known && <Callout tone="info">{t('showcase.sellerFirst')}</Callout>}
       {code && <label className="flex items-start gap-2 text-sm"><Checkbox className="mt-0.5" checked={read} onCheckedChange={(v) => setRead(v === true)} /><span>{t('showcase.codeIsRead')}</span></label>}
-      <Button type="submit" className="self-start" loading={send.isPending} disabled={!ready}>{t('showcase.send')}</Button>
+      {check.data && <InspectionList of={check.data.inspection} problems={check.data.problems} />}
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" loading={send.isPending || check.isPending} disabled={!ready}>{t('showcase.send')}</Button>
+        <Button type="button" variant="outline" disabled={check.isPending || send.isPending} onClick={() => check.mutate()}>{t('showcase.check')}</Button>
+      </div>
     </KeepForm>
   );
 }

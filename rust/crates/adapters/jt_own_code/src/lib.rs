@@ -19,7 +19,7 @@ use async_trait::async_trait;
 use jt_app::error::AppError;
 use jt_app::ports::own_code::{
     Alone, Caller, Change, Code, Held, History, Left, ModuleInfo, Moved, OwnCode, PageFrom,
-    Proposal, Ran, Records, Screen, Source, Status, Then, Used,
+    Proposal, Ran, Records, Screen, Source, Status, Then, Used, Weighed,
 };
 use jt_tenancy::WorkspaceId;
 use serde_json::Value;
@@ -235,6 +235,16 @@ impl OwnCode for FileOwnCode {
         off(move || {
             let _turn = turn;
             Room::bare(boxes)?.examine(&code)
+        })
+        .await
+    }
+    async fn weigh(&self, code: &Code) -> Result<Weighed, AppError> {
+        let turn = Arc::clone(&self.turns);
+        let turn = turn.acquire_owned().await.map_err(|_| stopped())?;
+        let (boxes, code) = (self.boxes.clone(), code.clone());
+        off(move || {
+            let _turn = turn;
+            Room::bare(boxes)?.weigh(&code)
         })
         .await
     }

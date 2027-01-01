@@ -2,7 +2,8 @@
 //! or by quote
 //! (migration `0099_showcase`).
 //!
-//! 1. The seller sends a version ([`offer`]); it waits for the showcase's reviewer ([`review`]).
+//! 1. The seller sends a version ([`offer`]). It is inspected ([`super::showcase_gate`]); one that
+//!    passes waits for the showcase's reviewer ([`review`]).
 //! 2. Once listed, every other business sees it ([`list`], [`get`]) and what it would do in its
 //!    own workspace.
 //! 3. A free one is taken at once ([`take`]). For one by quote the buyer asks ([`quote_ask`]),
@@ -36,16 +37,17 @@ use jt_tenancy::{Permission, WorkspaceId};
 use super::knowledge::{conflict, person};
 use super::modules::{self, Blueprint, InstallInput};
 use super::own_code::{self, Touch};
+pub use super::showcase_offer::{CheckInput, CheckOut, OfferInput, check, offer};
 use super::showcase_sales::{self, OrderOut, PayoutOut};
 use super::showcase_scan::{self, Finding};
 use super::showcase_updates;
-use super::{Deps, action, hash_token, invalid, ledger_entry};
+use super::{Deps, action, invalid, ledger_entry};
 use crate::ctx::Ctx;
 use crate::error::{AppError, ErrorCode};
 use crate::ports::own_code::{Code, Origin, Status};
 use crate::ports::showcase::{
-    Offer, OfferVersion, Order, OrderState, Package, PackedCode, Pricing, Quote, QuoteState,
-    Seller, SellerCheck, Stop, Taking, VersionState,
+    Inspection, Making, Offer, OfferVersion, Order, OrderState, Package, PackedCode, Pricing,
+    Quote, QuoteState, Seller, SellerCheck, Stop, Taking, VersionState,
 };
 use crate::ports::{PlatformRepos, TenantRepos};
 
@@ -65,32 +67,6 @@ const STEP_PREVIEW: usize = 80;
 // ---------------------------------------------------------------------------------------------
 // Inputs
 // ---------------------------------------------------------------------------------------------
-
-#[derive(Clone, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct OfferInput {
-    pub module_id: String,
-    /// The offer this is the next version of, when the module has another id than the version
-    /// before: a changed module is a new identity in its workspace (`modules::install`).
-    #[serde(default)]
-    pub offer_id: Option<Uuid>,
-    pub title: String,
-    pub summary: String,
-    pub pricing: Pricing,
-    #[serde(default)]
-    pub note: String,
-    /// The seller knows that whoever takes the module can read its code; needed for one that runs
-    /// its own.
-    #[serde(default)]
-    pub code_is_read: bool,
-    /// Whether it keeps records of people's health; needed for one that runs its own code.
-    #[serde(default)]
-    pub health_records: Option<bool>,
-    /// What its maker answers for it (`usecases::quality`), over what the version before and the
-    /// module itself said already.
-    #[serde(default)]
-    pub answers: super::quality::Answers,
-}
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -225,6 +201,10 @@ pub struct OwnOut {
     pub stopped: Vec<StoppedOut>,
     /// What its maker answered for the latest version; the next one starts from it.
     pub answers: super::quality::Answers,
+    /// How its maker said it was made; the next version starts from it.
+    pub making: Option<Making>,
+    /// What the automatic inspection found in the latest version.
+    pub inspection: Option<Inspection>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -292,6 +272,8 @@ pub struct DetailOut {
     pub code: Option<CodeOut>,
     /// How it answers the questions every module answers.
     pub answers: Vec<super::quality::AnswerOut>,
+    /// How to reach its maker.
+    pub support: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -332,6 +314,10 @@ pub struct ReviewOut {
     pub blueprint: Blueprint,
     /// How it answers the questions every module answers.
     pub answers: Vec<super::quality::AnswerOut>,
+    /// What the automatic inspection found; `None`: it was not inspected yet.
+    pub inspection: Option<Inspection>,
+    /// How its maker says it was made.
+    pub making: Option<Making>,
     /// Its own code and tests, while it waits for the answer.
     pub code: Option<PackedCode>,
     /// What that code may do where it is taken.
@@ -440,7 +426,7 @@ pub(super) fn text(field: &str, raw: &str, most: usize, needed: bool) -> Result<
     Ok(v.to_owned())
 }
 
-fn price(raw: i64) -> Result<i64, AppError> {
+pub(super) fn price(raw: i64) -> Result<i64, AppError> {
     if (0..=MAX_PRICE_MINOR).contains(&raw) {
         Ok(raw)
     } else {
@@ -730,7 +716,10 @@ pub async fn list(deps: &Deps, ctx: &Ctx) -> Result<ShowcaseOut, AppError> {
     })
 }
 
-async fn latest(repos: &mut dyn TenantRepos, o: &Offer) -> Result<OfferVersion, AppError> {
+pub(super) async fn latest(
+    repos: &mut dyn TenantRepos,
+    o: &Offer,
+) -> Result<OfferVersion, AppError> {
     repos
         .showcase()
         .version(o.id, o.latest_version)
@@ -738,7 +727,7 @@ async fn latest(repos: &mut dyn TenantRepos, o: &Offer) -> Result<OfferVersion, 
         .ok_or_else(|| AppError::internal("an offer without its version"))
 }
 
-async fn own_out(
+pub(super) async fn own_out(
     repos: &mut dyn TenantRepos,
     o: Offer,
     v: OfferVersion,
@@ -757,6 +746,8 @@ async fn own_out(
         },
         module_id: o.module_id,
         answers: v.package.blueprint.answers,
+        making: v.package.making,
+        inspection: v.inspection,
         title: v.title,
         summary: v.summary,
         pricing: v.pricing,
@@ -827,6 +818,7 @@ pub async fn get(deps: &Deps, ctx: &Ctx, id: Uuid) -> Result<DetailOut, AppError
     Ok(DetailOut {
         clashes_with: clash,
         answers: super::quality::answers_of(&b, code.is_some()),
+        support: version.package.making.map(|m| m.support),
         name: b.name.clone(),
         description: b.description.clone(),
         note: version.note,
@@ -845,230 +837,6 @@ pub async fn get(deps: &Deps, ctx: &Ctx, id: Uuid) -> Result<DetailOut, AppError
 // ---------------------------------------------------------------------------------------------
 // Selling
 // ---------------------------------------------------------------------------------------------
-
-/// Sends the module as it stands now to the showcase, or a new version of it. It is listed once
-/// the reviewer says yes; the version listed before stays until then. A new price for the same
-/// module and the same words needs no second look.
-pub async fn offer(deps: &Deps, ctx: &Ctx, input: OfferInput) -> Result<OwnOut, AppError> {
-    speaks(ctx)?;
-    let mut problems = Vec::new();
-    let mut words = |field, value: &str, max, needed| {
-        AppError::aside(&mut problems, text(field, value, max, needed))
-            .map(Option::unwrap_or_default)
-    };
-    let title = words("title", &input.title, 120, true)?;
-    let summary = words("summary", &input.summary, 600, true)?;
-    let note = words("note", &input.note, 500, false)?;
-    if let Pricing::Price { price_minor } = input.pricing {
-        match price(price_minor) {
-            Ok(asked) if asked >= MIN_PRICE_MINOR => {}
-            Ok(_) => problems.push(invalid(
-                "price_minor",
-                &format!(
-                    "price_minor: at least {MIN_PRICE_MINOR}, in minor units, or offer it free"
-                ),
-            )),
-            Err(e) => problems.push(e),
-        }
-        if deps.connectors.payments().is_none() {
-            problems.push(conflict(
-                "payments_not_open",
-                "a fixed price cannot be charged on Jeeta yet: offer it free or by quote",
-            ));
-        }
-    }
-    let mut code = own_code::offered(deps, ctx, &input.module_id).await?;
-    if code.is_some() && !input.code_is_read {
-        problems.push(conflict(
-            "code_is_read",
-            "this module runs its own code, and whoever takes it can read that code: say so to \
-             the person and send code_is_read when they agree",
-        ));
-    }
-    if let Some(code) = &mut code {
-        match input.health_records {
-            Some(kept) => code.health_records = kept,
-            None => problems.push(conflict(
-                "health_records",
-                "say whether this module keeps records of people's health: ask the person and send \
-                 health_records, true or false",
-            )),
-        }
-    }
-    let known = code.is_none() || seller(deps, ctx.workspace_id).await?.is_known();
-    let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
-    let seller = repos.workspace().lock().await?;
-    if matches!(input.pricing, Pricing::Price { .. }) && repos.showcase().payout().await?.is_none()
-    {
-        problems.push(conflict(
-            "payout_needed",
-            "say first who is paid for what this business sells: the name and the IBAN",
-        ));
-    }
-    let mut registry = modules::load(repos.as_mut()).await?;
-    let module = registry
-        .modules
-        .iter_mut()
-        .find(|m| m.blueprint.id == input.module_id && m.installed)
-        .ok_or_else(|| AppError::not_found("module is not installed"))?;
-    if module.blueprint.builtin {
-        return Err(conflict(
-            "jeetas_own_module",
-            "every business has Jeeta's own modules already: offer one you built",
-        ));
-    }
-    if repos
-        .showcase()
-        .takings()
-        .await?
-        .iter()
-        .any(|t| !t.ended && t.module_id == input.module_id)
-    {
-        return Err(conflict(
-            "not_your_module",
-            "this module came from another business: only who built it offers it",
-        ));
-    }
-    let mut package = Package {
-        blueprint: module.blueprint.clone(),
-        code,
-    };
-    let own = repos.showcase().own().await?;
-    let offered = own.iter().find(|o| o.module_id == input.module_id);
-    let next_of = match (input.offer_id, offered) {
-        (Some(id), _) if own.iter().all(|o| o.id != id) => return Err(gone()),
-        (Some(id), Some(o)) if o.id != id => {
-            return Err(conflict(
-                "offered_already",
-                "this module is in the store as another offer: send its version there",
-            ));
-        }
-        (given, offered) => given.or(offered.map(|o| o.id)),
-    };
-    let before = match next_of {
-        Some(id) => repos.showcase().lock_own(id).await?,
-        None => None,
-    };
-    let listed = match before
-        .as_ref()
-        .and_then(|o| Some((o.id, o.listed_version?)))
-    {
-        Some((id, n)) => repos.showcase().version(id, n).await?,
-        None => None,
-    };
-    let mut said = super::quality::Answers::new();
-    if let Some(o) = &before {
-        let last = latest(repos.as_mut(), o).await?.package;
-        said = last.blueprint.answers.clone();
-        // Whoever took it has its code, and its records, under the first name.
-        let moved = o.module_id != input.module_id || last.code.is_some() != package.code.is_some();
-        if moved && (last.code.is_some() || package.code.is_some()) {
-            return Err(conflict(
-                "another_module",
-                "a module that runs its own code is followed only by versions of itself: withdraw \
-                 this offer and send the other module as an offer of its own",
-            ));
-        }
-        let keeps = |p: &Package| p.code.as_ref().is_some_and(|c| c.health_records);
-        if keeps(&last) && !keeps(&package) {
-            return Err(conflict(
-                "keeps_health_records",
-                "this module was offered as one that keeps records of people's health, and goes on \
-                 as one: send health_records: true, or withdraw this offer and send the module as \
-                 another one",
-            ));
-        }
-    }
-    said.extend(std::mem::take(&mut package.blueprint.answers));
-    said.extend(input.answers);
-    problems.extend(super::quality::problems(&said));
-    problems.extend(super::quality::unanswered(&said));
-    // Everything the offer lacks at once; nobody learns it one refusal at a time.
-    AppError::all_of(problems)?;
-    if module.blueprint.answers != said {
-        // Its own page here says what its buyers read.
-        module.blueprint.answers.clone_from(&said);
-        modules::save(
-            repos.as_mut(),
-            ctx,
-            &registry,
-            "modules.answered",
-            &input.module_id,
-        )
-        .await?;
-    }
-    package.blueprint.answers = said;
-    let digest = hash_token(
-        &serde_json::to_string(&package).map_err(|_| AppError::internal("encode a package"))?,
-    );
-    // What waits for the reviewer's look at the seller waits for them, also when it is not new.
-    let same = known
-        && listed.is_some_and(|l| {
-            (&l.digest, &l.title, &l.summary, &l.seller_name)
-                == (&digest, &title, &summary, &seller.name)
-                && (note.is_empty() || note == l.note)
-        });
-    let mut offer = before.unwrap_or_else(|| Offer {
-        id: deps.ids.uuid(),
-        workspace_id: ctx.workspace_id,
-        module_id: input.module_id.clone(),
-        latest_version: 0,
-        listed_version: None,
-        withdrawn: false,
-        created_at: ctx.now,
-        updated_at: ctx.now,
-    });
-    offer.module_id.clone_from(&input.module_id);
-    offer.latest_version += 1;
-    if offer.withdrawn && !same {
-        // What was taken off the showcase does not come back while the new version waits.
-        offer.listed_version = None;
-    }
-    offer.withdrawn = false;
-    offer.updated_at = ctx.now;
-    if same {
-        offer.listed_version = Some(offer.latest_version);
-    }
-    let version = OfferVersion {
-        workspace_id: ctx.workspace_id,
-        offer_id: offer.id,
-        version: offer.latest_version,
-        seller_name: seller.name,
-        title,
-        summary,
-        pricing: input.pricing,
-        note,
-        package,
-        digest,
-        state: if same {
-            VersionState::Listed
-        } else {
-            VersionState::Pending
-        },
-        reason: None,
-        decided_by: None,
-        decided_at: same.then_some(ctx.now),
-        created_at: ctx.now,
-    };
-    repos.showcase().save_offer(&offer).await?;
-    repos.showcase().add_version(&version).await?;
-    let payload = json!({
-        "module_id": offer.module_id, "version": version.version, "pricing": version.pricing,
-    });
-    repos
-        .ledger()
-        .append(ledger_entry(
-            ctx,
-            "showcase.offered",
-            "offer",
-            offer.id,
-            payload,
-        )?)
-        .await?;
-    let out = own_out(repos.as_mut(), offer, version).await?;
-    repos.commit().await?;
-    Ok(out)
-}
 
 /// Takes the offer off the showcase. Whoever took the module keeps it.
 pub async fn withdraw(deps: &Deps, ctx: &Ctx, id: Uuid) -> Result<OwnOut, AppError> {
@@ -1822,6 +1590,8 @@ fn review_out(o: &Offer, v: &OfferVersion, seller_is: Option<SellerOut>) -> Revi
         health_records: v.package.code.as_ref().is_some_and(|c| c.health_records),
         blueprint: v.package.blueprint.clone(),
         answers: super::quality::answers_of(&v.package.blueprint, v.package.code.is_some()),
+        inspection: v.inspection.clone(),
+        making: v.package.making.clone(),
         code: None,
         seller_is,
         findings: vec![],
@@ -1847,7 +1617,7 @@ async fn behind(
 }
 
 /// The version of the same offer that the reviewer listed last before `v`.
-async fn listed_before(
+pub(super) async fn listed_before(
     platform: &mut dyn PlatformRepos,
     v: &OfferVersion,
 ) -> Result<Option<OfferVersion>, AppError> {
@@ -2008,6 +1778,14 @@ pub async fn review(
             "seller_unknown",
             "say first who sells this: a module that runs its own code is listed only once you \
              checked who owns the business that sells it",
+        ));
+    }
+    if input.list && !version.inspection.as_ref().is_some_and(Inspection::stands) {
+        return Err(conflict(
+            "not_inspected",
+            "this version has not passed the automatic inspection, so it cannot be listed: read its \
+             inspection, and refuse it with what it lacks. One that was not inspected yet is \
+             within some minutes, by itself",
         ));
     }
     version.state = if input.list {

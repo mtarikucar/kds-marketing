@@ -798,13 +798,38 @@ pub async fn bring(
     put(deps, ctx, change, reason, None).await
 }
 
+/// Module `m` as it first comes into the list of modules.
+fn as_listed(m: &ModuleInfo) -> Blueprint {
+    Blueprint {
+        id: m.key.clone(),
+        name: m.title.clone(),
+        description: m.about.clone(),
+        version: "1".into(),
+        requirements: vec![],
+        workflow: vec![],
+        builtin: false,
+        consumes: m.takes(),
+        produces: m.gives.clone(),
+        formats: vec![],
+        answers: Default::default(),
+    }
+}
+
+/// A module of this workspace with code of its own, as it may be offered.
+#[derive(Clone)]
+pub(super) struct Offered {
+    pub(super) packed: PackedCode,
+    /// What it is, for one inside a page of Jeeta's, which has no place in the list of modules.
+    pub(super) in_a_page: Option<Blueprint>,
+}
+
 /// Module `key` as this workspace may offer it: `None` when no code of its own runs under that
 /// name. It is opened alone, as it will be at whoever takes it.
 pub(super) async fn offered(
     deps: &Deps,
     ctx: &Ctx,
     key: &str,
-) -> Result<Option<PackedCode>, AppError> {
+) -> Result<Option<Offered>, AppError> {
     let own = &deps.own_code;
     let held = own.held(ctx.workspace_id).await?;
     if held.modules.iter().all(|m| m.key != key) {
@@ -827,21 +852,16 @@ pub(super) async fn offered(
         stays: false,
     };
     let info = own.examine(&code).await?;
-    if info.place.is_some() {
-        return Err(conflict(
-            "stands_in_a_page",
-            "a module that opens inside one of Jeeta's own pages is not offered: give it a page \
-             of its own (place: null)",
-        ));
-    }
-    Ok(Some(PackedCode {
+    let in_a_page = info.place.is_some().then(|| as_listed(&info));
+    let packed = PackedCode {
         code: code.code,
         tests: code.tests,
         uses: info.uses,
         does: info.does.into_iter().map(|d| d.about).collect(),
         screens: info.screens.into_iter().map(|s| s.title).collect(),
         health_records: false,
-    }))
+    };
+    Ok(Some(Offered { packed, in_a_page }))
 }
 
 /// Whether the module `offer` brought here runs, also after a change made here.
@@ -1208,22 +1228,7 @@ async fn register(deps: &Deps, ctx: &Ctx, moved: &Moved) -> Result<(), AppError>
             continue;
         }
         // A module's name in the list is the one it first came with.
-        let mut blueprint = row(&m.key).map_or_else(
-            || Blueprint {
-                id: m.key.clone(),
-                name: m.title.clone(),
-                description: m.about.clone(),
-                version: "1".into(),
-                requirements: vec![],
-                workflow: vec![],
-                builtin: false,
-                consumes: vec![],
-                produces: vec![],
-                formats: vec![],
-                answers: Default::default(),
-            },
-            |l| l.blueprint.clone(),
-        );
+        let mut blueprint = row(&m.key).map_or_else(|| as_listed(m), |l| l.blueprint.clone());
         blueprint.consumes = m.takes();
         blueprint.produces.clone_from(&m.gives);
         let input = InstallInput {

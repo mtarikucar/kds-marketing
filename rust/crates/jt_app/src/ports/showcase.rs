@@ -60,6 +60,112 @@ pub struct Package {
     /// offered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub code: Option<PackedCode>,
+    /// How it was made, in its maker's words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub making: Option<Making>,
+}
+
+/// What the way of working leaves behind: the question asked and settled, the stories and what
+/// proves each, the review. Its maker writes it; the inspection checks what a machine can.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Making {
+    /// Whose problem it solves, and which.
+    #[serde(default)]
+    pub problem: String,
+    #[serde(default)]
+    pub decisions: Vec<Decision>,
+    #[serde(default)]
+    pub stories: Vec<Story>,
+    /// What it does not do.
+    #[serde(default)]
+    pub out_of_scope: String,
+    #[serde(default)]
+    pub review: TwoReviews,
+    /// How whoever takes it reaches its maker; they read it.
+    #[serde(default)]
+    pub support: String,
+    /// What of it was written by others, with its licence; or that nothing was.
+    #[serde(default)]
+    pub sources: String,
+}
+
+/// A question settled before the work began.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Decision {
+    pub asked: String,
+    pub decided: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Story {
+    /// What somebody can do with it.
+    pub wants: String,
+    /// The name of the test that shows it; for a module without code, what was seen when it was tried.
+    pub proof: String,
+}
+
+/// The two reviews, each with what it found and what became of that.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TwoReviews {
+    /// Against the rules modules are written by.
+    #[serde(default)]
+    pub rules: String,
+    /// Against what was asked for.
+    #[serde(default)]
+    pub request: String,
+}
+
+/// What one look of the inspection came to, the gravest last.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Verdict {
+    Passed,
+    /// Not met, and the limit is Jeeta's own: nothing its maker could change.
+    Jeetas,
+    /// For the reviewer's eyes.
+    Look,
+    /// It does not go on.
+    Failed,
+}
+
+/// Which of the four sets of criteria a check belongs to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Criteria {
+    /// The 22 questions every module answers.
+    Standards,
+    /// The way of working: settle, specify, test first, review.
+    Method,
+    /// Modules that stand alone and meet through topics.
+    Architecture,
+    /// What a software product is measured by elsewhere.
+    Product,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Check {
+    pub id: String,
+    pub criteria: Criteria,
+    pub asks: String,
+    pub verdict: Verdict,
+    /// What was found, and for a failure what to do about it.
+    pub found: Vec<String>,
+}
+
+/// What the automatic inspection of a version came to ([`crate::usecases::showcase_gate`]).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Inspection {
+    /// The number of the rules it was held against.
+    pub rules: u32,
+    #[serde(with = "time::serde::rfc3339")]
+    pub at: OffsetDateTime,
+    /// Whether nothing failed.
+    pub passed: bool,
+    pub checks: Vec<Check>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -109,6 +215,9 @@ pub struct OfferVersion {
     pub note: String,
     pub package: Package,
     pub digest: String,
+    /// What the automatic inspection found; `None` for one sent before there was one.
+    #[serde(default)]
+    pub inspection: Option<Inspection>,
     pub state: VersionState,
     /// Why it was refused.
     pub reason: Option<String>,

@@ -135,6 +135,7 @@ export function OfferMore({ offer }: { offer: ShowcaseDetail }) {
     <>
       <Arrives offer={offer} />
       {offer.name !== offer.title && <p className="text-sm text-muted-foreground">{t('showcase.nameHere', { name: offer.name })}</p>}
+      {offer.support && <p className="break-words text-sm"><span className="font-medium">{t('showcase.support')}</span> · {offer.support}</p>}
       {offer.description && offer.description !== offer.summary && <p className="whitespace-pre-wrap break-words text-sm leading-6">{offer.description}</p>}
       {offer.note && <section><h2 className="mb-1 text-base font-semibold">{t('showcase.whatsNew')}</h2><p className="break-words text-sm text-muted-foreground">{offer.note}</p></section>}
       {offer.code?.health_records && <p><Badge tone="warning"><HeartPulse className="h-3.5 w-3.5" aria-hidden="true" />{t('showcase.health')}</Badge></p>}

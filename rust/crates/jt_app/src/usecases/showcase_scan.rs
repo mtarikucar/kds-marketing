@@ -153,9 +153,68 @@ fn whys(line: &str) -> Vec<Why> {
 }
 
 /// Characters that show nothing or turn the direction of what follows.
-fn unseen(c: char) -> bool {
+pub(super) fn unseen(c: char) -> bool {
     matches!(c, '\u{ad}' | '\u{2028}' | '\u{2029}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{e0000}'..='\u{e007f}')
         || (c.is_control() && c != '\t')
+}
+
+/// The words and names of `text`.
+pub(super) fn words_of(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+        .filter(|w| !w.is_empty())
+}
+
+/// What in the pages written in `code` leaves somebody out who hears a page instead of seeing it:
+/// a picture without words, a field nobody named.
+pub(super) fn mark_up(code: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for (i, _) in code.match_indices('<') {
+        let rest = &code[i + 1..];
+        let end = rest.find(|c: char| !c.is_ascii_alphanumeric());
+        let name = &rest[..end.unwrap_or(rest.len())];
+        let tag = &rest[..rest.find('>').unwrap_or(rest.len())];
+        let says = |names: &[&str]| names.iter().any(|n| tag.contains(n));
+        let line = code[..i].matches('\n').count() + 1;
+        match name {
+            "img" if !says(&["alt="]) => {
+                out.push(format!(
+                    "line {line}: a picture without alt, which says what it shows"
+                ));
+            }
+            "input" | "select" | "textarea" => {
+                let hidden = ["hidden", "submit", "button"];
+                let hidden = hidden.iter().any(|t| {
+                    says(&[
+                        &format!("type=\"{t}\""),
+                        &format!("type='{t}'"),
+                        &format!("type={t}"),
+                    ])
+                });
+                let before = &code[..i];
+                let inside = before.rfind("<label") > before.rfind("</label");
+                let id = tag
+                    .split_once("id=")
+                    .map(|(_, id)| id.trim_start_matches(['"', '\'']));
+                let id = id.and_then(|id| id.split(['"', '\'', ' ', '/']).next());
+                let named = id.filter(|id| !id.is_empty()).is_some_and(|id| {
+                    [
+                        format!("for=\"{id}\""),
+                        format!("for='{id}'"),
+                        format!("for={id}"),
+                    ]
+                    .iter()
+                    .any(|f| code.contains(f))
+                });
+                if !hidden && !inside && !named && !says(&["aria-label", "title="]) {
+                    out.push(format!(
+                        "line {line}: a field without a label or aria-label"
+                    ));
+                }
+            }
+            _ => {}
+        }
+    }
+    out
 }
 
 /// The lines that differ between two texts, with `AROUND` lines around each change: `+` stands

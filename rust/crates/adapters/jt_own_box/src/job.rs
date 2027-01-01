@@ -34,6 +34,9 @@ pub enum Work {
     Op { op: String, args: Value, keep: bool },
     /// Every test, each over the records as they are and leaving nothing in them.
     Tests { now: String },
+    /// What the tests of module `key` are worth: each over the records as they are, and then all of
+    /// them again for every part of the module left out.
+    Weigh { key: String, now: String },
     /// The steps of each module that have not run: how the tables were, and how they are after.
     Prepare { steps: Vec<(String, Vec<Step>)> },
     /// Whether the box is closed; the reason when it is not.
@@ -46,7 +49,7 @@ impl Work {
     pub fn most(&self) -> Duration {
         match self {
             Work::Op { .. } | Work::Check => TIME * 2,
-            Work::Tests { .. } | Work::Prepare { .. } => JOB,
+            Work::Tests { .. } | Work::Weigh { .. } | Work::Prepare { .. } => JOB,
         }
     }
 }
@@ -68,6 +71,23 @@ pub struct Tested {
     pub of: Vec<String>,
     /// Those that did not hold, with why.
     pub bad: Vec<String>,
+}
+
+/// What a module's tests are worth.
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub struct Weighed {
+    /// The name of every test there is.
+    pub tests: Vec<String>,
+    /// Those that did not hold, with why; nothing else is known then.
+    pub bad: Vec<String>,
+    /// The parts (`functions.add`, `watch.late`) that can be left out with every test still holding.
+    pub unnoticed: Vec<String>,
+    /// The parts there was no time left for.
+    pub untried: Vec<String>,
+    /// The Jeeta tools the tests made its code ask for.
+    pub asked: Vec<String>,
+    /// How long the slowest test took.
+    pub slowest_ms: u64,
 }
 
 /// A line from the box.

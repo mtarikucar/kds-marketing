@@ -15,6 +15,7 @@ import { modulePath, useModules } from '@/lib/modules';
 import { ownPath, useOwnCode, useOwnCodeState } from '@/lib/ownCode';
 import { useKindWords } from '@/lib/flow';
 import { NewModule } from '@/pages/flow/NewModule';
+import { InspectionList } from './Inspection';
 import { OfferForm } from './OfferForm';
 import { PayoutForm } from './PayoutForm';
 import { Share } from './ModulePage';
@@ -135,6 +136,7 @@ function Row({ row, quotes, mayDecide, canRenew, onOffer, onQuotes }: { row: Mad
             : row.text && <p className="line-clamp-2 text-caption text-muted-foreground">{row.text}</p>}
           {offer?.stopped.map((s) => <p key={s.version} className="break-words border-s-2 border-danger ps-3 text-sm">{t('showcase.stoppedOwn', { n: s.version, why: s.why })}</p>)}
           {offered && !offer.stopped.some((s) => s.version === offer.latest_version) && offer.state === 'refused' && offer.reason && <p className="break-words border-s-2 border-danger ps-3 text-sm">{offer.reason}</p>}
+          {offered && offer.inspection && !offer.inspection.passed && <InspectionList of={offer.inspection} />}
         </div>
       </div>
       {offer && <Growth offer={offer.offer_id} />}

@@ -1843,8 +1843,9 @@ pub async fn run_knowledge_settle(deps: &Deps, now: OffsetDateTime) -> JobReport
     finish(job, report)
 }
 
-/// Moves the showcase's paid modules on ([`super::showcase_sales::tick`]). `changed` counts the
-/// trials ended, the modules put in place and the shares sent.
+/// Moves the showcase's paid modules on ([`super::showcase_sales::tick`]) and inspects what was
+/// never held against the rules of today ([`super::showcase_offer::catch_up`]). `changed` counts the
+/// trials ended, the modules put in place, the shares sent and the versions inspected.
 pub async fn run_showcase_sales(deps: &Deps, now: OffsetDateTime) -> JobReport {
     let job = Job::ShowcaseSales;
     let mut report = JobReport::default();
@@ -1861,6 +1862,22 @@ pub async fn run_showcase_sales(deps: &Deps, now: OffsetDateTime) -> JobReport {
                 tags.module = job.reported_under(),
                 code = e.code.as_str(),
                 "the showcase's sales could not be read"
+            );
+        }
+    }
+    match super::showcase_offer::catch_up(deps, now).await {
+        Ok((done, failed)) => {
+            report.touched += done + failed;
+            report.changed += done;
+            report.failed += failed;
+        }
+        Err(e) => {
+            report.failed += 1;
+            tracing::error!(
+                job = job.name(),
+                tags.module = job.reported_under(),
+                code = e.code.as_str(),
+                "the showcase's versions could not be read"
             );
         }
     }

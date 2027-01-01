@@ -4,7 +4,7 @@
 use async_trait::async_trait;
 use jt_app::error::AppError;
 use jt_app::ports::showcase::{
-    Offer, OfferVersion, Order, PayoutAccount, Quote, Seller, SellerCheck, SellerOwner,
+    Inspection, Offer, OfferVersion, Order, PayoutAccount, Quote, Seller, SellerCheck, SellerOwner,
     ShowcaseRepo, Stop, Taking, Use, VersionState,
 };
 use jt_tenancy::{SystemRole, WorkspaceId};
@@ -121,8 +121,9 @@ impl ShowcaseRepo for PgTenantRepos {
     async fn add_version(&mut self, v: &OfferVersion) -> Result<(), AppError> {
         sqlx::query(
             "insert into module_offer_versions (workspace_id,offer_id,version,seller_name,title,\
-             summary,pricing,note,package,digest,state,reason,decided_by,decided_at,created_at) \
-             values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)",
+             summary,pricing,note,package,digest,state,reason,decided_by,decided_at,created_at,\
+             inspection) \
+             values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)",
         )
         .bind(self.workspace_id().as_uuid())
         .bind(v.offer_id)
@@ -139,6 +140,7 @@ impl ShowcaseRepo for PgTenantRepos {
         .bind(v.decided_by.map(|u| u.0))
         .bind(v.decided_at)
         .bind(v.created_at)
+        .bind(v.inspection.as_ref().map(json).transpose()?)
         .execute(self.tx.conn())
         .await
         .map_err(|e| map_sqlx(e, "add offer version"))?;
@@ -596,6 +598,23 @@ pub(crate) async fn check_seller(
 }
 
 /// Writes the reviewer's answer ([`jt_app::ports::PlatformRepos::showcase_decide`]).
+pub(crate) async fn inspected(
+    conn: &mut PgConnection,
+    offer: Uuid,
+    version: i32,
+    found: &Inspection,
+) -> Result<(), AppError> {
+    // archtest: platform-wide
+    sqlx::query("update module_offer_versions set inspection=$3 where offer_id=$1 and version=$2")
+        .bind(offer)
+        .bind(version)
+        .bind(json(found)?)
+        .execute(conn)
+        .await
+        .map_err(|e| map_sqlx(e, "keep an inspection"))?;
+    Ok(())
+}
+
 pub(crate) async fn decide(conn: &mut PgConnection, v: &OfferVersion) -> Result<(), AppError> {
     let ws = v.workspace_id.as_uuid();
     sqlx::query(

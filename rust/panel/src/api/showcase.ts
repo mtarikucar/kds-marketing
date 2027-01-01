@@ -79,7 +79,34 @@ export interface OwnOffer {
   stopped: { version: number; why: string }[];
   /** What its maker answered for the latest version. */
   answers?: Record<string, MakerAnswer>;
+  making?: Making | null;
+  /** What the inspection found in the latest version. */
+  inspection?: Inspection | null;
 }
+/** How a module was made, in its maker's words; the inspection reads it. */
+export interface Making {
+  problem: string;
+  decisions: { asked: string; decided: string }[];
+  /** `proof` names the test that shows it, or says what was seen. */
+  stories: { wants: string; proof: string }[];
+  out_of_scope: string;
+  review: { rules: string; request: string };
+  /** How whoever takes it reaches its maker. */
+  support: string;
+  sources: string;
+}
+/** `jeetas`: a limit of Jeeta itself, held against nobody; `look`: for the reviewer's eyes. */
+export type Verdict = 'failed' | 'look' | 'jeetas' | 'passed';
+export interface InspectionCheck {
+  id: string;
+  criteria: 'standards' | 'method' | 'architecture' | 'product';
+  asks: string;
+  verdict: Verdict;
+  found: string[];
+}
+/** What the automatic inspection found (`jt_app::usecases::showcase_gate`). */
+export interface Inspection { rules: number; at: string; passed: boolean; checks: InspectionCheck[] }
+export interface CheckResult { module_id: string; ready: boolean; jeetas_own: boolean; inspection: Inspection; problems: string[] }
 /** A paid module: `selling` when this workspace is the one that sells. */
 export interface ShowcaseOrder {
   order_id: string;
@@ -148,6 +175,8 @@ export interface ShowcaseDetail extends ShowcaseCard {
   /** What a module that runs its own code may do here. */
   code: { touches: CodeTouch[]; does: string[]; screens: string[]; health_records: boolean } | null;
   answers?: QualityAnswer[];
+  /** How to reach its maker. */
+  support?: string | null;
 }
 export interface ShowcaseReview {
   offer_id: string;
@@ -160,6 +189,9 @@ export interface ShowcaseReview {
   listed_version: number | null;
   blueprint: Blueprint;
   answers?: QualityAnswer[];
+  making?: Making | null;
+  /** `null` until it was inspected; it is not listed before that. */
+  inspection?: Inspection | null;
   /** Its own code, while it waits for the answer. */
   code: { code: string; tests: string; uses: string[]; does: string[] } | null;
   /** What that code may do where it is taken. */
@@ -217,6 +249,7 @@ export interface OfferInput {
   /** Needed for a module with its own code. */
   health_records?: boolean;
   answers: Record<string, MakerAnswer>;
+  making: Making;
 }
 /** A module put here; `proposal` when its code waits for the owner's yes. */
 export interface Put { module_id: string; version: number; proposal: number | null }
@@ -235,6 +268,10 @@ export function getOffer(id: string): Promise<ShowcaseDetail> {
 }
 export function sendOffer(body: OfferInput): Promise<OwnOffer> {
   return request('POST', '/api/showcase/offers', { body });
+}
+/** What the inspection finds in a module as it would be sent; nothing is sent. */
+export function checkOffer(body: Omit<OfferInput, 'pricing' | 'code_is_read'>): Promise<CheckResult> {
+  return request('POST', '/api/showcase/check', { body });
 }
 export function withdrawOffer(id: string): Promise<OwnOffer> {
   return request('POST', `${offer(id)}/withdraw`);
