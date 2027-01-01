@@ -136,6 +136,7 @@ physical=$(find "$work/base" -mindepth 1 -maxdepth 1 -type d | head -1)
 [[ $(cat "$work/control.log") == $'block\nstop\nassert_quiesced\nstart\nunblock' ]] || fail 'quiesce order'
 [[ -z $(find "$logical" "$physical" \( -type f ! -perm 600 -o -type d ! -perm 700 \) -print -quit) ]] || fail 'private permissions'
 [[ ! -e "$work/status/wal-status.json" ]] || fail 'backup fabricated WAL status'
+[[ ! -e "$work/status/offsite-status.json" ]] || fail 'backup fabricated an off-site copy'
 sql "INSERT INTO recovery_fixture.timeline VALUES ('before')" >> "$work/setup.log"
 wal_target_time=$(date -u +%FT%TZ)
 sql "SELECT pg_create_restore_point('synthetic_target')" >> "$work/setup.log"
@@ -246,6 +247,28 @@ backup_failure_does_not_advance_success_marker() {
   cmp -s "$work/status-before" "$work/status/backup-status.json" || fail 'failed status publication advanced marker'
   [[ -f "$work/blocked" && -f "$work/stopped" ]] || fail 'late failure did not re-quiesce'
   [[ -n $(find "$work/failed-status" -name FAILED -print -quit) ]] || fail 'late failure marker absent'
+}
+offsite_copy_is_marked_only_once_it_arrived() {
+  mkdir "$work/other-place"
+  cat > "$work/hooks/offsite" <<'HOOK'
+#!/usr/bin/env bash
+set -euo pipefail
+[[ -f "$1/COMPLETE" && ! -e "$JEETA_TEST_ROOT/blocked" ]]
+[[ ! -e "$JEETA_TEST_ROOT/other-place-down" ]]
+cp -a "$1" "$JEETA_TEST_ROOT/other-place/"
+HOOK
+  chmod 700 "$work/hooks/offsite"
+  # The cases before leave ingress blocked and the app stopped.
+  rm -f "$work/blocked" "$work/stopped"
+  touch "$work/other-place-down"
+  JEETA_OFFSITE_HOOK="$work/hooks/offsite" "$scripts/backup.sh" "$work/offsite" > "$work/offsite.log" 2>&1 || { cat "$work/offsite.log"; fail 'a missing other place failed the backup'; }
+  grep -q 'off-site copy did not complete' "$work/offsite.log" || fail 'a failed off-site copy went unsaid'
+  [[ ! -e "$work/status/offsite-status.json" ]] || fail 'a failed off-site copy was marked'
+  rm "$work/other-place-down"
+  JEETA_OFFSITE_HOOK="$work/hooks/offsite" "$scripts/backup.sh" "$work/offsite" > "$work/offsite.log" 2>&1 || { cat "$work/offsite.log"; fail 'backup with an off-site copy'; }
+  grep -qE '^\{"copied_at":"[0-9TZ:-]+"\}$' "$work/status/offsite-status.json" || fail 'off-site copy not marked'
+  [[ $(stat -c %a "$work/status/offsite-status.json") == 640 ]] || fail 'the service cannot read the off-site marker'
+  [[ -n $(find "$work/other-place" -name '*-logical-*' -print -quit) ]] || fail 'the off-site place got no set'
 }
 restore_refuses_production_or_nonempty_target() {
   config production; sed -i 's|JEETA_PUBLIC_ORIGIN=.*|JEETA_PUBLIC_ORIGIN=https://production.example.invalid|' "$conf"; refused "$logical"
@@ -381,7 +404,7 @@ if [[ ${JEETA_TEST_FILTER:-} == retention ]]; then
   printf 'PASS retention_preserves_valid_daily_history\n'
   exit 0
 fi
-for case_name in restore_requires_matching_key_and_files restore_checks_schema_before_serve restore_drill_has_zero_provider_traffic logical_restore_preserves_rls_payment_and_ledger pitr_stops_at_selected_target backup_failure_does_not_advance_success_marker restore_refuses_production_or_nonempty_target restored_unknown_send_is_not_retried ci_runs_real_restore_scripts wal_retention_prunes_real_archive; do
+for case_name in restore_requires_matching_key_and_files restore_checks_schema_before_serve restore_drill_has_zero_provider_traffic logical_restore_preserves_rls_payment_and_ledger pitr_stops_at_selected_target backup_failure_does_not_advance_success_marker offsite_copy_is_marked_only_once_it_arrived restore_refuses_production_or_nonempty_target restored_unknown_send_is_not_retried ci_runs_real_restore_scripts wal_retention_prunes_real_archive; do
   "$case_name"
   printf 'PASS %s\n' "$case_name"
 done

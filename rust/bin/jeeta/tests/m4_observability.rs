@@ -289,6 +289,7 @@ fn missing_or_future_backup_marker_is_not_healthy() {
     for (name, field, threshold) in [
         ("backup-status.json", "completed_at", 86400),
         ("wal-status.json", "archived_at", 900),
+        ("offsite-status.json", "copied_at", 172_800),
     ] {
         assert_eq!(
             ops::marker(Some(&dir.0), name, field, now, threshold).1,

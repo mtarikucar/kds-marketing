@@ -4449,11 +4449,13 @@ per file). Minimal schemas, with RFC3339 timestamps:
 {"completed_at":"2026-10-26T01:00:00Z"}
 // wal-status.json: publish only after confirmed WAL archive success
 {"archived_at":"2026-10-26T01:05:00Z"}
+// offsite-status.json: publish only once the other place holds the copy
+{"copied_at":"2026-10-26T01:20:00Z"}
 ```
 
 Never publish a current timestamp merely because a timer ran. Missing, malformed or
-oversized files are `unknown`; future timestamps and backup age >24 hours or WAL
-age >15 minutes are `degraded`. Available disk <10% is `degraded`. Capacity uses
+oversized files are `unknown`; future timestamps and backup age >24 hours, WAL
+age >15 minutes or off-site copy age >48 hours are `degraded`. Available disk <10% is `degraded`. Capacity uses
 `/usr/bin/df -Pk -- <files-directory>` without a shell (GNU coreutils, included in
 the Linux deployment); inability to observe capacity is `unknown`. No new crate
 or unsafe FFI is introduced for this probe.
