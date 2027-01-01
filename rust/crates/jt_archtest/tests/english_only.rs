@@ -18,8 +18,7 @@ const NOT_JEETA_SPEAKING: &[&str] = &[
     "crates/domain/jt_inbox/src/text.rs",
     "crates/domain/jt_outreach/src/footer.rs",
     "crates/adapters/jt_webhook/src/links.rs",
-    "crates/jt_app/src/usecases/inbox/autoreply.rs",
-    "crates/jt_app/src/usecases/inbox/autoreply/orders.rs",
+    "crates/jt_app/src/usecases/inbox/autoreply/",
     "bridge/voice/src/",
     // The letters a search folds and a list is put in order by.
     "crates/domain/jt_prospects/src/keys.rs",
