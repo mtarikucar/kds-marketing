@@ -41,8 +41,12 @@ pub struct RecoveryFreshness {
     pub last_backup_at: Option<OffsetDateTime>,
     #[serde(with = "time::serde::rfc3339::option")]
     pub last_wal_archive_at: Option<OffsetDateTime>,
+    /// When a verified backup last left this server; `None` where no copy is known.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub last_offsite_at: Option<OffsetDateTime>,
     pub backup_state: HealthState,
     pub wal_state: HealthState,
+    pub offsite_state: HealthState,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct OpsHealthOut {
@@ -85,8 +89,10 @@ impl OpsHealthOut {
             backup: RecoveryFreshness {
                 last_backup_at: None,
                 last_wal_archive_at: None,
+                last_offsite_at: None,
                 backup_state: HealthState::Unknown,
                 wal_state: HealthState::Unknown,
+                offsite_state: HealthState::Unknown,
             },
         }
     }

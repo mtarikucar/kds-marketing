@@ -233,6 +233,7 @@ create_set() {
   printf '%s\n' "$set_dir"
 }
 create_set logical "$root"
+logical_set=$set_dir
 # Nightly logical still runs on Sunday. 'always' permits explicit base refresh/drills.
 if [[ "${JEETA_PHYSICAL_SCHEDULE:-sunday}" == always || ( "${JEETA_PHYSICAL_SCHEDULE:-sunday}" == sunday && $(date -u +%u) == 7 ) ]]; then
   required JEETA_BASE_ROOT
@@ -256,11 +257,15 @@ for old in "${old_sets[@]}"; do
   fi
   if (( kept > 30 )); then rm -rf -- "$old"; fi
 done
-status_tmp=$(mktemp "$JEETA_RECOVERY_STATUS_DIR/.backup-status.XXXXXX")
-printf '{"completed_at":"%s"}\n' "$(date -u +%FT%TZ)" > "$status_tmp"
-# The new inode needs explicit reader access; a directory ACL cannot widen 0600.
-chgrp "${JEETA_STATUS_GROUP:-jeeta}" "$status_tmp"
-chmod 640 "$status_tmp"
+# Writes a marker beside its final name and leaves the path in status_tmp.
+stage_status() {
+  status_tmp=$(mktemp "$JEETA_RECOVERY_STATUS_DIR/.$1.XXXXXX")
+  printf '{"%s":"%s"}\n' "$2" "$(date -u +%FT%TZ)" > "$status_tmp"
+  # The new inode needs explicit reader access; a directory ACL cannot widen 0600.
+  chgrp "${JEETA_STATUS_GROUP:-jeeta}" "$status_tmp"
+  chmod 640 "$status_tmp"
+}
+stage_status backup-status completed_at
 hook "$JEETA_CONTROL_HOOK" start
 hook "$JEETA_CONTROL_HOOK" unblock
 mv -f "$status_tmp" "$JEETA_RECOVERY_STATUS_DIR/backup-status.json"
@@ -272,5 +277,15 @@ if (( physical_created )); then
       printf 'recovery: WAL retention did not complete; backup itself succeeded\n' >&2
   else
     printf 'recovery: JEETA_WAL_ARCHIVE_DIR unset; WAL retention skipped\n' >&2
+  fi
+fi
+# The copy away from this server: the hook gets the verified set and answers success
+# only once the other place holds it. A failure leaves the old marker to age.
+if [[ -n ${JEETA_OFFSITE_HOOK:-} ]]; then
+  if (hook "$JEETA_OFFSITE_HOOK" "$logical_set"); then
+    stage_status offsite-status copied_at
+    mv -f "$status_tmp" "$JEETA_RECOVERY_STATUS_DIR/offsite-status.json"
+  else
+    printf 'recovery: the off-site copy did not complete; backup itself succeeded\n' >&2
   fi
 fi

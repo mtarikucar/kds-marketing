@@ -127,7 +127,14 @@ impl OpsSnapshot for RuntimeOps {
                 now,
                 15 * 60,
             );
-            (disk, backup, wal)
+            let offsite = marker(
+                recovery.as_deref(),
+                "offsite-status.json",
+                "copied_at",
+                now,
+                48 * 60 * 60,
+            );
+            (disk, backup, wal, offsite)
         });
         let (files_ok, probes) = tokio::join!(
             self.files_ready(),
@@ -138,7 +145,7 @@ impl OpsSnapshot for RuntimeOps {
         } else {
             HealthState::Degraded
         };
-        if let Ok(Ok((disk, backup, wal))) = probes {
+        if let Ok(Ok((disk, backup, wal, offsite))) = probes {
             if let Some((available, total)) = disk {
                 out.disk_available_bytes = Some(available);
                 out.disk = disk_state(available, total);
@@ -146,6 +153,8 @@ impl OpsSnapshot for RuntimeOps {
             out.backup = RecoveryFreshness {
                 last_backup_at: backup.0,
                 last_wal_archive_at: wal.0,
+                last_offsite_at: offsite.0,
+                offsite_state: offsite.1,
                 backup_state: backup.1,
                 wal_state: match self.wal_probe_state.load(Ordering::Acquire) {
                     1 => wal.1,
@@ -202,7 +211,7 @@ fn disk_free(path: &Path) -> Option<(u64, u64)> {
         values.get(1)?.parse::<u64>().ok()?.checked_mul(1024)?,
     ))
 }
-/// Minimal artifact: {"completed_at":"RFC3339"} or {"archived_at":"RFC3339"}.
+/// Minimal artifact: {"completed_at":"RFC3339"}, {"archived_at":"RFC3339"} or {"copied_at":"RFC3339"}.
 /// Writers publish atomically only after verified success; absence is never freshness.
 pub fn marker(
     dir: Option<&Path>,
@@ -332,6 +341,10 @@ pub fn prometheus(out: &OpsHealthOut, signals: &OpsSignals) -> String {
         (
             "backup_healthy",
             f64::from(out.backup.backup_state == HealthState::Ok),
+        ),
+        (
+            "offsite_healthy",
+            f64::from(out.backup.offsite_state == HealthState::Ok),
         ),
         (
             "wal_healthy",

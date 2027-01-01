@@ -140,6 +140,19 @@ Without `JEETA_WAL_ARCHIVE_DIR` the archive is not touched. Preview or rerun by 
 lock as the backup. The off-site copy must still hold every segment it needs before the
 local archive is pruned; alert on disk usage and archiver failures as before.
 
+### The copy away from the server
+
+`JEETA_OFFSITE_HOOK` in the recovery config names an owner-only executable. After each
+verified backup, with the app already running again, `backup.sh` calls it with the path
+of the new logical set. The hook sends the set to the other place and succeeds only once
+that place holds it. Then `offsite-status.json` (`{"copied_at":"..."}`) is written to
+`JEETA_RECOVERY_STATUS_DIR`, and the health answer and the Health screen show its age:
+`ok` up to 48 hours, `degraded` after that, and no date (the screen says "None") where no
+copy was ever recorded.
+A failing hook is logged, leaves the old marker to age, and never fails the backup.
+`jeeta_offsite_healthy` carries the same state in `/metrics`. Without the hook the state
+stays `unknown`: a copy made by other means does not count until it writes the marker.
+
 Keep FileStore files append-only throughout the retained PITR window. A base's
 file snapshot can only support targets whose references exist in that snapshot.
 For later targets with newly created files, retain a matching checksum-verified
