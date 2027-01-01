@@ -317,6 +317,7 @@ pub async fn plan_page(
                 filter: None,
                 cursor,
                 limit: Some(ROWS_PER_READ),
+                module_id: None,
             },
         )
         .await?;

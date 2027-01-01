@@ -3,7 +3,8 @@ use super::{NoArgs, ToolDef, args, to_json};
 use crate::registry::{ToolFuture, schema_for};
 use jt_app::{
     ctx::Ctx,
-    usecases::{Deps, guide, modules, quality},
+    error::AppError,
+    usecases::{Deps, copies, guide, modules, quality},
 };
 use jt_capability::CapabilityId;
 use jt_tenancy::{AgentConnectionId, Permission, UserId};
@@ -16,7 +17,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
     vec![
         ToolDef {
             use_case: "modules.list",
-            description: "List workspace blueprints, briefs, assigned agents and capability bindings, and each module's goal (text, measure, target: the person's words), owner (the user_id of the member who answers for its work; names in jeeta_team_list) and links (documents that say how the job is done here). pinned: the modules in the panel's menu, in order (jeeta_modules_pin). shelf: Jeeta's own modules few businesses need and this one has not added; any of them is added with jeeta_modules_install. Assignments do not grant permissions. [risk: READ]",
+            description: "List workspace blueprints, briefs, assigned agents and capability bindings, and each module's goal (text, measure, target: the person's words), owner (the user_id of the member who answers for its work; names in jeeta_team_list) and links (documents that say how the job is done here). pinned: the modules in the panel's menu, in order (jeeta_modules_pin). shelf: Jeeta's own modules few businesses need and this one has not added; any of them is added with jeeta_modules_install. copies: the modules that stand here a second time, each with its id, name and config (jeeta_modules_copy_save); absent when none does. Assignments do not grant permissions. [risk: READ]",
             permissions: &[Permission::WorkspaceRead],
             schema: schema_for::<NoArgs>,
             run: list,
@@ -63,12 +64,47 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             schema: schema_for::<IdArgs>,
             run: remove,
         },
+        ToolDef {
+            use_case: "modules.copy_save",
+            description: "Stand a module a second time in this workspace, or change such a copy (copy_id with its revision). Today the calendar (module_id social) can be copied. A copy has its own name, brief, goal, owner, links, agents and social accounts (config.capability_ids, from jeeta_social_accounts_list). An account stands in one copy at most (account_in_another_copy names the other); its posts, plans and numbers go where it goes, and accounts in no copy stay the module's own. Read one calendar with module_id in jeeta_social_accounts_list, jeeta_social_versions_waiting, jeeta_studio_posts_list, jeeta_studio_pending, jeeta_studio_overview and jeeta_studio_materials_list; without it, all together. A copy has its own MCP address, /mcp/m/ and its id, where only its own accounts and posts are seen and touched. To let a file go out in one calendar only: jeeta_studio_material_tag, kept_for. Returns copies. Grants no permissions. [risk: WRITE]",
+            permissions: &[Permission::CapabilitiesManage],
+            schema: schema_for::<CopySaveArgs>,
+            run: copy_save,
+        },
+        ToolDef {
+            use_case: "modules.copy_remove",
+            description: "Take a copy of a module away (copy_id: jeeta_modules_list, copies). Its accounts, with every post and plan on them, are the module's own again; files kept for it may go out anywhere again. Posts already planned still go out at their time. Returns the copies left. [risk: WRITE]",
+            permissions: &[Permission::CapabilitiesManage],
+            schema: schema_for::<CopyIdArgs>,
+            run: copy_remove,
+        },
     ]
 }
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct IdArgs {
     module_id: String,
+}
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct CopyIdArgs {
+    copy_id: String,
+}
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct CopySaveArgs {
+    /// The module to stand a second time: social (the calendar).
+    module_id: String,
+    /// The copy to change; left out: a new one.
+    #[serde(default)]
+    copy_id: Option<String>,
+    /// The copy's revision as you read it; needed with copy_id.
+    #[serde(default)]
+    revision: Option<u32>,
+    /// What the business calls it, 1 to 60 characters, unlike any other one here.
+    name: String,
+    /// capability_ids: the social accounts that stand in this copy.
+    config: ConfigArgs,
 }
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -313,65 +349,69 @@ fn install<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
 fn update<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
     Box::pin(async move {
         let a: UpdateArgs = args(v)?;
-        let keep = modules::Keep {
-            goal: a.config.goal.is_none(),
-            owner: a.config.owner_user_id.is_none(),
-            links: a.config.links.is_none(),
-        };
-        let owner = match a.config.owner_user_id.as_deref().map(str::trim) {
-            None | Some("") => None,
-            Some(id) => Some(UserId(Uuid::parse_str(id).map_err(|_| {
-                jt_app::error::AppError::validation(
-                    "owner_user_id is a member's user_id",
-                    serde_json::json!({"field":"owner_user_id"}),
-                )
-            })?)),
-        };
-        to_json(
-            &modules::update_keeping(
-                d,
-                c,
-                &a.module_id,
-                modules::UpdateInput {
-                    config: modules::ModuleConfig {
-                        brief: a.config.brief,
-                        agent_ids: a
-                            .config
-                            .agent_ids
-                            .into_iter()
-                            .map(AgentConnectionId)
-                            .collect(),
-                        capability_ids: a
-                            .config
-                            .capability_ids
-                            .into_iter()
-                            .map(CapabilityId)
-                            .collect(),
-                        seat: Vec::new(),
-                        goal: a.config.goal.map(|g| modules::Goal {
-                            text: g.text,
-                            measure: g.measure,
-                            target: g.target,
-                        }),
-                        owner,
-                        links: a
-                            .config
-                            .links
-                            .unwrap_or_default()
-                            .into_iter()
-                            .map(|l| modules::DocLink {
-                                title: l.title,
-                                url: l.url,
-                            })
-                            .collect(),
-                        rules: Default::default(),
-                    },
-                    revision: a.revision,
-                },
-                keep,
+        let (config, keep) = config_of(a.config)?;
+        let revision = a.revision;
+        let input = modules::UpdateInput { config, revision };
+        to_json(&modules::update_keeping(d, c, &a.module_id, input, keep).await?)
+    })
+}
+/// The configuration an agent gives, and which of its parts it left out to keep.
+fn config_of(a: ConfigArgs) -> Result<(modules::ModuleConfig, modules::Keep), AppError> {
+    let keep = modules::Keep {
+        goal: a.goal.is_none(),
+        owner: a.owner_user_id.is_none(),
+        links: a.links.is_none(),
+    };
+    let owner = match a.owner_user_id.as_deref().map(str::trim) {
+        None | Some("") => None,
+        Some(id) => Some(UserId(Uuid::parse_str(id).map_err(|_| {
+            AppError::validation(
+                "owner_user_id is a member's user_id",
+                json!({"field":"owner_user_id"}),
             )
-            .await?,
-        )
+        })?)),
+    };
+    let links = a.links.unwrap_or_default().into_iter();
+    let config = modules::ModuleConfig {
+        brief: a.brief,
+        agent_ids: a.agent_ids.into_iter().map(AgentConnectionId).collect(),
+        capability_ids: a.capability_ids.into_iter().map(CapabilityId).collect(),
+        seat: Vec::new(),
+        goal: a.goal.map(|g| modules::Goal {
+            text: g.text,
+            measure: g.measure,
+            target: g.target,
+        }),
+        owner,
+        links: links
+            .map(|l| modules::DocLink {
+                title: l.title,
+                url: l.url,
+            })
+            .collect(),
+        rules: Default::default(),
+    };
+    Ok((config, keep))
+}
+fn copy_save<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let a: CopySaveArgs = args(v)?;
+        let (config, keep) = config_of(a.config)?;
+        let input = copies::SaveInput {
+            copy_id: a.copy_id,
+            revision: a.revision,
+            name: a.name,
+            config,
+        };
+        let out = copies::save(d, c, &a.module_id, input, keep).await?;
+        to_json(&json!({ "copies": out.copies }))
+    })
+}
+fn copy_remove<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let CopyIdArgs { copy_id } = args(v)?;
+        let out = copies::remove(d, c, &copy_id).await?;
+        to_json(&json!({ "copies": out.copies }))
     })
 }
 fn pin<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {

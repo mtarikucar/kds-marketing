@@ -13,7 +13,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
     vec![
         ToolDef {
             use_case: "studio.overview",
-            description: "Read shared five-region Studio overview; goals.kpis are the owner's goals (Hedefler), live, and goals.objective the frame's. [risk: READ]",
+            description: "Read shared five-region Studio overview; goals.kpis are the owner's goals (Hedefler), live, and goals.objective the frame's. Where several calendars stand, learned is what all of them taught, whichever module_id names. [risk: READ]",
             permissions: jt_app::usecases::studio::permissions::for_use_case("studio.overview"),
             schema: || Schema::try_from(schema::input("overview")).expect("studio schema"),
             run: overview,
@@ -659,10 +659,7 @@ fn approve<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
 }
 
 fn pending<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
-    Box::pin(async move {
-        let _: work::EmptyInput = args(v)?;
-        to_json(&work::pending(d, c).await?)
-    })
+    Box::pin(async move { to_json(&work::pending_of(d, c, args(v)?).await?) })
 }
 fn slot_get<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
     Box::pin(async move {

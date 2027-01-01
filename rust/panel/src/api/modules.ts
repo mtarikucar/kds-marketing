@@ -43,8 +43,12 @@ export interface ModuleAvailability {
   /** Unmet requirement expressions: kind or group keys joined by `|`. */
   missing: string[];
 }
+/** A module standing a second time here: its own name, accounts and agents, the same job. */
+export interface ModuleCopy { id: string; of: string; name: string; config: ModuleConfig; revision: number }
 export interface ModulesOut {
   modules: WorkspaceModule[];
+  /** The modules that stand here more than once; absent when none does. */
+  copies?: ModuleCopy[];
   catalog: Blueprint[];
   /** By module id; absent for a module the server did not judge (treated as ready). */
   availability?: Record<string, ModuleAvailability>;
@@ -64,6 +68,14 @@ export function updateModule(id: string, config: ModuleConfig, revision: number)
 }
 export function removeModule(id: string): Promise<ModulesOut> {
   return request('DELETE', `/api/workspace/modules/${seg(id)}`);
+}
+/** Adds a copy of module `of`, or changes the one named by `copy_id` at its `revision`. */
+export function saveCopy(of: string, body: { copy_id?: string; revision?: number; name: string; config: ModuleConfig }): Promise<ModulesOut> {
+  return request('POST', `/api/workspace/modules/${seg(of)}/copies`, { body });
+}
+/** Takes a copy away; its accounts and their posts are the module's own again. */
+export function removeCopy(id: string): Promise<ModulesOut> {
+  return request('DELETE', `/api/workspace/copies/${seg(id)}`);
 }
 /** Sets the whole menu, in order. */
 export function pinModules(ids: string[]): Promise<ModulesOut> {

@@ -312,6 +312,7 @@ function useRowActs({ row, onAccounts, onTiktok, onGone }: ActionContext) {
       break;
     case 'media':
     case 'material_removed':
+    case 'material_kept':
       primary = redoAct(true);
       break;
     case 'knowledge_empty':

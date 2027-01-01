@@ -6,6 +6,7 @@ use crate::{
     state::AppState,
 };
 use axum::{Json, extract::State};
+use jt_app::usecases::copies;
 use jt_app::usecases::guide::{self, CloseInput, GuideOut};
 use jt_app::usecases::modules::{self, InstallInput, ModulesOut, PinInput, UpdateInput};
 use jt_app::usecases::quality;
@@ -73,4 +74,21 @@ pub async fn remove(
     ApiPath(id): ApiPath<String>,
 ) -> Result<Json<ModulesOut>, ApiError> {
     Ok(Json(modules::remove(&s.deps, &c, &id).await?))
+}
+pub async fn copy_save(
+    State(s): State<AppState>,
+    WorkspaceCtx(c): WorkspaceCtx,
+    ApiPath(id): ApiPath<String>,
+    ApiJson(body): ApiJson<copies::SaveInput>,
+) -> Result<Json<ModulesOut>, ApiError> {
+    Ok(Json(
+        copies::save(&s.deps, &c, &id, body, Default::default()).await?,
+    ))
+}
+pub async fn copy_remove(
+    State(s): State<AppState>,
+    WorkspaceCtx(c): WorkspaceCtx,
+    ApiPath(id): ApiPath<String>,
+) -> Result<Json<ModulesOut>, ApiError> {
+    Ok(Json(copies::remove(&s.deps, &c, &id).await?))
 }

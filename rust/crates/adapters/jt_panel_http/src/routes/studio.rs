@@ -6,6 +6,7 @@ use crate::{
 };
 use axum::{Json, extract::State};
 use jt_app::ports::studio::StudioControl;
+use jt_app::usecases::copies::ScopeInput;
 use jt_app::usecases::studio::control::{self, ApprovalInput, ApprovalOut, BrakeInput};
 pub async fn brake(
     State(s): State<AppState>,
@@ -78,9 +79,9 @@ pub struct CancelBody {
 pub async fn pending(
     State(s): State<AppState>,
     WorkspaceCtx(ctx): WorkspaceCtx,
-    ApiQuery(_): ApiQuery<work::EmptyInput>,
+    ApiQuery(q): ApiQuery<ScopeInput>,
 ) -> Result<Json<work::PendingStudioOut>, ApiError> {
-    Ok(Json(work::pending(&s.deps, &ctx).await?))
+    Ok(Json(work::pending_of(&s.deps, &ctx, q).await?))
 }
 pub async fn slot_get(
     State(s): State<AppState>,

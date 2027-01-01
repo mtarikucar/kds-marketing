@@ -16,7 +16,19 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use time::OffsetDateTime;
 
-pub type StudioQuery = learning::LearnedQuery;
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StudioQuery {
+    pub hypothesis_id: Option<HypothesisId>,
+    pub lane: Option<LaneKind>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub from: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339")]
+    pub until: OffsetDateTime,
+    /// Only the posts of this calendar: the calendar module or a copy of it.
+    #[serde(default)]
+    pub module_id: Option<String>,
+}
 #[derive(Clone, Debug, Serialize)]
 pub struct LaneAvailability {
     pub visible: bool,
@@ -156,7 +168,8 @@ pub async fn overview(d: &Deps, ctx: &Ctx, q: StudioQuery) -> Result<StudioOverv
             reason: (!paid).then(|| "paid_lane_unavailable".into()),
         },
     };
-    let slots = r
+    let scope = crate::usecases::copies::Scope::read(r.as_mut(), q.module_id.as_deref()).await?;
+    let mut slots = r
         .studio()
         .list_slots(SlotQuery {
             from: q.from,
@@ -165,6 +178,7 @@ pub async fn overview(d: &Deps, ctx: &Ctx, q: StudioQuery) -> Result<StudioOverv
             lane: q.lane,
         })
         .await?;
+    slots.retain(|s| scope.has(s.capability_id));
     let arms = r.studio().list_arms().await?;
     let matches = |c: &Chain| {
         q.hypothesis_id.is_none_or(|h| h == c.hypothesis_id)
@@ -180,7 +194,10 @@ pub async fn overview(d: &Deps, ctx: &Ctx, q: StudioQuery) -> Result<StudioOverv
         .collect();
     let mut today = work::pending_in(r.as_mut(), ctx).await?;
     today.slots.retain(|s| {
-        matches(&s.slot.chain) && s.slot.scheduled_at >= q.from && s.slot.scheduled_at < q.until
+        matches(&s.slot.chain)
+            && scope.has(s.slot.capability_id)
+            && s.slot.scheduled_at >= q.from
+            && s.slot.scheduled_at < q.until
     });
     today.budget_moves = r
         .studio()
@@ -211,7 +228,12 @@ pub async fn overview(d: &Deps, ctx: &Ctx, q: StudioQuery) -> Result<StudioOverv
     let learned = learning::learned_for(
         d,
         ctx,
-        q,
+        learning::LearnedQuery {
+            hypothesis_id: q.hypothesis_id,
+            lane: q.lane,
+            from: q.from,
+            until: q.until,
+        },
         super::permissions::for_use_case("studio.overview"),
     )
     .await?;

@@ -4,7 +4,7 @@ import type { TFunction } from 'i18next';
 const REFUSALS = [
   'lead_too_short', 'beyond_horizon', 'quiet_hours', 'cap_per_day', 'spacing', 'format_unsupported', 'media_count', 'media_type',
   'version_already_scheduled', 'post_not_there', 'post_going_out', 'area_redo_open', 'version_made_for_another_account', 'account_paused', 'channel_unavailable',
-  'too_many_hashtags',
+  'too_many_hashtags', 'material_kept_elsewhere',
 ] as const;
 
 export function refusalWords(t: TFunction, code: string): string {

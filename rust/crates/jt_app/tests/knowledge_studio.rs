@@ -376,6 +376,7 @@ async fn the_brand_rules_and_the_goals_are_the_owners_live_words() {
         StudioQuery {
             from: FIXED_NOW - Duration::days(7),
             until: FIXED_NOW + Duration::days(7),
+            module_id: None,
             hypothesis_id: None,
             lane: None,
         },

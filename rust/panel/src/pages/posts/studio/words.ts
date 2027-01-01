@@ -173,7 +173,7 @@ export function statusWord(t: TFunction, node: Pick<StudioNode, 'status' | 'by' 
 /** The post wait codes a node's reason may carry (§3.2 rule 1 and 2), worded as the table words them. */
 const POST_WAITS: readonly string[] = [
   'delivery_held', 'no_agent', 'files_permission', 'files_quality', 'no_account', 'account_unavailable', 'account_paused',
-  'media', 'material_removed', 'failed', 'capture', 'approval', 'posting_screen', 'pick_time',
+  'media', 'material_removed', 'material_kept', 'failed', 'capture', 'approval', 'posting_screen', 'pick_time',
 ] satisfies readonly WaitCode[];
 export const isPostWait = (code: string): code is WaitCode => POST_WAITS.includes(code);
 

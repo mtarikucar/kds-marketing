@@ -17,6 +17,7 @@ pub mod calls;
 pub mod capabilities;
 pub mod connector;
 pub mod content;
+pub mod copies;
 pub mod design;
 pub mod devices;
 pub mod distribution;

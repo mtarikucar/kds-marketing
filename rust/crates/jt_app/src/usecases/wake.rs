@@ -242,6 +242,7 @@ struct Offered {
 impl Offered {
     async fn read(repos: &mut dyn TenantRepos, now: OffsetDateTime) -> Result<Offered, AppError> {
         let mut registry = super::modules::resolve(repos.workspace().module_registry().await?)?;
+        registry.seat_copies_on_modules();
         super::seats::release_absent(repos, &mut registry.modules, now).await?;
         Ok(Offered {
             modules: registry

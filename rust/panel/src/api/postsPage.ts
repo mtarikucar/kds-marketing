@@ -66,6 +66,7 @@ export type WaitCode =
   | 'account_paused'
   | 'media'
   | 'material_removed'
+  | 'material_kept'
   | 'knowledge_empty'
   | 'no_agent'
   | 'pick_time'
@@ -423,8 +424,8 @@ export interface PostDismissOut {
 const root = '/api/content';
 
 /** `content.posts`: one page (`limit` 1..=100, 50 unless given), in the order of §3.2.6. */
-export const postsRead = (q: { filter?: PostsFilter; cursor?: string | null; limit?: number } = {}) =>
-  request<PostsOut>('GET', `${root}/posts`, { query: { filter: q.filter, cursor: q.cursor ?? undefined, limit: q.limit } });
+export const postsRead = (q: { filter?: PostsFilter; cursor?: string | null; limit?: number; module_id?: string } = {}) =>
+  request<PostsOut>('GET', `${root}/posts`, { query: { filter: q.filter, cursor: q.cursor ?? undefined, limit: q.limit, module_id: q.module_id } });
 
 /** `content.post_get`: one row even when no list holds it; `version:{id}` and `content:{id}` too. */
 export const postGet = (rowId: string) => request<PostDetail>('GET', `${root}/posts/${seg(rowId)}`);

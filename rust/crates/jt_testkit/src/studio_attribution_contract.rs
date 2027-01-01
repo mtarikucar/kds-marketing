@@ -868,6 +868,7 @@ pub async fn paid_smoke(uow: Arc<dyn UnitOfWork>) {
             lane: Some(LaneKind::Paid),
             from: FIXED_NOW - Duration::days(1),
             until: FIXED_NOW + Duration::days(1),
+            module_id: None,
         },
     )
     .await

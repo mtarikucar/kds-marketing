@@ -58,8 +58,8 @@ export const accountPause = (id: string, paused: boolean, expected_revision: num
   request<SocialPostingSettings>('POST', `${root}/accounts/${encodeURIComponent(id)}/pause`, { body: { paused, expected_revision } });
 /** Whether an account takes a post at a time, or why not and when it would (`social.time_check`). */
 export interface TimeCheck { open: boolean; reason?: string; next_at?: string; max_hashtags?: number }
-export const timeCheck = (query: { capability_id: string; format: string; publish_at: string; move_from?: string }) =>
-  request<TimeCheck>('GET', `${root}/time-check`, { query });
+export const timeCheck = (query: { capability_id: string; format: string; publish_at: string; move_from?: string; material_ids?: string[] }) =>
+  request<TimeCheck>('GET', `${root}/time-check`, { query: { ...query, material_ids: query.material_ids?.join(',') } });
 /** Plans a post from files and a text at hand (`social.post_plan`); replayed by `request_key`. */
 export const postPlan = (body: { capability_id: string; publish_at: string; format: string; material_ids: string[]; text: string; link?: string; request_key: string }) =>
   request<{ slot: { id: string; state: string } }>('POST', `${root}/posts`, { body });

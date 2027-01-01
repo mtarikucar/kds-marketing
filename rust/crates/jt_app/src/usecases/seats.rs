@@ -36,6 +36,7 @@ use serde::Serialize;
 use time::{Duration, OffsetDateTime};
 
 use super::Deps;
+use super::copies::{self, Reading};
 use super::flow_context::{self, ContextInput, ContextOut};
 use super::modules::{self, WorkspaceModule};
 use super::work::{self, WorkItem, WorkKind};
@@ -360,7 +361,7 @@ pub fn canonical(tool: &str) -> Option<&'static str> {
 }
 
 /// The shared tools that work one module's records and sources: they name it in `module_id`.
-const FOR_A_MODULE: &[&str] = &[
+pub(crate) const FOR_A_MODULE: &[&str] = &[
     "jeeta_flow_module_context",
     "jeeta_flow_records",
     "jeeta_flow_emit",
@@ -376,7 +377,7 @@ pub fn called_for(tool: &str, at: Option<&str>, arguments: &serde_json::Value) -
             .as_str()
             .filter(|m| !m.is_empty() && FOR_A_MODULE.contains(&tool))
     })
-    .map(str::to_owned)
+    .map(|m| copies::module_of(m).to_owned())
 }
 
 /// The modules whose own tools hold `tool`, in [`MODULE_TOOLS`] order. Empty for a shared or an
@@ -397,6 +398,7 @@ pub fn modules_of_tool(tool: &str) -> Vec<&'static str> {
 
 /// The catalog's tools that belong to `module` ([`MODULE_TOOLS`]), in catalog order.
 pub fn tools_of_module(module: &str) -> Vec<&'static str> {
+    let module = copies::module_of(module);
     let Some((_, patterns)) = MODULE_TOOLS.iter().find(|(m, _)| *m == module) else {
         return Vec::new();
     };
@@ -413,6 +415,7 @@ pub fn tools_of_module(module: &str) -> Vec<&'static str> {
 /// the same action. The catalog names keep working, and so does each alias's old dotted spelling
 /// (`jeeta.<module>.<action>`).
 pub fn module_names(module: &str) -> Vec<(String, &'static str)> {
+    let module = copies::module_of(module);
     let tools = tools_of_module(module);
     let parts = |t: &str| crate::catalog::tool_parts(t).unwrap_or(("", t.to_owned()));
     tools
@@ -565,10 +568,10 @@ pub async fn seats_for(
     key: Option<ApiKeyId>,
 ) -> Result<Vec<String>, AppError> {
     let r = modules::resolve(repos.workspace().module_registry().await?)?;
-    Ok(r.modules
-        .iter()
-        .filter(|m| m.installed && seated(m, connection, key))
-        .map(|m| m.blueprint.id.clone())
+    Ok(r.all_standing()
+        .into_iter()
+        .filter(|(_, m)| seated(m, connection, key))
+        .map(|(id, _)| id)
         .collect())
 }
 
@@ -579,16 +582,10 @@ pub async fn seats_of_key(
     key: ApiKeyId,
 ) -> Result<Vec<(String, String, String)>, AppError> {
     let r = modules::resolve(repos.workspace().module_registry().await?)?;
-    Ok(r.modules
-        .iter()
-        .filter(|m| m.installed && m.config.seat.contains(&agent_holder(key)))
-        .map(|m| {
-            (
-                m.blueprint.id.clone(),
-                m.blueprint.name.clone(),
-                m.blueprint.description.clone(),
-            )
-        })
+    Ok(r.all_standing()
+        .into_iter()
+        .filter(|(_, m)| m.config.seat.contains(&agent_holder(key)))
+        .map(|(id, m)| (id, m.blueprint.name, m.blueprint.description))
         .collect())
 }
 
@@ -722,7 +719,7 @@ pub fn keeps(seats: &[String], item: &WorkItem, installed: &[String]) -> bool {
     }
     item_modules(&item.kind, installed)
         .iter()
-        .any(|m| seats.iter().any(|s| s == m))
+        .any(|m| seats.iter().any(|s| copies::module_of(s) == *m))
 }
 
 /// Whether a module whose work `item` is stands in the workspace: the work of a module nobody
@@ -801,13 +798,12 @@ pub async fn seat_at(deps: &Deps, ctx: &Ctx, id: &str) -> Result<SeatsOut, AppEr
     let steps = {
         let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
         let r = modules::resolve(repos.workspace().module_registry().await?)?;
-        r.modules
-            .into_iter()
-            .find(|m| m.installed && m.blueprint.id == id)
+        r.standing(id)
             .map(|m| m.blueprint.workflow)
             .ok_or_else(|| AppError::module_not_installed(id))?
     };
-    let pending = work::pending(deps, ctx).await?;
+    let mut pending = work::pending(deps, ctx).await?;
+    only_of(deps, ctx, id, &mut pending).await?;
     Ok(SeatsOut {
         seated: true,
         seats: vec![contract(deps, ctx, id, steps, &pending.items).await?],
@@ -830,14 +826,16 @@ pub async fn installed_ids(repos: &mut dyn TenantRepos) -> Result<Vec<String>, A
 /// Keeps of `out` what is work of module `id`, on that module's own address.
 pub async fn only_of(
     deps: &Deps,
-    workspace: jt_tenancy::WorkspaceId,
+    ctx: &Ctx,
     id: &str,
     out: &mut work::PendingOut,
 ) -> Result<(), AppError> {
-    let installed = installed_ids(deps.uow.tenant(workspace).await?.as_mut()).await?;
+    let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+    let installed = installed_ids(repos.as_mut()).await?;
     let one = [id.to_owned()];
     out.items.retain(|i| keeps(&one, i, &installed));
-    Ok(())
+    let at = Reading::At(id);
+    copies::narrow(deps, repos.as_mut(), at, &mut out.items, ctx.now).await
 }
 
 /// Where the calling agent sits, and for each seat the module's job, attachments, tools and
@@ -849,16 +847,11 @@ pub async fn seat(deps: &Deps, ctx: &Ctx) -> Result<SeatsOut, AppError> {
         let seats = seats_of(repos.as_mut(), ctx).await?;
         let r = modules::resolve(repos.workspace().module_registry().await?)?;
         let installed: Vec<(String, String, String, Vec<String>)> = r
-            .modules
-            .iter()
-            .filter(|m| m.installed)
-            .map(|m| {
-                (
-                    m.blueprint.id.clone(),
-                    m.blueprint.name.clone(),
-                    m.blueprint.description.clone(),
-                    m.blueprint.workflow.clone(),
-                )
+            .all_standing()
+            .into_iter()
+            .map(|(id, m)| {
+                let b = m.blueprint;
+                (id, b.name, b.description, b.workflow)
             })
             .collect();
         (seats, installed)
@@ -964,9 +957,7 @@ pub async fn module_seat(
         let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
         let r = modules::resolve(repos.workspace().module_registry().await?)?;
         let m = r
-            .modules
-            .into_iter()
-            .find(|m| m.blueprint.id == module_id && m.installed)
+            .standing(module_id)
             .ok_or_else(|| AppError::module_not_installed(module_id))?;
         let keys = repos.api_keys().list().await?;
         let caps = repos
@@ -975,7 +966,8 @@ pub async fn module_seat(
             .await?;
         (m, keys, caps)
     };
-    let pending = work::pending(deps, ctx).await?;
+    let mut pending = work::pending(deps, ctx).await?;
+    only_of(deps, ctx, module_id, &mut pending).await?;
     let seat = contract(
         deps,
         ctx,
@@ -1080,21 +1072,20 @@ pub async fn module_instructions(
     let mut repos = deps.uow.tenant(workspace).await?;
     let r = modules::resolve(repos.workspace().module_registry().await?)?;
     let m = r
-        .modules
-        .iter()
-        .find(|m| m.blueprint.id == module && m.installed)
+        .standing(module)
         .ok_or_else(|| AppError::module_not_installed(module))?;
     let steps = m.blueprint.workflow.join(" / ");
     Ok(format!(
         "Jeeta module {name} ({id}): {description} This address is this module only: it lists \
-         the module's own tools under its name (jeeta_{id}_*) and the tools every agent shares. \
+         the module's own tools under its name (jeeta_{of}_*) and the tools every agent shares. \
          Steps: {steps}. Start every run with jeeta_flow_module_context (module_id {id}): it \
          gives the person's note, the sources attached, the format of what it takes and gives, \
          what came in along its connections and where its output goes. Every tool acts in the \
          workspace of the credential, with its permissions; each description ends with the \
          tool's risk.",
         name = m.blueprint.name,
-        id = m.blueprint.id,
+        id = module,
+        of = m.blueprint.id,
         description = m.blueprint.description,
     ))
 }
@@ -1107,9 +1098,7 @@ pub async fn module_installed(
 ) -> Result<bool, AppError> {
     let mut repos = deps.uow.tenant(workspace).await?;
     let r = modules::resolve(repos.workspace().module_registry().await?)?;
-    Ok(r.modules
-        .iter()
-        .any(|m| m.blueprint.id == module && m.installed))
+    Ok(r.standing(module).is_some())
 }
 
 /// The shared tools that read the knowledge base: on a module's own address they are there only
@@ -1123,6 +1112,7 @@ pub async fn module_takes_knowledge(
     workspace: jt_tenancy::WorkspaceId,
     module: &str,
 ) -> Result<bool, AppError> {
+    let module = copies::module_of(module);
     if module == modules::STRATEGY {
         return Ok(true);
     }

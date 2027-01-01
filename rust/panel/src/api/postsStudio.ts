@@ -83,6 +83,7 @@ export const BLOCKED_CODES = [
   'account_paused',
   'media',
   'material_removed',
+  'material_kept',
   'failed',
   'braked',
 ] as const;

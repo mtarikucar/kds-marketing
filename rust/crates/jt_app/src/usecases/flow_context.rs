@@ -57,6 +57,10 @@ pub struct ContextInput {
 pub struct ModuleOut {
     pub id: String,
     pub name: String,
+    /// The module this one is a second installation of (`usecases::copies`): it works like it,
+    /// with the accounts named in `sources` only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub copy_of: Option<String>,
     /// Its job, in one line.
     pub description: String,
     /// What the person wrote for whoever works it; empty when nothing.
@@ -183,9 +187,7 @@ async fn working(
     let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
     let registry = modules::resolve(repos.workspace().module_registry().await?)?;
     let m = registry
-        .modules
-        .into_iter()
-        .find(|m| m.blueprint.id == id && m.installed)
+        .standing(id)
         .ok_or_else(|| AppError::module_not_installed(id))?;
     flow::assigned(repos.as_mut(), &m, ctx).await?;
     let caps = repos
@@ -210,13 +212,22 @@ pub async fn module_context(
     ctx.require(Permission::WorkspaceRead)?;
     let (m, caps) = working(deps, ctx, &input.module_id).await?;
     let g = flow::graph(deps, ctx).await?;
+    // A copy's lines on the map are its module's; its accounts are its own.
+    let on_map = m.blueprint.id.clone();
+    let scope = {
+        let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+        let of = super::copies::COPYABLE
+            .contains(&on_map.as_str())
+            .then_some(input.module_id.as_str());
+        super::copies::Scope::read(repos.as_mut(), of).await?
+    };
     let node = g
         .nodes
         .iter()
-        .find(|n| n.id == input.module_id)
+        .find(|n| n.id == on_map)
         .ok_or_else(|| AppError::module_not_installed(&input.module_id))?;
     let mut outputs: Vec<Output> = Vec::new();
-    for e in g.edges.iter().filter(|e| e.from == input.module_id) {
+    for e in g.edges.iter().filter(|e| e.from == on_map) {
         match outputs.iter_mut().find(|o| o.kind == e.kind) {
             Some(o) if !o.to.contains(&e.to) => o.to.push(e.to.clone()),
             Some(_) => {}
@@ -263,7 +274,7 @@ pub async fn module_context(
         let takes: Vec<&str> = m.blueprint.consumes.iter().map(String::as_str).collect();
         let arrived = flow::arrived(
             repos.as_mut(),
-            &input.module_id,
+            &on_map,
             &takes,
             ctx.now - time::Duration::days(ARRIVED_DAYS),
             ARRIVED_PER_KIND,
@@ -275,14 +286,13 @@ pub async fn module_context(
     let client = deps.connectors.tools();
     let mut hosts_ready = false;
     let mut sources = Vec::new();
-    for s in g
-        .sources
-        .iter()
-        .filter(|s| s.feeds.contains(&input.module_id))
-    {
+    for s in g.sources.iter().filter(|s| s.feeds.contains(&on_map)) {
         let Some(c) = caps.iter().find(|c| c.id == s.capability_id) else {
             continue;
         };
+        if super::studio::chain::ORGANIC_KINDS.contains(&c.kind_key.as_str()) && !scope.has(c.id) {
+            continue;
+        }
         let can = callable(c);
         let (mut tools, mut tools_error) = (None, None);
         if let Some(client) = client.as_ref().filter(|_| can && list_tools) {
@@ -304,16 +314,12 @@ pub async fn module_context(
             reach: reach_key(c),
             status: c.status,
             description: c.description.clone(),
-            attached_by: if s.linked.contains(&input.module_id) {
+            attached_by: if s.linked.contains(&on_map) {
                 "person"
             } else {
                 "module"
             },
-            stand: s
-                .stands
-                .iter()
-                .find(|x| x.module == input.module_id)
-                .cloned(),
+            stand: s.stands.iter().find(|x| x.module == on_map).cloned(),
             callable: can,
             tools,
             tools_error,
@@ -321,8 +327,9 @@ pub async fn module_context(
     }
     Ok(ContextOut {
         module: ModuleOut {
-            id: node.id.clone(),
-            name: node.name.clone(),
+            copy_of: (on_map != input.module_id).then_some(on_map),
+            id: input.module_id,
+            name: m.blueprint.name.clone(),
             description: node.description.clone(),
             brief: m.config.brief.clone(),
             goal: m.config.goal.clone(),

@@ -4,12 +4,12 @@ use crate::{
     ctx::Ctx,
     error::AppError,
     usecases::{
-        Deps,
+        Deps, copies,
         studio::posts::{existing_posts, offset_at, open_channel, ready_policy, zone_or_default},
     },
 };
 use jt_capability::CapabilityId;
-use jt_studio::{ExistingPost, PostFormat, PostRefusal, SlotId, supported_formats};
+use jt_studio::{ExistingPost, MaterialId, PostFormat, PostRefusal, SlotId, supported_formats};
 use jt_tenancy::Permission;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
@@ -24,6 +24,31 @@ pub struct TimeCheckInput {
     /// The planned post that would move there: its own time does not count against it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub move_from: Option<SlotId>,
+    /// The files the post would show.
+    #[serde(
+        default,
+        deserialize_with = "ids",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub material_ids: Vec<MaterialId>,
+}
+
+/// A list of ids, or one text with commas between them, as an address carries a list.
+fn ids<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<MaterialId>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Ids {
+        List(Vec<MaterialId>),
+        Text(String),
+    }
+    match Ids::deserialize(d)? {
+        Ids::List(ids) => Ok(ids),
+        Ids::Text(text) => text
+            .split(',')
+            .filter(|id| !id.is_empty())
+            .map(|id| id.parse().map(MaterialId).map_err(serde::de::Error::custom))
+            .collect(),
+    }
 }
 
 /// Whether the account takes a post of the format at the time, or why not and when it would.
@@ -65,6 +90,14 @@ pub async fn time_check(d: &Deps, ctx: &Ctx, i: TimeCheckInput) -> Result<TimeCh
     };
     if !supported_formats(&account.kind_key).contains(&i.format) {
         return Ok(shut(PostRefusal::FormatUnsupported.code()));
+    }
+    if !i.material_ids.is_empty()
+        && copies::Keeping::load(r.as_mut())
+            .await?
+            .elsewhere(i.material_ids.iter().copied(), account.id)
+            .is_some()
+    {
+        return Ok(shut(copies::KEPT_ELSEWHERE));
     }
     let settings = r.studio_posts().posting_settings().await?;
     let tz = zone_or_default(&settings.tz);

@@ -67,7 +67,9 @@ pub fn schema(name: &str) -> Value {
                        "enum":["story","feed_post","carousel","reel","tiktok_video"]},
                    "publish_at":{"type":"string","format":"date-time"},
                    "move_from":{"type":["string","null"],"format":"uuid",
-                       "description":"The slot_id of the planned post that would move there."}}),
+                       "description":"The slot_id of the planned post that would move there."},
+                   "material_ids":{"type":"array","items":uuid,"maxItems":20,
+                       "description":"The files the post would show: whether they may go out on this account."}}),
             vec!["capability_id", "format", "publish_at"],
         ),
         "post_check" => (
@@ -84,7 +86,10 @@ pub fn schema(name: &str) -> Value {
                        "description":"With good on a scheduled post: {material_id: what the picture shows}, one or two plain sentences each in the language of the post, for people who cannot see it. They go out with the post: no names, no private notes, no hashtags."}}),
             vec!["slot_id", "expected_revision", "verdict", "note"],
         ),
-        "versions_waiting" | "accounts_list" => (json!({}), vec![]),
+        "versions_waiting" | "accounts_list" => (
+            json!({"module_id":crate::usecases::copies::scope_schema()}),
+            vec![],
+        ),
         "account_get" => (
             json!({"capability_id":uuid,
                    "from":{"type":["string","null"],"format":"date",
