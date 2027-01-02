@@ -269,6 +269,13 @@ HOOK
   grep -qE '^\{"copied_at":"[0-9TZ:-]+"\}$' "$work/status/offsite-status.json" || fail 'off-site copy not marked'
   [[ $(stat -c %a "$work/status/offsite-status.json") == 640 ]] || fail 'the service cannot read the off-site marker'
   [[ -n $(find "$work/other-place" -name '*-logical-*' -print -quit) ]] || fail 'the off-site place got no set'
+  # Ended by the time limit while the copy is under way: the app is up and stays up.
+  printf '#!/usr/bin/env bash\ntouch "$JEETA_TEST_ROOT/copying"; sleep 2\n' > "$work/hooks/offsite"
+  JEETA_OFFSITE_HOOK="$work/hooks/offsite" "$scripts/backup.sh" "$work/offsite" > "$work/offsite.log" 2>&1 & local run=$!
+  until [[ -e "$work/copying" ]]; do sleep .1; kill -0 "$run" || fail 'backup ended early'; done
+  kill -TERM "$run"
+  ! wait "$run" || fail 'an ended run claims success'
+  [[ ! -e "$work/blocked" && ! -e "$work/stopped" ]] || fail 'a broken-off copy took the app down'
 }
 restore_refuses_production_or_nonempty_target() {
   config production; sed -i 's|JEETA_PUBLIC_ORIGIN=.*|JEETA_PUBLIC_ORIGIN=https://production.example.invalid|' "$conf"; refused "$logical"

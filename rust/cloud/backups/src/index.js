@@ -6,7 +6,7 @@ const PART = /^\/(files\/[0-9a-f]{64}|sets\/[A-Za-z0-9_-]{1,100})\/([1-9]\d{0,3}
 
 const say = (status, lines = []) => new Response(lines.map((l) => `${l}\n`).join(''), { status });
 
-async function opens(request, key) {
+async function allowed(request, key) {
   const digest = (text) => crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
   const [given, right] = await Promise.all([digest(request.headers.get('authorization') ?? ''), digest(`Bearer ${key}`)]);
   return Boolean(key) && crypto.subtle.timingSafeEqual(given, right);
@@ -59,22 +59,29 @@ async function add(request, env, key) {
   const sha256 = request.headers.get('x-sha256') ?? '';
   const length = Number(request.headers.get('content-length'));
   if (!/^[0-9a-f]{64}$/.test(sha256) || !length) return say(400, ['x-sha256 and a content length are needed']);
-  if (await env.STORE.head(key)) return say(200);
+  const name = key.slice(0, key.lastIndexOf('/') + 1);
+  const there = await all(env.STORE, name);
+  if (there.some((object) => object.key === key)) return say(200);
+  // Cut another way, the same name would stand in front of what is already whole.
+  if (whole(there).size) return say(409, ['this name is whole already, in other parts']);
   // What is free is the account's, so the bucket of the other projects counts too.
-  const lies = (await Promise.all([env.STORE, env.OTHERS].map((store) => all(store, '')))).flat().reduce((sum, o) => sum + o.size, 0);
-  if (lies + length > Number(env.MAX_BYTES)) return say(507, [`full: ${lies} bytes of ${env.MAX_BYTES}`]);
+  const held = (await Promise.all([env.STORE, env.OTHERS].map((store) => all(store, '')))).flat().reduce((sum, o) => sum + o.size, 0);
+  if (held + length > Number(env.MAX_BYTES)) {
+    return say(507, [`the account holds ${held} bytes and takes no more than ${env.MAX_BYTES}: make room there, or raise MAX_BYTES`]);
+  }
   try {
     // Two at once: the first stays.
     await env.STORE.put(key, request.body, { sha256, onlyIf: new Headers({ 'if-none-match': '*' }) });
   } catch (e) {
-    return say(422, [`not stored: ${e.message}`]);
+    // Only what arrived broken is the sender's; anything else is worth another try.
+    return say(/checksum|digest|sha-?256/i.test(e.message) ? 422 : 503, [`not stored: ${e.message}`]);
   }
   return say(201);
 }
 
 export default {
   async fetch(request, env) {
-    if (!(await opens(request, env.KEY))) return say(401);
+    if (!(await allowed(request, env.KEY))) return say(401);
     const { pathname } = new URL(request.url);
     const key = PART.test(pathname) && pathname.slice(1);
     if (key && request.method === 'PUT') return add(request, env, key);

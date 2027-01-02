@@ -20,7 +20,11 @@ trap 'rm -rf -- "$work"' EXIT
 trap 'exit 1' HUP INT TERM
 mkdir "$work/gnupg"
 printf 'authorization: Bearer %s\n' "$JEETA_OFFSITE_KEY" > "$work/auth"
-store() { curl -fsS --http1.1 --retry 5 --retry-connrefused --connect-timeout 20 --max-time 900 -H "@$work/auth" "$@"; }
+store() { # <file for the answer> <curl arguments>
+  local answer=$1; shift
+  curl -sS --fail-with-body --http1.1 --retry 5 --retry-connrefused --connect-timeout 20 --max-time 900 -H "@$work/auth" -o "$answer" "$@" ||
+    { head -c 500 "$answer" >&2 || true; fail 'the store did not take the copy'; }
+}
 # A file goes in parts, each encrypted by itself: a part from an earlier, broken-off run still fits.
 send() { # <file> <name in the store>
   local size parts i
@@ -30,19 +34,10 @@ send() { # <file> <name in the store>
     dd if="$1" bs=1M iflag=skip_bytes,count_bytes skip=$(( (i - 1) * part_bytes )) count="$part_bytes" status=none |
       gpg --batch --quiet --no-options --homedir "$work/gnupg" --trust-model always --compress-level 0 \
         --recipient-file "$JEETA_OFFSITE_RECIPIENT" --encrypt > "$work/part"
-    store -o /dev/null -T "$work/part" -H "x-sha256: $(sha256sum "$work/part" | cut -d' ' -f1)" "$JEETA_OFFSITE_URL/$2/$i-$parts"
+    store "$work/said" -T "$work/part" -H "x-sha256: $(sha256sum "$work/part" | cut -d' ' -f1)" "$JEETA_OFFSITE_URL/$2/$i-$parts"
   done
 }
-# Everything of the set but the files of the businesses, which are sent once and named by their content.
-# The server's own settings go along: without the key in them nobody opens the connections again.
-settings=()
-if [[ -n "${JEETA_OFFSITE_SETTINGS:-}" ]]; then
-  private_file "$JEETA_OFFSITE_SETTINGS"
-  settings=(--transform "s|^${JEETA_OFFSITE_SETTINGS##*/}\$|settings.env|" -C "$(dirname "$JEETA_OFFSITE_SETTINGS")" "${JEETA_OFFSITE_SETTINGS##*/}")
-fi
-tar -C "$set_dir" --sort=name --exclude=./files -cf "$work/set.tar" . "${settings[@]}"
-send "$work/set.tar" "sets/$name"
-rm "$work/set.tar"
+# The files of the businesses, each sent once and named by its content.
 declare -A path_of=()
 while read -r sha path; do
   [[ "$sha" != \\* ]] || fail 'file name with special characters'
@@ -52,13 +47,22 @@ printf '%s\n' "${!path_of[@]}" | sed '/^$/d' > "$work/wanted"
 # Asked until the store has every file and has lengthened the time of all of them.
 sent=0
 for ((round = 0; round < 200; round++)); do
-  store -o "$work/answer" --data-binary "@$work/wanted" "$JEETA_OFFSITE_URL/files"
+  store "$work/answer" --data-binary "@$work/wanted" "$JEETA_OFFSITE_URL/files"
   mapfile -t missing < <(sed -n 's/^missing //p' "$work/answer")
-  if (( ${#missing[@]} == 0 )) && ! grep -qx more "$work/answer"; then
-    store "$JEETA_OFFSITE_URL/sets" | grep -q "^$name " || fail 'the store does not hold the set'
-    printf 'recovery: off-site copy %s is whole, %s of %s files were new\n' "$name" "$sent" "${#path_of[@]}" >&2
-    exit 0
-  fi
+  if (( ${#missing[@]} == 0 )) && ! grep -qx more "$work/answer"; then break; fi
   for sha in "${missing[@]}"; do send "$set_dir/${path_of[$sha]}" "files/$sha"; sent=$((sent + 1)); done
 done
-fail 'the store never held every file'
+(( round < 200 )) || fail 'the store never held every file'
+# The rest of the set goes last, so that a set the store has is a whole one.
+# The server's own settings go along: without the key in them nobody opens the connections again.
+settings=()
+if [[ -n "${JEETA_OFFSITE_SETTINGS:-}" ]]; then
+  [[ -f "$JEETA_OFFSITE_SETTINGS" && ! -L "$JEETA_OFFSITE_SETTINGS" ]] || fail 'settings file missing'
+  settings=(--transform "s|^${JEETA_OFFSITE_SETTINGS##*/}\$|settings.env|" -C "$(dirname "$JEETA_OFFSITE_SETTINGS")" "${JEETA_OFFSITE_SETTINGS##*/}")
+fi
+tar -C "$set_dir" --sort=name --exclude=./files -cf "$work/set.tar" . "${settings[@]}"
+send "$work/set.tar" "sets/$name"
+rm "$work/set.tar"
+store "$work/sets" "$JEETA_OFFSITE_URL/sets"
+grep -q "^$name " "$work/sets" || fail 'the store does not hold the set'
+printf 'recovery: off-site copy %s is whole, %s of %s files were new\n' "$name" "$sent" "${#path_of[@]}" >&2

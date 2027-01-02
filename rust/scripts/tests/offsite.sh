@@ -70,10 +70,9 @@ part=$(find "$root/cache/files" -type f | head -1); printf 'x' | dd of="$part" b
 fetch || fail 'did not fetch the damaged part again'
 pass a_damaged_part_is_refused
 
-serve 15000
+serve 5000
 ! copy "$night" || fail 'claimed a copy the store had no room for'
-curl -fsS -H 'authorization: Bearer for-this-test-alone' "$(cat "$root/url")/sets" > "$root/sets"
-grep -q "${night##*/}" "$root/sets" || fail 'the database did not go first'
+grep -q 'make room there' "$root/out" || fail 'did not say what to do'
 ! fetch || fail 'an unfinished copy was taken for a whole one'
 pass a_full_store_is_told
 

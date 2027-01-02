@@ -985,12 +985,21 @@ jobs:
         if: steps.tip.outputs.deploy == 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 0b827a0cc786faa26b6c7c3d6496a9f5
         run: |
           set -euo pipefail
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
             echo "::notice::no CLOUDFLARE_API_TOKEN secret; backups stay on the server"; exit 0
           fi
-          printf jeeta-backups | openssl dgst -sha256 -hmac "$CLOUDFLARE_API_TOKEN" -r | cut -d' ' -f1 | tr -d '\n' | remote offsite-copy
+          key=$(printf jeeta-backups | openssl dgst -sha256 -hmac "$CLOUDFLARE_API_TOKEN" -r | cut -d' ' -f1)
+          echo "::add-mask::$key"
+          printf '%s' "$key" | remote offsite-copy
+          # After a change of the token the store still has the key of the old one.
+          said=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 -H @- https://backups.jeetagrowth.com/sets <<<"authorization: Bearer $key" || true)
+          echo "the store answered $said"
+          if [ "$said" = 401 ]; then
+            printf '%s' "$key" | npx --yes wrangler@4.177.0 secret put KEY --name jeeta-backups
+          fi
 
       # The public home page (site/landing). Checked against its source first, so what goes out is
       # what the template says.

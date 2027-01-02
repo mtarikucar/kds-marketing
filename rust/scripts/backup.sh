@@ -183,9 +183,12 @@ exec 9>"$lock_dir/$JEETA_SOURCE_ID.lock"; flock -n 9 || fail 'backup already run
 set_verified=0
 set_dir=
 physical_created=0
+published=0
 on_exit() {
   local rc=$?
-  if (( rc != 0 )); then
+  if (( rc != 0 && published )); then
+    printf 'recovery: the work after the backup broke off; backup itself succeeded, the app stays up\n' >&2
+  elif (( rc != 0 )); then
     # Includes late failures after an attempted reopen (e.g. atomic rename fails).
     hook "$JEETA_CONTROL_HOOK" block || true
     hook "$JEETA_CONTROL_HOOK" stop || true
@@ -252,6 +255,8 @@ stage_status backup-status completed_at
 hook "$JEETA_CONTROL_HOOK" start
 hook "$JEETA_CONTROL_HOOK" unblock
 mv -f "$status_tmp" "$JEETA_RECOVERY_STATUS_DIR/backup-status.json"
+# From here nothing may take the app down again: not an error, not systemd's time limit.
+published=1
 # Retention is deliberately conservative: only complete logical sets, after a newer
 # verified full set. Bases/WAL follow wal_retention after a verified physical set.
 # It reads every kept set again, which takes minutes: only once the app is back.
@@ -287,7 +292,8 @@ fi
 # The copy away from this server: the hook gets the verified set and answers success
 # only once the other place holds it. A failure leaves the old marker to age.
 if [[ -n ${JEETA_OFFSITE_HOOK:-} ]]; then
-  if (hook "$JEETA_OFFSITE_HOOK" "$logical_set"); then
+  # Its errors are kept: they say why a copy is missing and hold no secret.
+  if (private_file "$JEETA_OFFSITE_HOOK"; "$JEETA_OFFSITE_HOOK" "$logical_set" >/dev/null); then
     stage_status offsite-status copied_at
     mv -f "$status_tmp" "$JEETA_RECOVERY_STATUS_DIR/offsite-status.json"
   else

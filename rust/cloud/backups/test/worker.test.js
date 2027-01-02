@@ -46,6 +46,13 @@ test('only a whole set or file counts', async () => {
   assert.deepEqual(await lines(await ask('GET', '/sets')), ['night-1 2']);
 });
 
+test('what is whole cannot be put aside by the same name in other parts', async () => {
+  const file = sha('whole');
+  await put(`/files/${file}/1-1`, 'good');
+  for (const part of ['1-2', '2-2']) assert.equal((await put(`/files/${file}/${part}`, 'junk')).status, 409);
+  assert.deepEqual(await lines(await ask('POST', '/files', file)), [`have ${file} 1`]);
+});
+
 test('a full store takes no more', async () => {
   assert.equal((await put('/sets/large/1-1', 'x'.repeat(1001))).status, 507);
   // What the other projects keep in the same account leaves less room.
