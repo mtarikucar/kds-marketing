@@ -9,7 +9,7 @@ export async function local(options = {}) {
     modules: true,
     scriptPath: fileURLToPath(new URL('../src/index.js', import.meta.url)),
     compatibilityDate: '2026-08-01',
-    r2Buckets: ['STORE'],
+    r2Buckets: ['STORE', 'OTHERS'],
     bindings: { KEY, MAX_BYTES: Number(process.env.MAX_BYTES ?? 1_000_000_000), RENEW_AFTER_DAYS: 31 },
     ...options,
   });

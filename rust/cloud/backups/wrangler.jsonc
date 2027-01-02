@@ -3,10 +3,14 @@
   "name": "jeeta-backups",
   "main": "src/index.js",
   "compatibility_date": "2026-08-01",
-  "r2_buckets": [{ "binding": "STORE", "bucket_name": "jeeta-backups", "jurisdiction": "eu" }],
-  // What may lie in the store at most: R2's free 10 GB are the account's, and half of them were taken.
+  // OTHERS is only counted: the same account's bucket with the other projects' backups.
+  "r2_buckets": [
+    { "binding": "STORE", "bucket_name": "jeeta-backups", "jurisdiction": "eu" },
+    { "binding": "OTHERS", "bucket_name": "jeeta" }
+  ],
+  // What both may hold together before nothing more is taken: R2's free 10 GB are the whole account's.
   // A file still needed is written anew once it is 31 days old: past the bucket's lock of 30, well before its end at 70.
-  "vars": { "MAX_BYTES": 4500000000, "RENEW_AFTER_DAYS": 31 },
+  "vars": { "MAX_BYTES": 9000000000, "RENEW_AFTER_DAYS": 31 },
   "routes": [{ "pattern": "backups.jeetagrowth.com", "custom_domain": true }],
   "workers_dev": false,
   "preview_urls": false,

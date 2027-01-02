@@ -159,7 +159,7 @@ writes `/etc/jeeta/offsite.env` and the hook). It encrypts each file for `deploy
 `gpg` and sends it to the store in `cloud/backups`. The private half of that key is never on the server, so the
 server cannot read what it sent. The database, the lists and the server's settings (`jeeta.env`, with the
 master key) go every night; a file of a business goes once and is named by its content. The set goes first and
-counts only when the store holds every file it lists. The store is capped; a full one refuses, the hook fails
+counts only when the store holds every file it lists. The store takes nothing more once the account nears what is free; then the hook fails
 and the off-site age grows.
 
 `scripts/offsite-fetch.sh <config> <empty directory> [set]` brings a set back where the private key is, proves it

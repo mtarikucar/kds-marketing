@@ -48,6 +48,12 @@ test('only a whole set or file counts', async () => {
 
 test('a full store takes no more', async () => {
   assert.equal((await put('/sets/large/1-1', 'x'.repeat(1001))).status, 507);
+  // What the other projects keep in the same account leaves less room.
+  const others = await worker.getR2Bucket('OTHERS');
+  await others.put('theirs', 'x'.repeat(950));
+  assert.equal((await put('/sets/small/1-1', 'x'.repeat(50))).status, 507);
+  await others.delete('theirs');
+  assert.equal((await put('/sets/small/1-1', 'x'.repeat(50))).status, 201);
 });
 
 test('other names are refused', async () => {

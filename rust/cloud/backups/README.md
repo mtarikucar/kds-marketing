@@ -11,7 +11,7 @@ already there. What ends a copy is the bucket's own rules, set once on the bucke
 | Request | Answer |
 | --- | --- |
 | `POST /files`, one SHA-256 a line | `have <sha> <parts>` or `missing <sha>` for each; `more` while files still have to be kept longer: ask again |
-| `PUT /files/<sha>/<part>-<parts>` or `/sets/<name>/<part>-<parts>` | 201 stored, 200 was there already, 507 the store is full (`MAX_BYTES`) |
+| `PUT /files/<sha>/<part>-<parts>` or `/sets/<name>/<part>-<parts>` | 201 stored, 200 was there already, 507 this bucket and the other projects' together hold `MAX_BYTES`, short of what is free |
 | `GET` of the same | the part |
 | `GET /sets` | `<name> <parts>` of every whole set, oldest first |
 

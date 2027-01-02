@@ -60,7 +60,8 @@ async function add(request, env, key) {
   const length = Number(request.headers.get('content-length'));
   if (!/^[0-9a-f]{64}$/.test(sha256) || !length) return say(400, ['x-sha256 and a content length are needed']);
   if (await env.STORE.head(key)) return say(200);
-  const lies = (await all(env.STORE, '')).reduce((sum, o) => sum + o.size, 0);
+  // What is free is the account's, so the bucket of the other projects counts too.
+  const lies = (await Promise.all([env.STORE, env.OTHERS].map((store) => all(store, '')))).flat().reduce((sum, o) => sum + o.size, 0);
   if (lies + length > Number(env.MAX_BYTES)) return say(507, [`full: ${lies} bytes of ${env.MAX_BYTES}`]);
   try {
     // Two at once: the first stays.
