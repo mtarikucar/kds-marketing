@@ -46,5 +46,5 @@ jobs:
           key=$(printf jeeta-backups | openssl dgst -sha256 -hmac "$CLOUDFLARE_API_TOKEN" -r | cut -d' ' -f1)
           echo "::add-mask::$key"
           npx wrangler deploy
-          npx wrangler r2 bucket lock set jeeta-backups --jurisdiction eu --file lock.json --force
           printf '%s' "$key" | npx wrangler secret put KEY
+          npx wrangler r2 bucket lock set jeeta-backups --jurisdiction eu --file lock.json --force
