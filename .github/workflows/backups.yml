@@ -5,9 +5,9 @@ name: Backups
 on:
   push:
     branches: [design/jeeta-refinement]
-    paths: [rust/cloud/backups/**, rust/scripts/offsite-*.sh, rust/scripts/backup.sh, rust/scripts/tests/offsite.sh, .github/workflows/backups.yml]
+    paths: [rust/cloud/backups/**, rust/scripts/offsite-*.sh, rust/scripts/standby.sh, rust/scripts/backup.sh, rust/scripts/tests/offsite.sh, .github/workflows/backups.yml]
   pull_request:
-    paths: [rust/cloud/backups/**, rust/scripts/offsite-*.sh, rust/scripts/backup.sh, rust/scripts/tests/offsite.sh, .github/workflows/backups.yml]
+    paths: [rust/cloud/backups/**, rust/scripts/offsite-*.sh, rust/scripts/standby.sh, rust/scripts/backup.sh, rust/scripts/tests/offsite.sh, .github/workflows/backups.yml]
   workflow_dispatch:
 
 permissions:
@@ -32,7 +32,10 @@ jobs:
       - run: npm ci
       - run: npm test
       - name: There and back
-        run: bash ../../scripts/tests/offsite.sh
+        run: |
+          # standby.sh opens the copy in the PostgreSQL production has.
+          [ -d /usr/lib/postgresql/16/bin ] || { sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-16; }
+          bash ../../scripts/tests/offsite.sh
       - name: Put it up
         if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/design/jeeta-refinement' }}
         env:

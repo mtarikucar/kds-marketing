@@ -90,3 +90,13 @@ test('a file still needed is kept longer, one no longer needed is not', async ()
     }
   }
 });
+
+test('a whole set can be said to have opened, once', async () => {
+  assert.equal((await ask('PUT', '/proofs/night-9')).status, 404);
+  await put('/sets/night-9/1-1', 'x');
+  assert.equal((await ask('PUT', '/proofs/night-9')).status, 201);
+  const [first] = await lines(await ask('GET', '/proofs'));
+  assert.match(first, /^night-9 \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
+  assert.equal((await ask('PUT', '/proofs/night-9')).status, 201);
+  assert.deepEqual(await lines(await ask('GET', '/proofs')), [first]);
+});

@@ -1,0 +1,11 @@
+[Unit]
+Description=Open the night's copy of Jeeta on this machine
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/.config/jeeta-backups/standby.sh prove %h/.config/jeeta-backups/standby.env
+TimeoutStartSec=2h
+Nice=10
+IOSchedulingClass=idle

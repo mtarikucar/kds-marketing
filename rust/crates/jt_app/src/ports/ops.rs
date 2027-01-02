@@ -47,6 +47,10 @@ pub struct RecoveryFreshness {
     pub backup_state: HealthState,
     pub wal_state: HealthState,
     pub offsite_state: HealthState,
+    /// When a copy from away last opened on a second machine; `None` where none is known.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub last_proof_at: Option<OffsetDateTime>,
+    pub proof_state: HealthState,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct OpsHealthOut {
@@ -93,6 +97,8 @@ impl OpsHealthOut {
                 backup_state: HealthState::Unknown,
                 wal_state: HealthState::Unknown,
                 offsite_state: HealthState::Unknown,
+                last_proof_at: None,
+                proof_state: HealthState::Unknown,
             },
         }
     }

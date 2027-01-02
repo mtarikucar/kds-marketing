@@ -1167,6 +1167,7 @@
       "unresolved": "Unresolved",
       "backup": "Backup",
       "offsite": "Copy away from the server",
+      "proof": "Copy opened on a second machine",
       "noCopy": "None",
       "reset": "Reset password",
       "resetHelp": "Reset a different operator and revoke all their sessions. Use at least 12 characters.",

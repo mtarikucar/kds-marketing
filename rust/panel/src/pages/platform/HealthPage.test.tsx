@@ -2,13 +2,14 @@ import { expect, it } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { mockFetch, renderAt, withStatus } from '@/test/render';
-const health={ observed_at:'2026-10-24T09:00:00Z', process_started_at:'2026-10-24T08:00:00Z',history:'unknown_before_process_start',boot_complete:true,database:'ok',files:'ok',disk:'degraded',disk_available_bytes:1234,database_pool_size:5,database_pool_idle:3,jobs:[{name:'refresh',last_success_at:null,failed_total:2,body:'CANARY_JOB'}],connectors:[{workspace_id:'ws',kind_key:'x',reconnect_required:1,expires_before:null,credentials:'CANARY_CREDENTIALS'}],connectors_state:'ok',webhooks:{accepted:3,unrouted:2,unresolved:1,body:'CANARY_WEBHOOK'},backup:{last_backup_at:null,last_wal_archive_at:null,last_offsite_at:null,backup_state:'unknown',wal_state:'unknown',offsite_state:'unknown'},body:'CANARY_BODY'};
+const health={ observed_at:'2026-10-24T09:00:00Z', process_started_at:'2026-10-24T08:00:00Z',history:'unknown_before_process_start',boot_complete:true,database:'ok',files:'ok',disk:'degraded',disk_available_bytes:1234,database_pool_size:5,database_pool_idle:3,jobs:[{name:'refresh',last_success_at:null,failed_total:2,body:'CANARY_JOB'}],connectors:[{workspace_id:'ws',kind_key:'x',reconnect_required:1,expires_before:null,credentials:'CANARY_CREDENTIALS'}],connectors_state:'ok',webhooks:{accepted:3,unrouted:2,unresolved:1,body:'CANARY_WEBHOOK'},backup:{last_backup_at:null,last_wal_archive_at:null,last_offsite_at:null,backup_state:'unknown',wal_state:'unknown',offsite_state:'unknown',last_proof_at:null,proof_state:'unknown'},body:'CANARY_BODY'};
 it('console_contains_no_tenant_body_drilldown',async()=>{
   const calls=mockFetch({'GET /api/platform/workspaces':[], 'GET /api/platform/health':health});renderAt('/platform/health');
   expect(await screen.findByRole('heading',{name:'System health'})).toBeInTheDocument();
   await screen.findByText(/^1\.2\s?kB$/);
   expect(document.body.textContent).not.toContain('CANARY');
   expect(screen.getByText('Copy away from the server: None')).toBeInTheDocument();
+  expect(screen.getByText('Copy opened on a second machine: None')).toBeInTheDocument();
   expect(screen.getByRole('link',{name:'Payment reports'})).toHaveAttribute('href','/platform/payments');
   for (const link of screen.getAllByRole('link')) {
     const href = link.getAttribute('href');
