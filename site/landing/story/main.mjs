@@ -37,7 +37,7 @@ const TURNS = 7000;
 if (big) { big.show(store.front[0]); big.ready(() => box.classList.add('alive')); }
 function feature(i, from = Math.sign(i - now) || 1) {
   if (i === now) return; now = i; since = 0; const id = store.front[i]; const m = store.modules[id];
-  if (big) big.show(id, from); $('img', box).src = `${store.pictures}${id}.webp`;
+  if (big) big.show(id, from); $('img', box).src = `${store.assets}module-${id}.webp`;
   const words = $('.about'); const fill = () => { for (const el of $$('[data-f]', words)) el.textContent = m[el.dataset.f]; $('.more', words).href = `#${id}`; };
   if (calm) fill(); else { words.getAnimations().forEach(a => a.cancel()); words.animate([{ opacity: 1 }, { opacity: 0, transform: `translateX(${-from * 12}px)` }], { duration: 130, fill: 'forwards' }).finished.then(a => { fill(); a.cancel(); words.animate([{ opacity: 0, transform: `translateX(${from * 24}px)` }, { opacity: 1, transform: 'none' }], { duration: 420, easing: 'cubic-bezier(.2,.8,.2,1)' }); }, () => {}); }
   thumbs.forEach((t, k) => { if (k === i) t.setAttribute('aria-current', 'true'); else t.removeAttribute('aria-current'); });
@@ -80,9 +80,9 @@ const asked = () => { const id = location.hash.slice(1); return Object.hasOwn(st
 let open = null; let pushed = false;
 function fillSheet(id) {
   const m = store.modules[id]; for (const el of $$('[data-s]', sheet)) el.textContent = m[el.dataset.s]; if (sheet.open) $('h2', sheet).focus();
-  const pic = $('.pic', sheet); settle(pic); $('img', pic).src = `${store.pictures}${id}.webp`;
-  $('.with', sheet).replaceChildren(...m.with.map(k => { const a = document.createElement('a'); a.href = `#${k}`; const i = new Image(96, 72); i.src = `${store.pictures}${k}.webp`; i.alt = ''; a.append(i, store.modules[k].name); return a; }));
-  const shot = $('.screen', sheet); shot.hidden = !m.screen; if (m.screen) { $('img', shot).src = `${store.pictures}../${m.screen[0]}-en.webp`; $('img', shot).alt = m.screen[1]; }
+  const pic = $('.pic', sheet); settle(pic); $('img', pic).src = `${store.assets}module-${id}.webp`;
+  $('.with', sheet).replaceChildren(...m.with.map(k => { const a = document.createElement('a'); a.href = `#${k}`; const i = new Image(96, 72); i.src = `${store.assets}module-${k}.webp`; i.alt = ''; a.append(i, store.modules[k].name); return a; }));
+  const shot = $('.screen', sheet); shot.hidden = !m.screen; if (m.screen) { $('img', shot).src = `${store.assets}${m.screen[0]}-en.webp`; $('img', shot).alt = m.screen[1]; }
   sheet.scrollTop = 0; enliven(pic, id);
 }
 function sync() {
