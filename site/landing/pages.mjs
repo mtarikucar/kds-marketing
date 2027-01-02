@@ -2,13 +2,12 @@
 // panel's release notes, and the frame of /blog/modules/, which the server fills with the modules
 // businesses offer (rust/crates/adapters/jt_panel_http/src/routes/public_modules.rs).
 // The panel's build writes them, so every deploy adds its own news: rust/panel/vite.config.ts.
-import home, { modules, shelf } from './content.mjs';
+import home, { modules, order } from './content.mjs';
 import guides from './guides.mjs';
 import how from './how-to.mjs';
 import { A, SITE, day, document, esc, icon } from './layout.mjs';
 
 const full = m => m.full || m.name;
-const byId = Object.keys(modules).filter(id => shelf.flat().includes(id));
 const crumbs = (...list) => ({ '@type': 'BreadcrumbList', itemListElement: list.map(([name, path], i) => ({ '@type': 'ListItem', position: i + 1, name, item: SITE + path })) });
 const article = (path, g) => ({ '@type': 'BlogPosting', '@id': `${SITE + path}#post`, headline: g.title, description: g.description, datePublished: g.date, dateModified: g.updated || g.date, inLanguage: 'en', mainEntityOfPage: SITE + path, author: { '@id': `${SITE}/#organization` }, publisher: { '@id': `${SITE}/#organization` } });
 const cut = (t, n) => (t.length <= n ? t : `${t.slice(0, n).replace(/\s+\S*$/, '')}…`);
@@ -28,10 +27,15 @@ ${how.steps.map(([title, text, link, shot]) => `    <li${shot ? ' class="shown"'
   <section class="grow"><div class="wrap"><h2>${how.grow[0]}</h2><p>${how.grow[1]}</p></div></section>
   <section class="firsts wrap" id="modules"><h2>${how.modulesTitle}</h2><p>${how.modulesText}</p>
     <div>
-${byId.map(id => { const m = modules[id]; return `      <article id="${id}"><h3>${icon(id)}${full(m)}</h3><p>${m.job}.</p><blockquote>${how.say[id]}</blockquote><p class="ports"><b>Takes</b> ${m.takes}<br><b>Gives</b> ${m.gives}</p></article>`; }).join('\n')}
+${order.map(id => { const m = modules[id]; return `      <article id="${id}"><h3>${icon(id)}${full(m)}</h3><p>${m.job}.</p><blockquote>${how.say[id]}</blockquote><p class="ports"><b>Takes</b> ${m.takes}<br><b>Gives</b> ${m.gives}</p></article>`; }).join('\n')}
     </div>
   </section>
   <section class="own"><div class="wrap"><h2>${how.own.title}</h2><p>${how.own.text}</p>${button(how.own.link)}</div></section>
+  <section class="faq wrap" id="questions"><h2>${home.faqTitle}</h2>
+    <div>
+${home.faq.map(([q, text]) => `      <details><summary><h3>${q}</h3></summary><p>${text}</p></details>`).join('\n')}
+    </div>
+  </section>
   ${shut}
 </main>` });
 }
