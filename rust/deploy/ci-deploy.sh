@@ -17,6 +17,8 @@
 #   provider-apps                  read NAME=value lines on stdin (provider app keys kept as
 #                                  repository secrets), write the allowed ones into the service
 #                                  env file, restart only if something changed
+#   offsite-copy                   read the key of the store of the copies away from this server on
+#                                  stdin and set the nightly backup up to send them there
 #
 # The release procedure itself (rehearsal on a database copy, verified backup, swap, readiness)
 # stays in /root/publish-prod.sh; this wrapper only receives the archive, refuses anything that
@@ -37,6 +39,8 @@ LOG_TAG=jeeta-ci-deploy
 FAST_OFF=${JEETA_FAST_SWAP_OFF_FILE:-/etc/jeeta/ci-deploy-no-fast-swap}
 SERVICE=${JEETA_SERVICE:-jeeta.service}
 ENV_FILE=${JEETA_ENV_FILE:-/etc/jeeta/jeeta.env}
+RECOVERY_ENV=${JEETA_RECOVERY_ENV_FILE:-/etc/jeeta/recovery.env}
+OFFSITE_URL=https://backups.jeetagrowth.com
 # Where nginx serves the static legal pages from (/etc/nginx/snippets/jeeta-legal.conf).
 LEGAL_DIR=${JEETA_LEGAL_DIR:-/var/www/jeeta-legal}
 LEGAL_PAGES="privacy.html terms.html data-deletion.html"
@@ -339,7 +343,34 @@ PY
     die "provider apps failed and the previous env did not come back ready: check the host now" 70
     ;;
 
+  offsite-copy)
+    [ "${#args[@]}" -eq 1 ] || die "usage: offsite-copy (key on stdin)" 64
+    exec 9>"$LOCK"
+    flock -w 3600 9 || die "another deploy held the lock for an hour" 75
+    [ -f "$RECOVERY_ENV" ] || die "$RECOVERY_ENV does not exist" 66
+    # A release from before this feature (rolled back by hand) cannot send.
+    [ -x "$CURRENT/scripts/offsite-copy.sh" ] || die "the installed release has no offsite-copy.sh" 66
+    key=$(head -c 100)
+    [[ $key =~ ^[0-9a-f]{64}$ ]] || die "the key is not 64 hex characters" 65
+    dir=$(dirname "$RECOVERY_ENV")
+    stage=$(mktemp -d "$dir/.offsite.XXXXXX")
+    trap 'rm -rf "$stage"' EXIT
+    printf 'JEETA_OFFSITE_URL=%s\nJEETA_OFFSITE_KEY=%s\nJEETA_OFFSITE_RECIPIENT=%s\nJEETA_OFFSITE_SETTINGS=%s\n' \
+      "$OFFSITE_URL" "$key" "$CURRENT/deploy/offsite-recipient.asc" "$ENV_FILE" > "$stage/offsite.env"
+    printf '#!/bin/sh\nexec %s/scripts/offsite-copy.sh "$1" %s/offsite.env\n' "$CURRENT" "$dir" > "$stage/offsite-copy"
+    chmod 0600 "$stage/offsite.env"; chmod 0700 "$stage/offsite-copy"
+    mv -f "$stage/offsite.env" "$dir/offsite.env"; mv -f "$stage/offsite-copy" "$dir/offsite-copy"
+    if ! grep -q '^JEETA_OFFSITE_HOOK=' "$RECOVERY_ENV"; then
+      cp -p "$RECOVERY_ENV" "$stage/recovery.env"
+      [ -z "$(tail -c1 "$stage/recovery.env")" ] || echo >> "$stage/recovery.env"
+      printf 'JEETA_OFFSITE_HOOK=%s/offsite-copy\n' "$dir" >> "$stage/recovery.env"
+      mv -f "$stage/recovery.env" "$RECOVERY_ENV"
+    fi
+    log "off-site copy: the nightly backup sends to $OFFSITE_URL"
+    exit 0
+    ;;
+
   *)
-    die "refused: '${SSH_ORIGINAL_COMMAND:-}' (allowed: status | deploy <sha> <sha256> <schema> | legal-pages | landing-pages | provider-apps)" 64
+    die "refused: '${SSH_ORIGINAL_COMMAND:-}' (allowed: status | deploy <sha> <sha256> <schema> | legal-pages | landing-pages | provider-apps | offsite-copy)" 64
     ;;
 esac

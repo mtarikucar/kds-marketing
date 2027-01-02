@@ -35,6 +35,7 @@ Test at the highest existing one that shows the behaviour:
 5. a business's own code, which needs the real program for its closed box, in `rust/bin/jeeta/tests/own_code.rs`
 6. the Worker Store modules run in, in Cloudflare's own runtime, in `rust/cloud/modules/test/`, and the server's
    side of it in `rust/crates/adapters/jt_own_code/tests/away.rs`
+7. backup, off-site copy and restore, with the real scripts, in `rust/scripts/tests/`
 
 While iterating, run the one test file. The full suite runs in CI on the pull request.
 

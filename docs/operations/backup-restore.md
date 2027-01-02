@@ -115,7 +115,8 @@ but future PITR requires the continuous archive. Test archive-command failure an
 disk-full alerts when commissioning the deployment.
 
 The script retains complete logical sets for the newest 30 distinct backup days, pruning
-older complete sets only after a newer full backup verifies. Corrupt, foreign-installation,
+older complete sets only after a newer full backup verifies and the app is running again:
+this reads every kept set anew, which takes minutes. Corrupt, foreign-installation,
 incomplete and failed sets are retained for inspection and never consume the valid-set quota.
 
 Bases and WAL are bounded by count: after a physical set has been written and verified,
@@ -152,6 +153,27 @@ copy was ever recorded.
 A failing hook is logged, leaves the old marker to age, and never fails the backup.
 `jeeta_offsite_healthy` carries the same state in `/metrics`. Without the hook the state
 stays `unknown`: a copy made by other means does not count until it writes the marker.
+
+Production's hook is `scripts/offsite-copy.sh`, set up by every deploy (`ci-deploy.sh offsite-copy`, which
+writes `/etc/jeeta/offsite.env` and the hook). It encrypts each file for `deploy/offsite-recipient.asc` with
+`gpg` and sends it to the store in `cloud/backups`. The private half of that key is never on the server, so the
+server cannot read what it sent. The database, the lists and the server's settings (`jeeta.env`, with the
+master key) go every night; a file of a business goes once and is named by its content. The set itself goes
+last, so that a set the store lists has all its files. The store takes nothing more once the account nears what is free; then the hook fails
+and the off-site age grows.
+
+`scripts/offsite-fetch.sh <config> <empty directory> [set]` brings a set back where the private key is, proves it
+with the set's own checksums and puts the settings beside it as `<directory>.settings.env`. Its config:
+
+```ini
+JEETA_OFFSITE_URL=https://backups.jeetagrowth.com
+JEETA_OFFSITE_KEY=<from /etc/jeeta/offsite.env>
+JEETA_OFFSITE_SECRET_KEY=/path/to/the/private/key
+JEETA_OFFSITE_CACHE=/path/for/the/encrypted/parts
+```
+
+What comes out is an ordinary recovery set for `restore-drill.sh`. Since the settings travel with the sets, the
+private key now guards the master key too: keep it, and a second copy of it, away from the server and the store.
 
 Keep FileStore files append-only throughout the retained PITR window. A base's
 file snapshot can only support targets whose references exist in that snapshot.

@@ -78,7 +78,7 @@ case "$1" in
  stop) touch "$w/stopped";;
  assert_quiesced) [[ -f "$w/blocked" && -f "$w/stopped" ]]; [[ ! -e "$w/inject-failure" ]];;
  start) rm "$w/stopped";;
- unblock) rm "$w/blocked"; if [[ -e "$w/inject-status-failure" ]]; then chmod 500 "$w/status"; fi;;
+ unblock) rm "$w/blocked"; [[ ! -d "$w/retention" ]] || find "$w/retention" -name '*-history' -type d > "$w/kept-when-open"; if [[ -e "$w/inject-status-failure" ]]; then chmod 500 "$w/status"; fi;;
  *) exit 1;;
 esac
 HOOK
@@ -269,6 +269,13 @@ HOOK
   grep -qE '^\{"copied_at":"[0-9TZ:-]+"\}$' "$work/status/offsite-status.json" || fail 'off-site copy not marked'
   [[ $(stat -c %a "$work/status/offsite-status.json") == 640 ]] || fail 'the service cannot read the off-site marker'
   [[ -n $(find "$work/other-place" -name '*-logical-*' -print -quit) ]] || fail 'the off-site place got no set'
+  # Ended by the time limit while the copy is under way: the app is up and stays up.
+  printf '#!/usr/bin/env bash\ntouch "$JEETA_TEST_ROOT/copying"; sleep 2\n' > "$work/hooks/offsite"
+  JEETA_OFFSITE_HOOK="$work/hooks/offsite" "$scripts/backup.sh" "$work/offsite" > "$work/offsite.log" 2>&1 & local run=$!
+  until [[ -e "$work/copying" ]]; do sleep .1; kill -0 "$run" || fail 'backup ended early'; done
+  kill -TERM "$run"
+  ! wait "$run" || fail 'an ended run claims success'
+  [[ ! -e "$work/blocked" && ! -e "$work/stopped" ]] || fail 'a broken-off copy took the app down'
 }
 restore_refuses_production_or_nonempty_target() {
   config production; sed -i 's|JEETA_PUBLIC_ORIGIN=.*|JEETA_PUBLIC_ORIGIN=https://production.example.invalid|' "$conf"; refused "$logical"
@@ -344,6 +351,7 @@ retention_preserves_valid_daily_history() {
     cp -a "$logical" "$copy"; printf corrupt >> "$copy/database.dump"
   done
   "$scripts/backup.sh" "$work/retention" > "$work/retention.log" 2>&1
+  [[ $(wc -l < "$work/kept-when-open") == 31 ]] || fail 'the app waited for the clean-up of old sets'
   [[ $(find "$work/retention" -name '*-history' -type d | wc -l) == 29 ]] || fail 'invalid or foreign sets consumed daily retention quota'
   [[ $(find "$work/retention" -name '*-foreign' -type d | wc -l) == 31 ]] || fail 'foreign backups were deleted'
   [[ $(find "$work/retention" -name '*-corrupt' -type d | wc -l) == 31 ]] || fail 'corrupt backups were deleted'
