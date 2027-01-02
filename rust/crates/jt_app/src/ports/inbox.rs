@@ -53,6 +53,9 @@ pub trait PersonRepo: Send + Sync {
     /// The names of these people, for a list that shows many of them at once; one that is not the
     /// workspace's, was erased or has no name is not in the answer.
     async fn names(&mut self, ids: &[PersonId]) -> Result<Vec<(PersonId, String)>, AppError>;
+    /// The people who are no longer there to be worked on: erased, or merged into another. For a
+    /// reader of many people, who would otherwise read them one by one.
+    async fn gone(&mut self) -> Result<std::collections::BTreeSet<PersonId>, AppError>;
     async fn lock(&mut self, id: PersonId) -> Result<Option<Person>, AppError>;
     /// Only active identities on people that are neither merged nor erased match.
     async fn find_by_identity(
@@ -200,6 +203,8 @@ pub trait ConversationRepo: Send + Sync {
     async fn kind_counts(&mut self) -> Result<Vec<(String, u64)>, AppError>;
     /// All conversations for terminal/snooze effects, locked in id order; never page effects.
     async fn lock_for_person(&mut self, person: PersonId) -> Result<Vec<Conversation>, AppError>;
+    /// The person's conversations, in id order, without locking them.
+    async fn for_person(&mut self, person: PersonId) -> Result<Vec<Conversation>, AppError>;
     async fn get(&mut self, id: ConversationId) -> Result<Option<Conversation>, AppError>;
     async fn lock(&mut self, id: ConversationId) -> Result<Option<Conversation>, AppError>;
     async fn find(

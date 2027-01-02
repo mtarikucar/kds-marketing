@@ -54,6 +54,8 @@ async fn repository_contract(uow: Arc<dyn UnitOfWork>) {
         r.conversations().lock_for_person(p.id).await.unwrap().len(),
         1
     );
+    let locked = r.conversations().lock_for_person(p.id).await.unwrap();
+    assert_eq!(r.conversations().for_person(p.id).await.unwrap(), locked);
     r.commit().await.unwrap();
     let mut other = uow.tenant(f.other).await.unwrap();
     assert!(
@@ -68,6 +70,14 @@ async fn repository_contract(uow: Arc<dyn UnitOfWork>) {
         other
             .conversations()
             .lock_for_person(p.id)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        other
+            .conversations()
+            .for_person(p.id)
             .await
             .unwrap()
             .is_empty()

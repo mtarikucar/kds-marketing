@@ -47,3 +47,4 @@ jobs:
           echo "::add-mask::$key"
           npx wrangler deploy
           printf '%s' "$key" | npx wrangler secret put KEY
+          npx wrangler r2 bucket lock set jeeta-backups --jurisdiction eu --file lock.json --force

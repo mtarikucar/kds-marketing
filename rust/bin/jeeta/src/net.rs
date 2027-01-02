@@ -43,6 +43,12 @@ impl axum::serve::Listener for TimedListener {
     async fn accept(&mut self) -> (Self::Io, Self::Addr) {
         // `TcpListener`'s own accept logs and retries what fails.
         let (io, addr) = axum::serve::Listener::accept(&mut self.inner).await;
+        // An answer leaves in two writes, its head and then its body: without this the kernel holds
+        // the second back until the client has confirmed the first, which adds about 40 ms to every
+        // call. A connection that cannot be set so still works, only slower.
+        if let Err(e) = io.set_nodelay(true) {
+            tracing::debug!(error = %e, "TCP_NODELAY not set");
+        }
         (TimedWrites::new(io, self.timeout), addr)
     }
 
@@ -259,6 +265,16 @@ mod tests {
                 .unwrap()
         });
         (addr, server)
+    }
+
+    #[tokio::test]
+    async fn an_accepted_connection_sends_each_write_at_once() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let mut timed = TimedListener::new(listener, SHORT);
+        let _client = TcpStream::connect(addr).await.unwrap();
+        let (io, _) = axum::serve::Listener::accept(&mut timed).await;
+        assert!(io.inner.nodelay().unwrap());
     }
 
     #[tokio::test]

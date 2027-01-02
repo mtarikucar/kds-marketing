@@ -226,6 +226,17 @@ impl PersonRepo for MemTenant {
             .map(|p| (p.id, p.display_name.clone()))
             .collect())
     }
+    async fn gone(&mut self) -> Result<std::collections::BTreeSet<PersonId>, AppError> {
+        Ok(self
+            .state()
+            .inbox
+            .people
+            .iter()
+            .filter(|p| p.workspace_id == self.ws)
+            .filter(|p| p.erased_at.is_some() || p.merged_into.is_some())
+            .map(|p| p.id)
+            .collect())
+    }
     async fn lock(&mut self, id: PersonId) -> Result<Option<Person>, AppError> {
         PersonRepo::get(self, id).await
     }
@@ -579,6 +590,9 @@ impl ConversationRepo for MemTenant {
         Ok(counts.into_iter().collect())
     }
     async fn lock_for_person(&mut self, person: PersonId) -> Result<Vec<Conversation>, AppError> {
+        self.for_person(person).await
+    }
+    async fn for_person(&mut self, person: PersonId) -> Result<Vec<Conversation>, AppError> {
         let mut rows: Vec<_> = self
             .state()
             .inbox

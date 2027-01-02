@@ -500,6 +500,7 @@ pub async fn people_identities_and_tombstones(uow: Arc<dyn UnitOfWork>) {
     drop(t);
     let mut t = f.uow.tenant(f.other).await.unwrap();
     assert!(t.people().names(&[a.id]).await.unwrap().is_empty());
+    assert!(t.people().gone().await.unwrap().is_empty());
     drop(t);
     let mut t = f.uow.tenant(f.ws).await.unwrap();
     let mut dup = identity.clone();
@@ -518,10 +519,12 @@ pub async fn people_identities_and_tombstones(uow: Arc<dyn UnitOfWork>) {
     let live = t.identities().list(a.id).await.unwrap();
     assert_eq!(live.len(), 1);
     assert_eq!(live[0].id, dup.id);
+    assert!(t.people().gone().await.unwrap().is_empty());
     t.people()
         .mark_merged(a.id, Some(b.id), FIXED_NOW)
         .await
         .unwrap();
+    assert_eq!(t.people().gone().await.unwrap(), [a.id].into());
     assert!(
         t.people()
             .find_by_identity(IdentityChannel::Phone, &identity.value_normalized)
@@ -534,7 +537,9 @@ pub async fn people_identities_and_tombstones(uow: Arc<dyn UnitOfWork>) {
         a.first_touch
     );
     t.people().mark_merged(a.id, None, FIXED_NOW).await.unwrap();
+    assert!(t.people().gone().await.unwrap().is_empty());
     t.people().set_erased(a.id, FIXED_NOW).await.unwrap();
+    assert_eq!(t.people().gone().await.unwrap(), [a.id].into());
     assert!(
         t.people()
             .find_by_identity(IdentityChannel::Phone, &identity.value_normalized)
@@ -545,6 +550,7 @@ pub async fn people_identities_and_tombstones(uow: Arc<dyn UnitOfWork>) {
     t.commit().await.unwrap();
     let mut t = f.uow.tenant(f.other).await.unwrap();
     assert!(t.people().get(a.id).await.unwrap().is_none());
+    assert!(t.people().gone().await.unwrap().is_empty());
     assert!(t.identities().list(a.id).await.unwrap().is_empty());
     let mut wrong = dup;
     wrong.id = IdentityId::new_v7();

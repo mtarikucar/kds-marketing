@@ -5,8 +5,8 @@ each night's recovery set through it and `scripts/offsite-fetch.sh` reads it bac
 encrypted before it left the server.
 
 The Worker adds and reads. It never replaces or deletes, so whoever takes over the server cannot spoil what is
-already there. What ends a copy is the bucket's own rules, set once on the bucket: sets go after 35 days, a file
-70 days after it was last needed, and for the first 30 days a bucket lock keeps everybody from deleting.
+already there. What ends a copy is the bucket's own rules: sets go after 35 days, a file
+70 days after it was last needed, and for the first 30 days a bucket lock (`lock.json`, put on by every deploy of the Worker) keeps everybody from deleting.
 
 | Request | Answer |
 | --- | --- |

@@ -75,8 +75,8 @@ const TABLES_BEFORE_MAIL_FILES: i64 = TABLES_AFTER_ALL - 3;
 /// The tables before `0026_outreach` adds its four (and `0028_mail_files` its one).
 const TABLES_BEFORE_OUTREACH: i64 = TABLES_BEFORE_MAIL_FILES - 4;
 
-/// Migrations `0001_foundation` through `0112_module_inspections`.
-const MIGRATIONS: i64 = 112;
+/// Migrations `0001_foundation` through `0113_conversations_by_creation`.
+const MIGRATIONS: i64 = 113;
 
 /// The migration versions.
 fn versions() -> Vec<i64> {
@@ -298,6 +298,7 @@ async fn up_and_down_scripts_are_idempotent_on_their_own() {
         "0110_module_copies",
         "0111_own_fields",
         "0112_module_inspections",
+        "0113_conversations_by_creation",
         "0108_module_snapshots",
         "0106_seller_checks",
         "0105_records_end",
@@ -1760,6 +1761,7 @@ async fn studio_migration_up_down_up() {
         include_str!("../../../../migrations/0110_module_copies.up.sql"),
         include_str!("../../../../migrations/0111_own_fields.up.sql"),
         include_str!("../../../../migrations/0112_module_inspections.up.sql"),
+        include_str!("../../../../migrations/0113_conversations_by_creation.up.sql"),
         // Not `0102_english_labels`: it renames labels in tables this going back took away.
     ] {
         sqlx::raw_sql(sql).execute(&db.pool).await.unwrap();
@@ -1798,6 +1800,7 @@ async fn project_tables_down(pool: &PgPool) {
     // approval record on `studio_control`, then the account snapshots (they reference
     // `capabilities`) and the pause columns on the posting policy.
     for down in [
+        include_str!("../../../../migrations/0113_conversations_by_creation.down.sql"),
         include_str!("../../../../migrations/0112_module_inspections.down.sql"),
         include_str!("../../../../migrations/0111_own_fields.down.sql"),
         include_str!("../../../../migrations/0110_module_copies.down.sql"),
@@ -3317,6 +3320,13 @@ async fn going_back_past_0060_as_documented_leaves_what_the_release_before_reads
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(
+        &db.pool,
+        &docs,
+        "inbox by creation 0113",
+        "0113_conversations_by_creation",
+    )
+    .await;
     going_back_as_documented(
         &db.pool,
         &docs,
@@ -5474,6 +5484,13 @@ async fn chat_files_every_channel_goes_back_to_what_0055_reads() {
     going_back_as_documented(
         &db.pool,
         &docs,
+        "inbox by creation 0113",
+        "0113_conversations_by_creation",
+    )
+    .await;
+    going_back_as_documented(
+        &db.pool,
+        &docs,
         "module inspections 0112",
         "0112_module_inspections",
     )
@@ -5679,7 +5696,7 @@ async fn chat_files_every_channel_goes_back_to_what_0055_reads() {
     )
     .await;
     sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 51);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 52);
     let mut tx = PlatformTx::begin(&db.pool).await.unwrap();
     let left: Vec<(Uuid, String)> = sqlx::query_as(
         "select id, kind from message_media where workspace_id = $1 order by position",
@@ -5782,6 +5799,13 @@ async fn chat_content_every_kind_goes_back_to_what_0061_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(
+        &db.pool,
+        &docs,
+        "inbox by creation 0113",
+        "0113_conversations_by_creation",
+    )
+    .await;
     going_back_as_documented(
         &db.pool,
         &docs,
@@ -5983,7 +6007,7 @@ async fn chat_content_every_kind_goes_back_to_what_0061_reads() {
     )
     .await;
     sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 50);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 51);
     let mut tx = PlatformTx::begin(&db.pool).await.unwrap();
     let left: Vec<Uuid> = sqlx::query_scalar(
         "select id from message_media where workspace_id = $1 order by position",
@@ -6066,6 +6090,13 @@ async fn email_files_by_their_bytes_goes_back_to_what_0062_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(
+        &db.pool,
+        &docs,
+        "inbox by creation 0113",
+        "0113_conversations_by_creation",
+    )
+    .await;
     going_back_as_documented(
         &db.pool,
         &docs,
@@ -6260,7 +6291,7 @@ async fn email_files_by_their_bytes_goes_back_to_what_0062_reads() {
     )
     .await;
     sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 49);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 50);
     let mut tx = PlatformTx::begin(&db.pool).await.unwrap();
     let left: i64 = sqlx::query_scalar("select count(*) from mail_files where workspace_id = $1")
         .bind(f.ws.as_uuid())
@@ -6352,6 +6383,13 @@ async fn mcp_oauth_goes_back_to_what_0063_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(
+        &db.pool,
+        &docs,
+        "inbox by creation 0113",
+        "0113_conversations_by_creation",
+    )
+    .await;
     going_back_as_documented(
         &db.pool,
         &docs,
@@ -6540,7 +6578,7 @@ async fn mcp_oauth_goes_back_to_what_0063_reads() {
     .await;
     going_back_as_documented(&db.pool, &docs, "MCP OAuth 0064", "0064_mcp_oauth").await;
     sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 49);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 50);
     // The own fields' two, the held modules, the kept modules, the registered clients' table, the services' calls, the two of module sales, the upload links' table, the MCP endpoint's four tables
     // and, before them, the design module's four.
     assert_eq!(table_count(&db.pool).await, TABLES_AFTER_ALL - 49);
@@ -6612,6 +6650,13 @@ async fn inbox_latest_first_goes_back_to_what_0064_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(
+        &db.pool,
+        &docs,
+        "inbox by creation 0113",
+        "0113_conversations_by_creation",
+    )
+    .await;
     going_back_as_documented(
         &db.pool,
         &docs,
@@ -6799,7 +6844,7 @@ async fn inbox_latest_first_goes_back_to_what_0064_reads() {
     )
     .await;
     sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 48);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 49);
     for index in INDEXES {
         assert!(!index_exists(&db.pool, index).await, "{index}");
     }
@@ -7286,6 +7331,13 @@ async fn designs_migration_is_repeatable_and_grants_only_the_system_owner_and_ma
     going_back_as_documented(
         &db.pool,
         &docs,
+        "inbox by creation 0113",
+        "0113_conversations_by_creation",
+    )
+    .await;
+    going_back_as_documented(
+        &db.pool,
+        &docs,
         "module inspections 0112",
         "0112_module_inspections",
     )
@@ -7455,7 +7507,7 @@ async fn designs_migration_is_repeatable_and_grants_only_the_system_owner_and_ma
     )
     .await;
     going_back_as_documented(&db.pool, &docs, "design module 0067", "0067_designs").await;
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 46);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 47);
     assert_eq!(table_count(&db.pool).await, TABLES_AFTER_ALL - 45);
     let newest: i64 = sqlx::query_scalar("select max(version) from _sqlx_migrations")
         .fetch_one(&db.pool)
