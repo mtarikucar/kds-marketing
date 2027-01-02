@@ -9,7 +9,7 @@ pass() { printf 'PASS %s\n' "$*"; }
 root=$(mktemp -d "${TMPDIR:-/tmp}/jeeta-offsite-XXXXXXXX")
 worker=
 stop_worker() { [[ -z "$worker" ]] || { kill "$worker" && wait "$worker" || true; worker=; } 2>/dev/null; }
-trap 'stop_worker; rm -rf "$root"' EXIT
+trap 'stop_worker; kill ${taking:-} ${answering:-} 2>/dev/null || true; rm -rf "$root"' EXIT
 serve() { # <bytes the store may hold>
   stop_worker
   MAX_BYTES=$1 node "$scripts/../cloud/backups/test/local.js" > "$root/url" & worker=$!
@@ -38,7 +38,7 @@ seal "$night"
 copy() { bash "$scripts/offsite-copy.sh" "$1" "$root/server.env" > "$root/out" 2>&1; }
 fetch() { rm -rf "$root/back"; bash "$scripts/offsite-fetch.sh" "$root/away.env" "$root/back" "$@" > "$root/out" 2>&1; }
 
-printf 'JEETA_SECRET_KEY=of-this-test\n' > "$root/jeeta.env"
+printf 'JEETA_SECRET_KEY="of-this-test"\nJEETA_ALLOWED_HOSTS=jeeta.example.com,other.example.com\nHOME_OF_TEST=%s\n' "$root" > "$root/jeeta.env"
 serve 1000000
 copy "$night" || fail 'copy'
 fetch || fail 'fetch'
@@ -130,6 +130,46 @@ nothing_readable
 told "$third" || fail 'copy after the proof'
 grep -qE '^\{"proven_at":"20[0-9-]{8}T[0-9:]{8}Z"\}$' "$root/status/restore-status.json" || fail 'the server did not hear of the proof'
 pass the_second_machine_opens_the_copy
+# The day the server is gone. Jeeta and the tunnel are played; the order of things is real.
+cat > "$root/server/releases/made-it/bin/jeeta" <<'JEETA'
+#!/bin/bash
+case "$1" in
+  recovery-verify) echo 'recovery: passed';;
+  serve)
+    printf 'jobs=%s secret=%s files=%s url=%s\n' "$JEETA_JOBS_ENABLED" "$JEETA_SECRET_KEY" "$(ls "$JEETA_FILES_DIR" | wc -l)" "$JEETA_DATABASE_URL" >> "$HOME_OF_TEST/served"
+    exec python3 -c 'import http.server,os
+class A(http.server.BaseHTTPRequestHandler):
+  def do_GET(s): s.send_response(200 if s.headers["Host"]=="jeeta.example.com" else 400); s.end_headers()
+h,p=os.environ["JEETA_BIND"].split(":"); http.server.HTTPServer((h,int(p)),A).serve_forever()';;
+esac
+JEETA
+cp "$root/server/releases/made-it/bin/jeeta" "$home/release/bin/jeeta"
+printf '#!/bin/sh\necho "$TUNNEL_TOKEN $*" > "%s/tunnel"; exec sleep 600\n' "$root" > "$root/path/cloudflared"; chmod +x "$root/path/cloudflared"
+printf 'of-the-tunnel\n' > "$root/tunnel.token"
+port=$((20000 + RANDOM % 9000))
+{ printf 'JEETA_STANDBY_PORT=%s\nJEETA_STANDBY_PUBLIC_URL=http://127.0.0.1:%s\n' "$port" "$port"
+  printf 'JEETA_STANDBY_TUNNEL_TOKEN=%s\nJEETA_STANDBY_CLOUDFLARED=%s\n' "$root/tunnel.token" "$root/path/cloudflared"; } >> "$root/standby.env"
+bash "$scripts/standby.sh" drill "$root/standby.env" > "$root/out" 2>&1 || { cat "$root/out"; fail 'drill'; }
+grep -q '^jobs=false secret=of-this-test ' "$root/served" || fail 'a drill with jobs on, or without the key'
+[[ ! -e "$root/tunnel" ]] || fail 'a drill opened the way in'
+nothing_readable
+pass a_drill_starts_jeeta_and_leaves_nothing
+take_over() { bash "$scripts/standby.sh" take-over "$root/standby.env" > "$root/out" 2>&1 & taking=$!; for _ in $(seq 60); do [[ ! -e "$root/tunnel" ]] || return 0; kill -0 "$taking" 2>/dev/null || return 1; sleep 0.5; done; return 1; }
+take_over || { cat "$root/out"; fail 'take over'; }
+tail -1 "$root/served" | grep -q '^jobs=true ' || fail 'took over without jobs'
+grep -q '^of-the-tunnel tunnel ' "$root/tunnel" || fail 'the tunnel has not its token'
+! bash "$scripts/standby.sh" take-over "$root/standby.env" > "$root/again" 2>&1 || fail 'took over twice'
+"$bin/psql" -q -h "$(ls -d /tmp/jeeta-standby-*/ | head -1)" -U postgres -d jeeta -c "insert into workspaces values ('two')"
+kill "$taking"; wait "$taking" || true; rm "$root/tunnel"
+take_over || { cat "$root/out"; fail 'take over again'; }
+[[ "$("$bin/psql" -Atq -h "$(ls -d /tmp/jeeta-standby-*/ | head -1)" -U postgres -d jeeta -c 'select count(*) from workspaces')" == 2 ]] || fail 'lost what came in after the take-over'
+kill "$taking"; wait "$taking" || true
+pass the_second_machine_takes_over_and_keeps_what_came_in
+python3 -m http.server "$port" --bind 127.0.0.1 -d "$(mkdir -p "$root/www"; : > "$root/www/readyz"; echo "$root/www")" > /dev/null 2>&1 & answering=$!; sleep 1
+! bash "$scripts/standby.sh" take-over "$root/standby.env" > "$root/out" 2>&1 || fail 'took over from a server that answers'
+grep -q 'the server still answers' "$root/out" || fail 'did not say the server answers'
+kill "$answering"
+pass a_server_that_answers_is_not_taken_over
 printf '#!/bin/sh\necho "recovery: canary_failed"; exit 1\n' > "$home/release/bin/jeeta"
 ! prove || fail 'called a refused copy good'
 grep -q canary_failed "$root/out" || fail 'did not say why'

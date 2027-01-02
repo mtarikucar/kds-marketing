@@ -196,6 +196,34 @@ JEETA_STANDBY_POSTGRES_LIBS=/path/to/its/libraries
 JEETA_STANDBY_SERVER=server
 ```
 
+### When the server is gone
+
+What came in after the last copy (02:00 the night before, at worst) is lost to the second machine, so this is a
+person's decision and never happens by itself. Two steps:
+
+1. On the second machine: `standby.sh take-over <config>`. It refuses while the public address still answers, opens
+   the newest copy, and runs Jeeta on it with its jobs on, behind a Cloudflare tunnel; no port of the machine is opened. It runs until it
+   is stopped, and goes on with its own records when it is started again. The release that made the copy has to be
+   here already: `prove` brings it every night.
+2. The workflow "Standby" (`.github/workflows/standby.yml`) with `second-machine`: a Worker passes everything that
+   comes to the public address on to the tunnel. Providers, agents and people keep their addresses.
+
+More lines for the config:
+
+```ini
+JEETA_STANDBY_PUBLIC_URL=https://<public-host>
+JEETA_STANDBY_TUNNEL_TOKEN=/path/to/the/tunnel/token
+JEETA_STANDBY_CLOUDFLARED=/path/to/cloudflared
+```
+
+The way back: stop the take-over, bring its database and files (`<dir>/live`) to the repaired server with the restore above, start the
+server, and run the workflow with `server`. Until then no copy leaves the second machine, so do not stay there longer
+than needed. Never start the old server's jobs while the second machine serves: both would answer the same customers.
+
+`standby.sh drill <config>` opens the copy and starts Jeeta with its jobs off and no tunnel, then deletes everything.
+With `JEETA_STANDBY_DRILL_SECONDS` in the config it first stays behind the tunnel for that long: the workflow's `trial`
+needs that, and turns one unused path only.
+
 To start Jeeta itself on a copy by hand, give it `JEETA_JOBS_ENABLED=false`, a network of its own without a way out,
 and an `https://` `JEETA_PUBLIC_BASE_URL` (a `http://127.0.0.1` one is refused with a general startup error).
 

@@ -1,0 +1,53 @@
+# Who answers at Jeeta's public address: the server, or the second machine (rust/scripts/standby.sh take-over).
+# Only by hand. "trial" turns one unused path alone, to see that the way is open.
+name: Standby
+on:
+  workflow_dispatch:
+    inputs:
+      answers:
+        description: Who answers from now on
+        type: choice
+        options: [trial, second-machine, server]
+        default: trial
+
+concurrency: { group: standby, cancel-in-progress: false }
+permissions:
+  contents: read
+
+jobs:
+  turn:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: rust/cloud/standby
+    env:
+      ANSWERS: ${{ inputs.answers }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: 0b827a0cc786faa26b6c7c3d6496a9f5
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - name: The second machine answers
+        if: ${{ inputs.answers != 'server' }}
+        run: curl -fsS --retry 5 --retry-all-errors --max-time 20 https://standby.jeetagrowth.com/readyz -o /dev/null
+      - name: Turn
+        run: |
+          set -euo pipefail
+          # The same wrangler as the store's.
+          wrangler() { npx --yes "wrangler@$(node -p 'require("../backups/package-lock.json").packages["node_modules/wrangler"].version')" "$@"; }
+          served_by() { curl -sS --max-time 20 -D - -o /dev/null "https://jeetagrowth.com/$1" | tr -d '\r' | sed -n 's/^x-served-by: //pI'; }
+          case "$ANSWERS" in
+            trial) route='jeetagrowth.com/standby-trial*'; path=standby-trial ;;
+            second-machine) route='jeetagrowth.com/*'; path=readyz ;;
+            server) path=readyz ;;
+          esac
+          back() { wrangler delete --name jeeta-standby --force; }
+          if [ "$ANSWERS" = server ]; then back; want=; else
+            [ "$ANSWERS" != trial ] || trap back EXIT
+            wrangler deploy --route "$route"; want=second-machine
+          fi
+          for _ in $(seq 20); do [ "$(served_by "$path")" != "$want" ] || { echo "$ANSWERS: turned"; exit 0; }; sleep 3; done
+          echo "::error::the address did not turn"; exit 1
