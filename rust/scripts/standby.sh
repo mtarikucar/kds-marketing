@@ -101,7 +101,9 @@ jeeta() { # <jobs: true or false>
     for key in $(compgen -e); do [[ "$key" == PATH ]] || unset "$key"; done
     while read -r key; do export "$key=$(setting "$key")"; done < <(sed -nE 's/^(JEETA_[A-Z_0-9]+)=..*/\1/p' "$open/set.settings.env")
     export JEETA_DATABASE_URL="postgres://jeeta@localhost/jeeta?host=$socket" JEETA_FILES_DIR="$open/set/files" \
-      JEETA_PANEL_DIR="$(dirname "$binary")/panel" JEETA_BIND="127.0.0.1:$port" JEETA_RECOVERY_STATUS_DIR='' JEETA_JOBS_ENABLED="$1"
+      JEETA_PANEL_DIR="$(dirname "$binary")/panel" JEETA_BIND="127.0.0.1:$port" JEETA_JOBS_ENABLED="$1"
+    # The server's own backups: not here.
+    unset JEETA_RECOVERY_STATUS_DIR JEETA_WAL_ARCHIVE_DIR
     exec "$binary" serve 9>&-
   ) >> "$open/log" 2>&1 &
   running=$!

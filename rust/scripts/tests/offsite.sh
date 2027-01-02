@@ -38,7 +38,7 @@ seal "$night"
 copy() { bash "$scripts/offsite-copy.sh" "$1" "$root/server.env" > "$root/out" 2>&1; }
 fetch() { rm -rf "$root/back"; bash "$scripts/offsite-fetch.sh" "$root/away.env" "$root/back" "$@" > "$root/out" 2>&1; }
 
-printf 'JEETA_SECRET_KEY="of-this-test"\nJEETA_ALLOWED_HOSTS=jeeta.example.com,other.example.com\nJEETA_HOME_OF_TEST=%s\n' "$root" > "$root/jeeta.env"
+printf 'JEETA_SECRET_KEY="of-this-test"\nJEETA_ALLOWED_HOSTS=jeeta.example.com,other.example.com\nJEETA_HOME_OF_TEST=%s\nJEETA_RECOVERY_STATUS_DIR=/var/lib/jeeta/recovery-status\nJEETA_WAL_ARCHIVE_DIR=/var/backups/jeeta/wal\n' "$root" > "$root/jeeta.env"
 serve 1000000
 copy "$night" || fail 'copy'
 fetch || fail 'fetch'
@@ -136,6 +136,7 @@ cat > "$root/server/releases/made-it/bin/jeeta" <<'JEETA'
 case "$1" in
   recovery-verify) echo 'recovery: passed';;
   serve)
+    [[ -z "${JEETA_RECOVERY_STATUS_DIR:-}${JEETA_WAL_ARCHIVE_DIR:-}" ]] || { echo "looks for the server's folders"; exit 1; }
     printf 'jobs=%s secret=%s files=%s url=%s\n' "$JEETA_JOBS_ENABLED" "$JEETA_SECRET_KEY" "$(ls "$JEETA_FILES_DIR" | wc -l)" "$JEETA_DATABASE_URL" >> "$JEETA_HOME_OF_TEST/served"
     exec python3 -c 'import http.server,os
 class A(http.server.BaseHTTPRequestHandler):
