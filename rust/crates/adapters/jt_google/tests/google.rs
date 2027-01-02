@@ -1084,8 +1084,10 @@ async fn a_search_follows_its_pages_and_stops_at_a_bound() {
 
 #[tokio::test]
 async fn a_read_is_tried_once_more_and_a_write_never() {
-    let slow = StdDuration::from_millis(400);
-    let r = rig_with(TestApps::default(), StdDuration::from_millis(100)).await;
+    // Long enough for a request to arrive on a busy machine: one that did not is not counted.
+    let patience = StdDuration::from_millis(600);
+    let slow = patience * 3;
+    let r = rig_with(TestApps::default(), patience).await;
     r.mock.on_search(
         "FROM customer",
         ok(customer(CUSTOMER, "ENABLED", false)).delayed(slow),
@@ -1097,7 +1099,7 @@ async fn a_read_is_tried_once_more_and_a_write_never() {
         READ_ATTEMPTS as usize
     );
     // A mutate that got no answer may have taken effect: it is not sent again, and it says so.
-    let r = rig_with(TestApps::default(), StdDuration::from_millis(100)).await;
+    let r = rig_with(TestApps::default(), patience).await;
     r.mock.on("POST", MUTATE, ok(mutated(&[])).delayed(slow));
     let e = r
         .google
