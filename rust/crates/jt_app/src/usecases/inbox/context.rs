@@ -394,6 +394,7 @@ pub(crate) async fn pending_in(
         Vec::new()
     };
     let conversations = all_conversations(r).await?;
+    let gone = r.people().gone().await?;
     let mut out = PendingOut {
         ours: vec![],
         reopen_questions: vec![],
@@ -410,10 +411,7 @@ pub(crate) async fn pending_in(
         if !visible(ctx, c.executor) {
             continue;
         }
-        let Some(person) = r.people().get(c.person_id).await? else {
-            continue;
-        };
-        if person.erased_at.is_some() || person.merged_into.is_some() {
+        if gone.contains(&c.person_id) {
             continue;
         }
         visible_people.insert(c.person_id);
@@ -453,11 +451,7 @@ pub(crate) async fn pending_in(
         let mut can_see = false;
         for person in [merge.source_id, merge.target_id] {
             if visible_people.contains(&person)
-                || (!people_with_conversations.contains(&person)
-                    && r.people()
-                        .get(person)
-                        .await?
-                        .is_some_and(|p| p.erased_at.is_none() && p.merged_into.is_none()))
+                || (!people_with_conversations.contains(&person) && !gone.contains(&person))
             {
                 can_see = true;
             }
@@ -483,10 +477,7 @@ pub(crate) async fn pending_in(
         let person_visible = asked.open.contains(&task.id)
             || visible_people.contains(&journey.person_id)
             || (!people_with_conversations.contains(&journey.person_id)
-                && r.people()
-                    .get(journey.person_id)
-                    .await?
-                    .is_some_and(|p| p.erased_at.is_none() && p.merged_into.is_none()));
+                && !gone.contains(&journey.person_id));
         if task.due_at <= ctx.now
             && person_visible
             && visible(
@@ -570,8 +561,7 @@ pub async fn context(deps: &Deps, ctx: &Ctx, id: ConversationId) -> Result<Conte
     } else {
         (vec![], vec![])
     };
-    let mut recent = all_conversations(r.as_mut()).await?;
-    recent.retain(|c| c.person_id == person.id);
+    let mut recent = r.conversations().for_person(person.id).await?;
     recent.sort_by_key(|c| std::cmp::Reverse((c.updated_at, c.id)));
     recent.truncate(10);
     let mut latest = Vec::new();

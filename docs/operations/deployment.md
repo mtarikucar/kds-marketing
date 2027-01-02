@@ -507,6 +507,24 @@ shows as text with no file; their kept bytes go with the file store's daily swee
 keeps, a day later at most. The other images and the documents of WhatsApp customers stay as they
 were.
 
+### Release note: inbox by creation 0113 (going back to the release before it)
+
+`0113_conversations_by_creation` adds one index on `conversations` and changes no row. The release before
+refuses a database holding the migration (`VersionMissing`).
+
+To go back, after step 5's fence and recovery set, as the schema owner from a checkout of this
+release, in one transaction:
+
+```sql
+begin;
+\i rust/migrations/0113_conversations_by_creation.down.sql
+delete from _sqlx_migrations where version = 113;
+commit;
+```
+
+Then switch `current` to the release before and start it once; its migrator sees 112 applied. Nothing is
+lost: a large inbox is only read more slowly.
+
 ### Release note: module inspections 0112 (going back to the release before it)
 
 `0112_module_inspections` adds one column to `module_offer_versions`: what the automatic inspection

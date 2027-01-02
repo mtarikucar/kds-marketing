@@ -52,6 +52,17 @@ impl PersonRepo for PgTenantRepos {
             Person
         )
     }
+    async fn gone(&mut self) -> Result<std::collections::BTreeSet<PersonId>, AppError> {
+        let ids: Vec<uuid::Uuid> = sqlx::query_scalar(
+            "select id from people \
+             where workspace_id = $1 and (erased_at is not null or merged_into is not null)",
+        )
+        .bind(self.workspace_id().as_uuid())
+        .fetch_all(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "read the people who are gone"))?;
+        Ok(ids.into_iter().map(PersonId::from).collect())
+    }
     async fn names(&mut self, ids: &[PersonId]) -> Result<Vec<(PersonId, String)>, AppError> {
         let ids: Vec<uuid::Uuid> = ids.iter().map(PersonId::as_uuid).collect();
         let rows: Vec<(uuid::Uuid, String)> = sqlx::query_as(

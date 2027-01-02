@@ -23,7 +23,6 @@ use serde::Serialize;
 use serde_json::Value;
 use time::OffsetDateTime;
 
-use super::context::all_conversations;
 use super::{autoreply, public, replies, templates, tiktok};
 use crate::ctx::Ctx;
 use crate::error::AppError;
@@ -342,8 +341,8 @@ async fn ways(
         }
     }
     out.extend(templates);
-    let mut others = all_conversations(r).await?;
-    others.retain(|o| o.person_id == c.person_id && o.id != c.id);
+    let mut others = r.conversations().for_person(c.person_id).await?;
+    others.retain(|o| o.id != c.id);
     others.sort_by_key(|o| std::cmp::Reverse((o.last_inbound_at, o.id)));
     let mut capabilities = Capabilities::default();
     let mut seen = Vec::new();
