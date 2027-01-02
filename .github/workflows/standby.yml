@@ -30,24 +30,32 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with: { node-version: 22 }
-      - name: The second machine answers
-        if: ${{ inputs.answers != 'server' }}
-        run: curl -fsS --retry 5 --retry-all-errors --max-time 20 https://standby.jeetagrowth.com/readyz -o /dev/null
       - name: Turn
         run: |
           set -euo pipefail
           # The same wrangler as the store's.
           wrangler() { npx --yes "wrangler@$(node -p 'require("../backups/package-lock.json").packages["node_modules/wrangler"].version')" "$@"; }
-          served_by() { curl -sS --max-time 20 -D - -o /dev/null "https://jeetagrowth.com/$1" | tr -d '\r' | sed -n 's/^x-served-by: //pI'; }
+          # <address>: the code it answers with, and who answered.
+          ask() { rm -f "$RUNNER_TEMP/head"; touch "$RUNNER_TEMP/head"; curl -sS --max-time 20 -D "$RUNNER_TEMP/head" -o /dev/null -w '%{http_code}' "$1" || true; echo " $(tr -d '\r' < "$RUNNER_TEMP/head" | sed -n 's/^x-served-by: //pI')"; }
+          until_it_is() { for _ in $(seq 20); do [[ "$(ask "$1")" != "$2" ]] || return 0; sleep 3; done; return 1; }
+          public=https://jeetagrowth.com
+          second=$(ask https://standby.jeetagrowth.com/readyz)
           case "$ANSWERS" in
-            trial) route='jeetagrowth.com/standby-trial*'; path=standby-trial ;;
-            second-machine) route='jeetagrowth.com/*'; path=readyz ;;
-            server) path=readyz ;;
+            trial)
+              [[ "$second" == 200\ * ]] || { echo '::error::the second machine does not answer'; exit 1; }
+              # A Worker of its own, so that a trial never touches a real take-over.
+              trap 'wrangler delete --name jeeta-standby-trial --force' EXIT
+              wrangler deploy --name jeeta-standby-trial --route 'jeetagrowth.com/standby-trial*'
+              for _ in $(seq 20); do [[ "$(ask "$public/standby-trial")" != *' second-machine' ]] || { echo 'the way is open'; exit 0; }; sleep 3; done ;;
+            second-machine)
+              [[ "$second" == 200\ * ]] || { echo '::error::the second machine does not answer'; exit 1; }
+              # A drill answers too, but only while the server does.
+              [[ "$(ask "$public/readyz")" != '200 ' ]] || { echo '::error::the server still answers'; exit 1; }
+              wrangler deploy --route 'jeetagrowth.com/*'
+              ! until_it_is "$public/readyz" '200 second-machine' || { echo 'the second machine answers'; exit 0; } ;;
+            server)
+              [[ "$second" != 200\ * ]] || { echo '::error::the second machine still serves: stop it and hand back first'; exit 1; }
+              wrangler delete --name jeeta-standby --force
+              ! until_it_is "$public/readyz" '200 ' || { echo 'the server answers'; exit 0; } ;;
           esac
-          back() { wrangler delete --name jeeta-standby --force; }
-          if [ "$ANSWERS" = server ]; then back; want=; else
-            [ "$ANSWERS" != trial ] || trap back EXIT
-            wrangler deploy --route "$route"; want=second-machine
-          fi
-          for _ in $(seq 20); do [ "$(served_by "$path")" != "$want" ] || { echo "$ANSWERS: turned"; exit 0; }; sleep 3; done
           echo "::error::the address did not turn"; exit 1

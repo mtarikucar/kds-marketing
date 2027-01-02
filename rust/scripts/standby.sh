@@ -7,13 +7,15 @@
 # runs Jeeta on it until it is stopped; whatever came in after that copy is missing. Started again, it
 # goes on with what it has.
 # drill: a take-over that talks to nobody: no jobs, and everything readable goes afterwards.
-# usage: standby.sh prove|drill|take-over <config>
+# hand-back: after a take-over, before the server serves again: writes its database out and puts the
+# whole aside, so that the next take-over starts from the newest copy.
+# usage: standby.sh prove|drill|take-over <config> [set] | hand-back <config>
 set -euo pipefail
 umask 077
 scripts=$(cd "$(dirname "$0")" && pwd)
 source "$scripts/backup.sh" --library
-[[ $# == 2 && "$1" =~ ^(prove|drill|take-over)$ ]] || fail 'usage: standby.sh prove|drill|take-over <config>'
-mode=$1 config=$2
+[[ $# == [23] && "$1" =~ ^(prove|drill|take-over|hand-back)$ ]] || fail 'usage: standby.sh prove|drill|take-over <config> [set] | hand-back <config>'
+mode=$1 config=$2 wanted=${3:-}
 read_config "$config"
 required JEETA_OFFSITE_URL JEETA_OFFSITE_KEY JEETA_STANDBY_DIR JEETA_STANDBY_POSTGRES
 mkdir -p "$JEETA_STANDBY_DIR"
@@ -21,7 +23,7 @@ home=$(realpath "$JEETA_STANDBY_DIR")
 [[ "$home" =~ ^/[a-zA-Z0-9_./-]+$ ]] || fail 'unsafe standby directory'
 exec 9>"$home/lock"; flock -n 9 || fail 'already running'
 open="$home/open"
-[[ "$mode" != take-over ]] || open="$home/live"
+[[ "$mode" != take-over && "$mode" != hand-back ]] || open="$home/live"
 # A PostgreSQL unpacked outside the system brings its own libraries.
 postgres() { local tool=$1; shift; LD_LIBRARY_PATH="${JEETA_STANDBY_POSTGRES_LIBS:-}" "$JEETA_STANDBY_POSTGRES/$tool" "$@" 9>&-; }
 # A Unix socket's path may not be longer than 107 characters.
@@ -55,10 +57,10 @@ fetch_release() { # <revision>
 
 bring() {
   began=$(date +%s)
-  name=$(TMPDIR="$open" bash "$scripts/offsite-fetch.sh" "$config" "$open/set" 9>&-)
+  name=$(TMPDIR="$open" bash "$scripts/offsite-fetch.sh" "$config" "$open/set" ${wanted:+"$wanted"} 9>&-)
   read_manifest "$open/set"
   [[ "${manifest[source_revision]}" =~ ^[a-zA-Z0-9._-]+$ ]] || fail 'unsafe revision'
-  fetch_release "${manifest[source_revision]}" || fail "the release that made the copy is not here: ${manifest[source_revision]}"
+  fetch_release "${manifest[source_revision]}" || fail "the release that made the copy is not here: ${manifest[source_revision]}; another set may be named"
   binary=$(find "$home/release" -maxdepth 3 -type f -name jeeta -perm -u+x -print -quit)
   [[ -n "$binary" ]] || fail 'the release has no program'
   fetched=$(date +%s)
@@ -93,11 +95,15 @@ setting() { sed -n "s/^$1=//p" "$open/set.settings.env" | tail -1 | sed -E "s/^(
 
 # Jeeta itself on the opened copy, with the server's own settings but this machine's places.
 jeeta() { # <jobs: true or false>
-  local key; local -a settings=()
-  while read -r key; do settings+=("$key=$(setting "$key")"); done < <(sed -nE 's/^([A-Z_0-9]+)=..*/\1/p' "$open/set.settings.env")
-  (cd "$open" && exec env -i PATH="$PATH" "${settings[@]}" JEETA_DATABASE_URL="postgres://jeeta@localhost/jeeta?host=$socket" \
-    JEETA_FILES_DIR="$open/set/files" JEETA_PANEL_DIR="$(dirname "$binary")/panel" JEETA_BIND="127.0.0.1:$port" \
-    JEETA_RECOVERY_STATUS_DIR= JEETA_JOBS_ENABLED="$1" "$binary" serve 9>&-) >> "$open/log" 2>&1 &
+  (
+    cd "$open"
+    # Nothing of this shell goes along, and no value shows in the list of programs.
+    for key in $(compgen -e); do [[ "$key" == PATH ]] || unset "$key"; done
+    while read -r key; do export "$key=$(setting "$key")"; done < <(sed -nE 's/^(JEETA_[A-Z_0-9]+)=..*/\1/p' "$open/set.settings.env")
+    export JEETA_DATABASE_URL="postgres://jeeta@localhost/jeeta?host=$socket" JEETA_FILES_DIR="$open/set/files" \
+      JEETA_PANEL_DIR="$(dirname "$binary")/panel" JEETA_BIND="127.0.0.1:$port" JEETA_RECOVERY_STATUS_DIR='' JEETA_JOBS_ENABLED="$1"
+    exec "$binary" serve 9>&-
+  ) >> "$open/log" 2>&1 &
   running=$!
   local i
   for ((i = 0; i < 120; i++)); do
@@ -111,8 +117,21 @@ port=${JEETA_STANDBY_PORT:-8090}
 
 if [[ "$mode" == take-over ]]; then
   required JEETA_STANDBY_PUBLIC_URL JEETA_STANDBY_TUNNEL_TOKEN JEETA_STANDBY_CLOUDFLARED
-  # Two of them would answer the same customers twice.
-  ! curl -fsS --retry 2 --max-time 20 "$JEETA_STANDBY_PUBLIC_URL/readyz" -o /dev/null 2>/dev/null || fail 'the server still answers'
+  # Two of them would answer the same customers twice. Only "nobody behind this address" counts as gone,
+  # and only where this machine itself is on the network.
+  curl -sS --retry 2 --max-time 20 "$JEETA_OFFSITE_URL/" -o /dev/null || fail 'this machine does not reach the network'
+  code=$(curl -sS --max-time 20 "$JEETA_STANDBY_PUBLIC_URL/readyz" -o /dev/null -w '%{http_code}' 2>/dev/null) || true
+  [[ "$code" =~ ^(000|502|504|52[0-9]|530)$ ]] || fail "the server still answers ($code)"
+fi
+if [[ "$mode" == hand-back ]]; then
+  [[ -e "$open/SERVING" ]] || fail 'nothing was taken over'
+  again
+  postgres pg_dump -Fc -h "$socket" -U postgres -d jeeta > "$open/back.dump"
+  postgres pg_ctl -D "$open/db" -m fast -w stop >/dev/null
+  aside="$home/returned-$(date -u +%Y%m%dT%H%M%SZ)"
+  mv "$open" "$aside"
+  printf 'standby: for the server: %s and %s. Delete %s once it serves.\n' "$aside/back.dump" "$aside/set/files" "$aside"
+  exit 0
 fi
 if [[ -e "$open/SERVING" ]]; then again; else bring; fi
 if [[ "$mode" != prove ]]; then
@@ -120,17 +139,18 @@ if [[ "$mode" != prove ]]; then
   if [[ "$mode" == take-over ]]; then
     # Its own release: the next night brings another one to the usual place.
     [[ -e "$open/release" ]] || cp -a "$home/release" "$open/release"
-    printf '%s\n' "$name" > "$open/SERVING"
     binary=$(find "$open/release" -maxdepth 3 -type f -name jeeta -perm -u+x -print -quit)
   fi
   jeeta "$([[ "$mode" == drill ]] && echo false || echo true)"
   printf 'standby: Jeeta answers here with the copy %s, %s s after the command\n' "$name" "$(($(date +%s) - began))"
+  # Nothing has come in before this; from here on it is the only place the newest records are.
+  [[ "$mode" != take-over ]] || printf '%s\n' "$name" > "$open/SERVING"
   # A drill is over here, or stays behind the tunnel for a while, to try the way to it too.
   [[ "$mode" != drill || -n "${JEETA_STANDBY_DRILL_SECONDS:-}" ]] || exit 0
   # The way in from outside: no port of this machine is opened.
   TUNNEL_TOKEN=$(cat "$JEETA_STANDBY_TUNNEL_TOKEN") "$JEETA_STANDBY_CLOUDFLARED" tunnel --no-autoupdate run 9>&- >> "$open/log" 2>&1 &
   running+=" $!"
-  [[ "$mode" != drill ]] || { sleep "$JEETA_STANDBY_DRILL_SECONDS"; exit 0; }
+  [[ "$mode" != drill ]] || { sleep "$JEETA_STANDBY_DRILL_SECONDS" & running+=" $!"; wait $! || true; exit 0; }
   wait -n $running || true
   fail "stopped: $(tail -1 "$open/log")"
 fi

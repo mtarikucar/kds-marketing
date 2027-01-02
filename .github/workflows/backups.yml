@@ -5,9 +5,9 @@ name: Backups
 on:
   push:
     branches: [design/jeeta-refinement]
-    paths: [rust/cloud/backups/**, rust/scripts/offsite-*.sh, rust/scripts/standby.sh, rust/scripts/backup.sh, rust/scripts/tests/offsite.sh, .github/workflows/backups.yml]
+    paths: [rust/cloud/backups/**, rust/cloud/standby/**, rust/scripts/offsite-*.sh, rust/scripts/standby.sh, rust/scripts/backup.sh, rust/scripts/tests/offsite.sh, .github/workflows/backups.yml]
   pull_request:
-    paths: [rust/cloud/backups/**, rust/scripts/offsite-*.sh, rust/scripts/standby.sh, rust/scripts/backup.sh, rust/scripts/tests/offsite.sh, .github/workflows/backups.yml]
+    paths: [rust/cloud/backups/**, rust/cloud/standby/**, rust/scripts/offsite-*.sh, rust/scripts/standby.sh, rust/scripts/backup.sh, rust/scripts/tests/offsite.sh, .github/workflows/backups.yml]
   workflow_dispatch:
 
 permissions:
@@ -31,6 +31,7 @@ jobs:
           node-version: '22'
       - run: npm ci
       - run: npm test
+      - run: node --test ../standby/test/worker.test.js
       - name: There and back
         run: |
           # standby.sh opens the copy in the PostgreSQL production has.

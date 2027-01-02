@@ -199,14 +199,19 @@ JEETA_STANDBY_SERVER=server
 ### When the server is gone
 
 What came in after the last copy (02:00 the night before, at worst) is lost to the second machine, so this is a
-person's decision and never happens by itself. Two steps:
+person's decision and never happens by itself. First make sure the old server cannot come back by itself (switch it
+off at its provider): its jobs and the second machine's would answer the same customers twice. Then two steps:
 
-1. On the second machine: `standby.sh take-over <config>`. It refuses while the public address still answers, opens
+1. On the second machine: `standby.sh take-over <config>`. It refuses while anybody still answers at the public address, opens
    the newest copy, and runs Jeeta on it with its jobs on, behind a Cloudflare tunnel; no port of the machine is opened. It runs until it
    is stopped, and goes on with its own records when it is started again. The release that made the copy has to be
-   here already: `prove` brings it every night.
+   here already: `prove` brings it every night. Where it is not, name an older set after the config.
 2. The workflow "Standby" (`.github/workflows/standby.yml`) with `second-machine`: a Worker passes everything that
    comes to the public address on to the tunnel. Providers, agents and people keep their addresses.
+
+The tunnel leads to `http://127.0.0.1:8090` (`JEETA_STANDBY_PORT`) and has to set the public host as its `Host` header
+(`httpHostHeader`): Jeeta refuses a host it does not know. The public start page is deployed apart from Jeeta and is
+not in a copy.
 
 More lines for the config:
 
@@ -216,9 +221,9 @@ JEETA_STANDBY_TUNNEL_TOKEN=/path/to/the/tunnel/token
 JEETA_STANDBY_CLOUDFLARED=/path/to/cloudflared
 ```
 
-The way back: stop the take-over, bring its database and files (`<dir>/live`) to the repaired server with the restore above, start the
-server, and run the workflow with `server`. Until then no copy leaves the second machine, so do not stay there longer
-than needed. Never start the old server's jobs while the second machine serves: both would answer the same customers.
+The way back: stop the take-over; `standby.sh hand-back <config>` writes its database out and names the two things the
+server needs; bring them there, start the server with its jobs, and run the workflow with `server`. Delete the folder it
+names once the server serves. Until then no copy leaves the second machine, so do not stay there longer than needed.
 
 `standby.sh drill <config>` opens the copy and starts Jeeta with its jobs off and no tunnel, then deletes everything.
 With `JEETA_STANDBY_DRILL_SECONDS` in the config it first stays behind the tunnel for that long: the workflow's `trial`

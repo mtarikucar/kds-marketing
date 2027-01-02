@@ -38,7 +38,7 @@ seal "$night"
 copy() { bash "$scripts/offsite-copy.sh" "$1" "$root/server.env" > "$root/out" 2>&1; }
 fetch() { rm -rf "$root/back"; bash "$scripts/offsite-fetch.sh" "$root/away.env" "$root/back" "$@" > "$root/out" 2>&1; }
 
-printf 'JEETA_SECRET_KEY="of-this-test"\nJEETA_ALLOWED_HOSTS=jeeta.example.com,other.example.com\nHOME_OF_TEST=%s\n' "$root" > "$root/jeeta.env"
+printf 'JEETA_SECRET_KEY="of-this-test"\nJEETA_ALLOWED_HOSTS=jeeta.example.com,other.example.com\nJEETA_HOME_OF_TEST=%s\n' "$root" > "$root/jeeta.env"
 serve 1000000
 copy "$night" || fail 'copy'
 fetch || fail 'fetch'
@@ -136,7 +136,7 @@ cat > "$root/server/releases/made-it/bin/jeeta" <<'JEETA'
 case "$1" in
   recovery-verify) echo 'recovery: passed';;
   serve)
-    printf 'jobs=%s secret=%s files=%s url=%s\n' "$JEETA_JOBS_ENABLED" "$JEETA_SECRET_KEY" "$(ls "$JEETA_FILES_DIR" | wc -l)" "$JEETA_DATABASE_URL" >> "$HOME_OF_TEST/served"
+    printf 'jobs=%s secret=%s files=%s url=%s\n' "$JEETA_JOBS_ENABLED" "$JEETA_SECRET_KEY" "$(ls "$JEETA_FILES_DIR" | wc -l)" "$JEETA_DATABASE_URL" >> "$JEETA_HOME_OF_TEST/served"
     exec python3 -c 'import http.server,os
 class A(http.server.BaseHTTPRequestHandler):
   def do_GET(s): s.send_response(200 if s.headers["Host"]=="jeeta.example.com" else 400); s.end_headers()
@@ -165,6 +165,10 @@ take_over || { cat "$root/out"; fail 'take over again'; }
 [[ "$("$bin/psql" -Atq -h "$(ls -d /tmp/jeeta-standby-*/ | head -1)" -U postgres -d jeeta -c 'select count(*) from workspaces')" == 2 ]] || fail 'lost what came in after the take-over'
 kill "$taking"; wait "$taking" || true
 pass the_second_machine_takes_over_and_keeps_what_came_in
+bash "$scripts/standby.sh" hand-back "$root/standby.env" > "$root/out" 2>&1 || { cat "$root/out"; fail 'hand back'; }
+"$bin/pg_restore" -a -f - "$home"/returned-*/back.dump | grep -qx two || fail 'the dump for the server lacks what came in'
+[[ ! -e "$home/live" ]] || fail 'the next take-over would start from old records'
+pass what_came_in_goes_back_to_the_server
 python3 -m http.server "$port" --bind 127.0.0.1 -d "$(mkdir -p "$root/www"; : > "$root/www/readyz"; echo "$root/www")" > /dev/null 2>&1 & answering=$!; sleep 1
 ! bash "$scripts/standby.sh" take-over "$root/standby.env" > "$root/out" 2>&1 || fail 'took over from a server that answers'
 grep -q 'the server still answers' "$root/out" || fail 'did not say the server answers'
