@@ -7,14 +7,14 @@ import how from './how-to.mjs';
 import { A, SITE, document, esc } from './layout.mjs';
 
 const here = new URL('.', import.meta.url);
-const P = `${A}modules/`;
+const P = `${A}module-`;
 const full = m => m.full || m.name;
 const pic = (id, lazy = true) => `<img src="${P}${id}.webp" width="960" height="720" alt=""${lazy ? ' loading="lazy"' : ''} decoding="async">`;
 const first = modules[front[0]];
 const screens = { content: 'studio', inbox: 'inbox' };
 const price = id => (id === 'strategy' ? c.always : { price: c.price, priceLong: c.priceLong, add: c.add });
 const sheet = ([id, m]) => [id, { name: full(m), job: m.job, takes: m.takes, gives: m.gives, say: how.say[id], ...price(id), with: m.with, screen: screens[id] && [screens[id], c.screens.find(s => s[0] === screens[id])[2]] }];
-const data = JSON.stringify({ pictures: P, front, modules: Object.fromEntries(Object.entries(modules).map(sheet)) }).replaceAll('&', '&amp;').replaceAll("'", '&#39;');
+const data = JSON.stringify({ assets: A, front, modules: Object.fromEntries(Object.entries(modules).map(sheet)) }).replaceAll('&', '&amp;').replaceAll("'", '&#39;');
 const card = id => { const m = modules[id]; return `<li data-id="${id}" data-kind="${m.kind}" data-words="${esc(`${full(m)} ${m.job} ${m.words}`)}" style="view-transition-name:m-${id}"><a href="/how-to-use/#${id}" data-open="${id}"><span class="pic">${pic(id, order.indexOf(id) > 3)}</span><b>${full(m)}</b><span class="job">${m.job}</span><small>${c.by}<i>${price(id).price}</i></small></a></li>`; };
 
 const html = document({
