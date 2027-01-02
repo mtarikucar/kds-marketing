@@ -7,7 +7,7 @@ import how from './how-to.mjs';
 import { A, SITE, document, esc } from './layout.mjs';
 
 const here = new URL('.', import.meta.url);
-const P = `${A}modules/`;
+const P = `${A}module-`;
 const full = m => m.full || m.name;
 const pic = (id, lazy = true) => `<img src="${P}${id}.webp" width="960" height="720" alt=""${lazy ? ' loading="lazy"' : ''} decoding="async">`;
 const first = modules[front[0]];

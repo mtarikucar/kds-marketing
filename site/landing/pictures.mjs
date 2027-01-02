@@ -1,7 +1,7 @@
-// Renders assets/modules/*.webp from story/scenes.mjs, and share-en.png from them. Needs the panel's node_modules and
+// Renders assets/module-*.webp from story/scenes.mjs, and share-en.png from them. Needs the panel's node_modules and
 // Playwright with a Chromium: node site/landing/pictures.mjs
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -20,8 +20,8 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader'] });
 const page = await browser.newPage({ viewport: { width: 1200, height: 630 } });
 await page.addScriptTag({ path: out });
-const pictures = await page.evaluate(() => window.draw(960, 720)); mkdirSync(`${here}assets/modules`, { recursive: true });
-for (const [id, url] of pictures) writeFileSync(`${here}assets/modules/${id}.webp`, Buffer.from(url.split(',')[1], 'base64'));
+const pictures = await page.evaluate(() => window.draw(960, 720));
+for (const [id, url] of pictures) writeFileSync(`${here}assets/module-${id}.webp`, Buffer.from(url.split(',')[1], 'base64'));
 
 const by = Object.fromEntries(pictures); const font = readFileSync(`${here}assets/ibm-plex-sans-latin.woff2`).toString('base64'); const mark = readFileSync(`${here}assets/mark-180.png`).toString('base64');
 await page.setContent(`<style>@font-face{font-family:P;src:url(data:font/woff2;base64,${font});font-weight:100 700}*{margin:0;box-sizing:border-box}body{width:1200px;height:630px;background:#fff;font-family:P;color:#14181f;overflow:hidden}

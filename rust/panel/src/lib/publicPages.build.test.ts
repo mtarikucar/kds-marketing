@@ -1,3 +1,4 @@
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { render } from '../../../../site/landing/pages.mjs';
 
@@ -38,5 +39,15 @@ describe('the public pages the build writes', () => {
 
   it('leaves the two marks the server puts the offered modules between', () => {
     expect(files['blog/modules/index.html']).toMatch(/<!--offers-->.+<!--\/offers-->/s);
+  });
+
+  it('holds only files the server agrees to install', () => {
+    const root = `${process.cwd()}/../../`;
+    const rule = readFileSync(`${root}rust/deploy/ci-deploy.sh`, 'utf8').match(/\|(assets\/\[A-Za-z0-9\].*?\\\.\(.*?\))\)\$'/)?.[1];
+    expect(rule).toBeDefined();
+    for (const entry of readdirSync(`${root}site/landing/assets`, { withFileTypes: true })) {
+      expect(entry.isFile(), `${entry.name} is a folder; the server takes plain files only`).toBe(true);
+      expect(`assets/${entry.name}`).toMatch(new RegExp(`^${rule}$`));
+    }
   });
 });
