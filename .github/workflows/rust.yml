@@ -979,6 +979,19 @@ jobs:
           fi
           printf '%s' "$lines" | remote provider-apps
 
+      # The nightly backup sends a copy away from the server; the key is made from the token, as
+      # backups.yml gave it to the store.
+      - name: Off-site copy
+        if: steps.tip.outputs.deploy == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::notice::no CLOUDFLARE_API_TOKEN secret; backups stay on the server"; exit 0
+          fi
+          printf jeeta-backups | openssl dgst -sha256 -hmac "$CLOUDFLARE_API_TOKEN" -r | cut -d' ' -f1 | tr -d '\n' | remote offsite-copy
+
       # The public home page (site/landing). Checked against its source first, so what goes out is
       # what the template says.
       - name: Landing pages

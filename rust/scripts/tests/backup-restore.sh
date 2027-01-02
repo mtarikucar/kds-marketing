@@ -78,7 +78,7 @@ case "$1" in
  stop) touch "$w/stopped";;
  assert_quiesced) [[ -f "$w/blocked" && -f "$w/stopped" ]]; [[ ! -e "$w/inject-failure" ]];;
  start) rm "$w/stopped";;
- unblock) rm "$w/blocked"; if [[ -e "$w/inject-status-failure" ]]; then chmod 500 "$w/status"; fi;;
+ unblock) rm "$w/blocked"; [[ ! -d "$w/retention" ]] || find "$w/retention" -name '*-history' -type d > "$w/kept-when-open"; if [[ -e "$w/inject-status-failure" ]]; then chmod 500 "$w/status"; fi;;
  *) exit 1;;
 esac
 HOOK
@@ -344,6 +344,7 @@ retention_preserves_valid_daily_history() {
     cp -a "$logical" "$copy"; printf corrupt >> "$copy/database.dump"
   done
   "$scripts/backup.sh" "$work/retention" > "$work/retention.log" 2>&1
+  [[ $(wc -l < "$work/kept-when-open") == 31 ]] || fail 'the app waited for the clean-up of old sets'
   [[ $(find "$work/retention" -name '*-history' -type d | wc -l) == 29 ]] || fail 'invalid or foreign sets consumed daily retention quota'
   [[ $(find "$work/retention" -name '*-foreign' -type d | wc -l) == 31 ]] || fail 'foreign backups were deleted'
   [[ $(find "$work/retention" -name '*-corrupt' -type d | wc -l) == 31 ]] || fail 'corrupt backups were deleted'

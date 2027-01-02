@@ -1,0 +1,10 @@
+{
+  "name": "jeeta-backups",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test --test-timeout=60000 test/worker.test.js", "serve": "node test/local.js" },
+  "devDependencies": {
+    "miniflare": "4.20260730.0",
+    "wrangler": "4.177.0"
+  }
+}

@@ -240,23 +240,6 @@ if [[ "${JEETA_PHYSICAL_SCHEDULE:-sunday}" == always || ( "${JEETA_PHYSICAL_SCHE
   create_set physical "$JEETA_BASE_ROOT"
   physical_created=1
 fi
-# Retention is deliberately conservative: only complete logical sets, after a newer
-# verified full set. Bases/WAL follow wal_retention after a verified physical set.
-mapfile -t old_sets < <(find "$root" -mindepth 1 -maxdepth 1 -type d -name '*-logical-*' | LC_ALL=C sort -r)
-kept=0
-declare -A retained_days=()
-for old in "${old_sets[@]}"; do
-  [[ -f "$old/COMPLETE" && ! -e "$old/FAILED" ]] || continue
-  # Foreign/corrupt sets are retained for inspection, never counted as recovery.
-  (verify_set "$old"; read_manifest "$old"; [[ ${manifest[source_id]} == "$JEETA_SOURCE_ID" && ${manifest[kind]} == logical ]]) || continue
-  read_manifest "$old"
-  day=${manifest[started_at]%%T*}
-  if [[ -z ${retained_days[$day]+x} ]]; then
-    retained_days[$day]=1
-    ((kept+=1))
-  fi
-  if (( kept > 30 )); then rm -rf -- "$old"; fi
-done
 # Writes a marker beside its final name and leaves the path in status_tmp.
 stage_status() {
   status_tmp=$(mktemp "$JEETA_RECOVERY_STATUS_DIR/.$1.XXXXXX")
@@ -269,6 +252,28 @@ stage_status backup-status completed_at
 hook "$JEETA_CONTROL_HOOK" start
 hook "$JEETA_CONTROL_HOOK" unblock
 mv -f "$status_tmp" "$JEETA_RECOVERY_STATUS_DIR/backup-status.json"
+# Retention is deliberately conservative: only complete logical sets, after a newer
+# verified full set. Bases/WAL follow wal_retention after a verified physical set.
+# It reads every kept set again, which takes minutes: only once the app is back.
+logical_retention() {
+  local old day kept=0
+  local -a old_sets
+  local -A retained_days=()
+  mapfile -t old_sets < <(find "$root" -mindepth 1 -maxdepth 1 -type d -name '*-logical-*' | LC_ALL=C sort -r)
+  for old in "${old_sets[@]}"; do
+    [[ -f "$old/COMPLETE" && ! -e "$old/FAILED" ]] || continue
+    # Foreign/corrupt sets are retained for inspection, never counted as recovery.
+    (verify_set "$old"; read_manifest "$old"; [[ ${manifest[source_id]} == "$JEETA_SOURCE_ID" && ${manifest[kind]} == logical ]]) || continue
+    read_manifest "$old"
+    day=${manifest[started_at]%%T*}
+    if [[ -z ${retained_days[$day]+x} ]]; then
+      retained_days[$day]=1
+      ((kept+=1))
+    fi
+    if (( kept > 30 )); then rm -rf -- "$old" || return 1; fi
+  done
+}
+(logical_retention) || printf 'recovery: logical retention did not complete; backup itself succeeded\n' >&2
 # After the verified run is published and ingress is open: a retention refusal or
 # error is logged and leaves the archive as it is, never failing the backup.
 if (( physical_created )); then
