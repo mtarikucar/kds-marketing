@@ -1,6 +1,6 @@
 // Every word of /how-to-use/. The modules' own words come from content.mjs; `say` is what to tell the agent first.
 export default {
-  updatedISO: '2026-12-31',
+  updatedISO: '2027-01-02',
   title: 'How to use Jeeta: from an empty account to a working AI agent',
   description: 'Six steps: open an account, connect Claude or another agent over MCP, add a module from the Store and give it its first job. With a first task for every module.',
   h1: 'How to use Jeeta',

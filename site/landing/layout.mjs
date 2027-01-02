@@ -12,15 +12,14 @@ const version = file => createHash('sha256').update(readFileSync(join(assets, fi
 export const esc = t => String(t).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 const shapes = k => icons[k].map(([tag, at]) => `<${tag} ${Object.entries(at).map(([a, v]) => `${a}="${v}"`).join(' ')}/>`).join('');
 export const icon = k => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${shapes(k)}</svg>`;
-export const symbols = ids => `<svg width="0" height="0" style="position:absolute" aria-hidden="true">${ids.map(k => `<symbol id="i-${k}" viewBox="0 0 24 24">${shapes(k)}</symbol>`).join('')}</svg>`;
 export const day = iso => new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 
-const nav = [['/how-to-use/', 'How to use'], ['/#modules', 'Modules'], ['/#sell', 'Offer a module']];
+const nav = [['/', 'Store'], ['/how-to-use/', 'How to use'], ['/#sell', 'Offer a module']];
 export const organization = { '@type': 'Organization', '@id': `${SITE}/#organization`, name: 'Jeeta', alternateName: 'Jeeta Growth', url: `${SITE}/`, logo: `${SITE}${A}mark-180.png` };
 export const website = { '@type': 'WebSite', '@id': `${SITE}/#website`, url: `${SITE}/`, name: 'Jeeta', inLanguage: 'en', publisher: { '@id': `${SITE}/#organization` } };
 
-/** `graph` repeats only what the page shows. `plain` is a page of text, dark on white, without the stage. */
-export function document({ path, title, description, type = 'website', graph = [], body, plain = false, script = '', shareAlt = 'Jeeta: take a job off the shelf, your AI agent runs it' }) {
+/** `graph` repeats only what the page shows. `plain` is a page of text, dark on white. */
+export function document({ path, title, description, type = 'website', graph = [], body, plain = false, script = '', shareAlt = 'Jeeta Store: modules your AI agent runs, each shown as a small white model' }) {
   const url = SITE + path;
   const link = ([href, text]) => `<a href="${plain ? href : href.replace(/^\/#/, '#')}"${href === path ? ' aria-current="page"' : ''}>${text}</a>`;
   return `<!doctype html>
@@ -32,7 +31,7 @@ export function document({ path, title, description, type = 'website', graph = [
   <meta name="description" content="${esc(description)}">
   <link rel="canonical" href="${url}">
   <meta name="robots" content="index, follow, max-image-preview:large">
-  <meta name="theme-color" content="${plain ? '#ffffff' : '#eceef0'}">
+  <meta name="theme-color" content="#ffffff">
   <meta property="og:type" content="${type}">
   <meta property="og:site_name" content="Jeeta">
   <meta property="og:locale" content="en_US">
