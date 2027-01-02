@@ -175,6 +175,63 @@ JEETA_OFFSITE_CACHE=/path/for/the/encrypted/parts
 What comes out is an ordinary recovery set for `restore-drill.sh`. Since the settings travel with the sets, the
 private key now guards the master key too: keep it, and a second copy of it, away from the server and the store.
 
+### The second machine opens it every night
+
+`scripts/standby.sh prove <config>` does on another computer what a lost server would ask for: it brings the
+newest set, puts the database into a new PostgreSQL 16 that only listens on a private socket, and lets the release
+that made the copy check it (`recovery-verify`: migrations, row security, the master key). Then it deletes everything
+readable and tells the store (`PUT /proofs/<set>`). The server reads that with its next copy
+(`restore-status.json`, `{"proven_at":"..."}`): the Health screen shows it, `ok` up to 50 hours, so a night that failed shows a night later, and
+`jeeta_restore_proof_healthy` carries it in `/metrics`. Jeeta is not started and nothing is sent to anybody.
+
+Its config is `offsite-fetch.sh`'s with these lines added; `deploy/standby/` holds the timer and the service
+(`standby.sh`, `offsite-fetch.sh`, `backup.sh` and the config go to `~/.config/jeeta-backups`; a person's own, `systemctl --user`; `loginctl enable-linger` keeps them while nobody is signed in):
+
+```ini
+JEETA_STANDBY_DIR=/path/with/room/for/twice/the/files
+JEETA_STANDBY_POSTGRES=/usr/lib/postgresql/16/bin
+# Only for a PostgreSQL unpacked outside the system:
+JEETA_STANDBY_POSTGRES_LIBS=/path/to/its/libraries
+# The server's name in ~/.ssh/config, to bring the release that made the copy:
+JEETA_STANDBY_SERVER=server
+```
+
+### When the server is gone
+
+What came in after the last copy (02:00 the night before, at worst) is lost to the second machine, so this is a
+person's decision and never happens by itself. First make sure the old server cannot come back by itself (switch it
+off at its provider): its jobs and the second machine's would answer the same customers twice. Then two steps:
+
+1. On the second machine: `standby.sh take-over <config>`. It refuses while anybody still answers at the public address, opens
+   the newest copy, and runs Jeeta on it with its jobs on, behind a Cloudflare tunnel; no port of the machine is opened. It runs until it
+   is stopped, and goes on with its own records when it is started again. The release that made the copy has to be
+   here already: `prove` brings it every night. Where it is not, name an older set after the config.
+2. The workflow "Standby" (`.github/workflows/standby.yml`) with `second-machine`: a Worker passes everything that
+   comes to the public address on to the tunnel. Providers, agents and people keep their addresses.
+
+The tunnel leads to `http://127.0.0.1:8090` (`JEETA_STANDBY_PORT`) and has to set the public host as its `Host` header
+(`httpHostHeader`): Jeeta refuses a host it does not know. The public start page is deployed apart from Jeeta and is
+not in a copy.
+
+More lines for the config:
+
+```ini
+JEETA_STANDBY_PUBLIC_URL=https://<public-host>
+JEETA_STANDBY_TUNNEL_TOKEN=/path/to/the/tunnel/token
+JEETA_STANDBY_CLOUDFLARED=/path/to/cloudflared
+```
+
+The way back: stop the take-over; `standby.sh hand-back <config>` writes its database out and names the two things the
+server needs; bring them there, start the server with its jobs, and run the workflow with `server`. Delete the folder it
+names once the server serves. Until then no copy leaves the second machine, so do not stay there longer than needed.
+
+`standby.sh drill <config>` opens the copy and starts Jeeta with its jobs off and no tunnel, then deletes everything.
+With `JEETA_STANDBY_DRILL_SECONDS` in the config it first stays behind the tunnel for that long: the workflow's `trial`
+needs that, and turns one unused path only.
+
+To start Jeeta itself on a copy by hand, give it `JEETA_JOBS_ENABLED=false`, a network of its own without a way out,
+and an `https://` `JEETA_PUBLIC_BASE_URL` (a `http://127.0.0.1` one is refused with a general startup error).
+
 Keep FileStore files append-only throughout the retained PITR window. A base's
 file snapshot can only support targets whose references exist in that snapshot.
 For later targets with newly created files, retain a matching checksum-verified

@@ -5,9 +5,9 @@ name: Backups
 on:
   push:
     branches: [design/jeeta-refinement]
-    paths: [rust/cloud/backups/**, rust/scripts/offsite-*.sh, rust/scripts/backup.sh, rust/scripts/tests/offsite.sh, .github/workflows/backups.yml]
+    paths: [rust/cloud/backups/**, rust/cloud/standby/**, rust/scripts/offsite-*.sh, rust/scripts/standby.sh, rust/scripts/backup.sh, rust/scripts/tests/offsite.sh, .github/workflows/backups.yml]
   pull_request:
-    paths: [rust/cloud/backups/**, rust/scripts/offsite-*.sh, rust/scripts/backup.sh, rust/scripts/tests/offsite.sh, .github/workflows/backups.yml]
+    paths: [rust/cloud/backups/**, rust/cloud/standby/**, rust/scripts/offsite-*.sh, rust/scripts/standby.sh, rust/scripts/backup.sh, rust/scripts/tests/offsite.sh, .github/workflows/backups.yml]
   workflow_dispatch:
 
 permissions:
@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   store:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     defaults:
       run:
@@ -31,8 +31,12 @@ jobs:
           node-version: '22'
       - run: npm ci
       - run: npm test
+      - run: node --test ../standby/test/worker.test.js
       - name: There and back
-        run: bash ../../scripts/tests/offsite.sh
+        run: |
+          # standby.sh opens the copy in the PostgreSQL production has.
+          [ -d /usr/lib/postgresql/16/bin ] || { sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-16; }
+          bash ../../scripts/tests/offsite.sh
       - name: Put it up
         if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/design/jeeta-refinement' }}
         env:
@@ -47,4 +51,5 @@ jobs:
           echo "::add-mask::$key"
           npx wrangler deploy
           printf '%s' "$key" | npx wrangler secret put KEY
-          npx wrangler r2 bucket lock set jeeta-backups --jurisdiction eu --file lock.json --force
+          npx wrangler r2 bucket lock set jeeta-backups --jurisdiction eu --file lock.json --force ||
+            echo "::warning::lock.json is not on the bucket: the token lacks the permission Workers R2 Storage Edit"

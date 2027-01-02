@@ -1,0 +1,9 @@
+[Unit]
+Description=Every night, an hour after the server's backup
+
+[Timer]
+OnCalendar=*-*-* 03:15 Europe/Berlin
+Persistent=true
+
+[Install]
+WantedBy=timers.target

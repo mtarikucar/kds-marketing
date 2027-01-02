@@ -58,6 +58,28 @@ with no and then with 200 idle installations of its modules:
 - One pass of all background jobs grew from 0.3 to 10 seconds, about 50 ms for each installation. An idle
   installation is visited by the jobs of its module and of the workspace, so it is not free.
 
+The last 500 agent calls of the same workspace, 1 January 2027, 23:04 to 2 January, 15:29 Istanbul: half answered
+within 14 ms, 95% within 0.42 seconds. Calendar, 26 calls: 12 and 363 ms, the slowest 1.4 seconds; its two checks of
+a planned post that were carried out took 0.2 and 0.3 seconds. The 16.3 seconds of 31 December did not come back.
+
+## Under load
+
+2 January 2027, not in production: the release build, PostgreSQL and the agents together on one machine of 4 cores.
+41 businesses, the largest with 8,600 conversations, 170,000 messages and 9,000 ideas. Agents that never pause, three
+reads to one write, in all 13 modules at once:
+
+| Agents at once | Calls a second | Half answered within | 95% within | 99% within |
+| --- | --- | --- | --- | --- |
+| 10 | 293 | 21 ms | 113 ms | 179 ms |
+| 100 | 356 | 203 ms | 591 ms | 1.8 s |
+
+- No call failed by the load. Jeeta used 1.3 cores and 314 MB: the machine, shared with the agents, was the limit.
+- The slowest: opening an order (half within 1.5 seconds with 100 agents; the orders of one business wait for each
+  other), the whole flow and the waiting work of the largest business (0.4 to 0.5 seconds each).
+- Ads, Calendar, Calls, Design, Knowledge base, Materials, Outreach and Past results had few records or none.
+- Found and repaired by it: every small answer waited 40 ms for the network, and a large inbox was sorted again for
+  every page (the waiting work of the largest business took 1.3 seconds, now 0.4).
+
 ## Size
 
 Lines of use case code, 1 January 2027: Inbox 36,600 (no file over 2,000), Studio 19,900, Calendar 12,900,
@@ -68,6 +90,6 @@ lists in `rust/crates/jt_archtest/tests/module_links.rs` that may only get short
 
 ## Not measured
 
-- Behaviour under load, for any module, and many installations that all have work.
+- Behaviour under load of the modules that had few records, and many installations that all have work.
 - Speed and ease of Store modules.
 - The screens with a screen reader, or by a person on a phone.

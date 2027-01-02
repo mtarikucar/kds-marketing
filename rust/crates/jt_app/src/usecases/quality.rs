@@ -94,6 +94,7 @@ const fn made(code: Said, steps: Said) -> Option<Made> {
 
 const SEEN: &str = "docs/operations/module-quality.md#Seen in real use";
 const MEASURED: &str = "docs/operations/module-quality.md#Measured";
+const LOAD: &str = "docs/operations/module-quality.md#Under load";
 const SIZE: &str = "docs/operations/module-quality.md#Size";
 const ROLLED_BACK: &str = "rust/crates/adapters/jt_pg/tests/repos.rs#uow_tenant_commit_persists_and_rollback_on_drop_discards";
 const APART: &str = "rust/crates/adapters/jt_pg/tests/rls.rs#tenant_tx_sees_only_its_workspace";
@@ -111,9 +112,23 @@ const QUESTIONS: &[Question] = &[
         id: "scalability",
         asks: "Does it have its own share when the load grows?",
         base: partly(
-            "It has its own share of the database connections, so one overloaded module does not hold it up, but several at once still can. 200 idle installations did not slow an agent's reads on a test machine; it was never tried under real load.",
+            "It has its own share of the database connections, so one overloaded module does not hold it up, but several at once still can. It was tried under load with few records of its own.",
         ),
-        but: &[],
+        but: &[
+            (
+                &[INBOX, CONTENT, IDEAS, PROSPECTS],
+                met(
+                    "It has its own share of the database connections, and with 100 agents at work in all modules at once 95% of its answers came within 0.6 seconds on a test machine.",
+                    LOAD,
+                ),
+            ),
+            (
+                &[SALES],
+                partly(
+                    "It has its own share of the database connections, but orders are opened one after another: with 100 agents at work at once opening one took 1.5 seconds on a test machine.",
+                ),
+            ),
+        ],
         made: made(
             partly(
                 "Each run has its own limit, but the modules a business made have one share of the database connections together.",
@@ -177,10 +192,6 @@ const QUESTIONS: &[Question] = &[
         asks: "Was its answer time measured?",
         base: met("Most answers came in under 0.4 seconds.", MEASURED),
         but: &[
-            (
-                &[SOCIAL],
-                partly("Mostly quick, but one check of a planned post took 16.3 seconds."),
-            ),
             (
                 &[ADS, OUTREACH, CALLS, RESULTS],
                 partly("Under 0.3 seconds when measured, but only 10 to 15 calls were."),

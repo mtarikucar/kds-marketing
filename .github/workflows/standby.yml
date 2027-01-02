@@ -1,0 +1,61 @@
+# Who answers at Jeeta's public address: the server, or the second machine (rust/scripts/standby.sh take-over).
+# Only by hand. "trial" turns one unused path alone, to see that the way is open.
+name: Standby
+on:
+  workflow_dispatch:
+    inputs:
+      answers:
+        description: Who answers from now on
+        type: choice
+        options: [trial, second-machine, server]
+        default: trial
+
+concurrency: { group: standby, cancel-in-progress: false }
+permissions:
+  contents: read
+
+jobs:
+  turn:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: rust/cloud/standby
+    env:
+      ANSWERS: ${{ inputs.answers }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: 0b827a0cc786faa26b6c7c3d6496a9f5
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - name: Turn
+        run: |
+          set -euo pipefail
+          # The same wrangler as the store's.
+          wrangler() { npx --yes "wrangler@$(node -p 'require("../backups/package-lock.json").packages["node_modules/wrangler"].version')" "$@"; }
+          # <address>: the code it answers with, and who answered.
+          ask() { rm -f "$RUNNER_TEMP/head"; touch "$RUNNER_TEMP/head"; curl -sS --max-time 20 -D "$RUNNER_TEMP/head" -o /dev/null -w '%{http_code}' "$1" || true; echo " $(tr -d '\r' < "$RUNNER_TEMP/head" | sed -n 's/^x-served-by: //pI')"; }
+          until_it_is() { for _ in $(seq 20); do [[ "$(ask "$1")" != "$2" ]] || return 0; sleep 3; done; return 1; }
+          public=https://jeetagrowth.com
+          second=$(ask https://standby.jeetagrowth.com/readyz)
+          case "$ANSWERS" in
+            trial)
+              [[ "$second" == 200\ * ]] || { echo '::error::the second machine does not answer'; exit 1; }
+              # A Worker of its own, so that a trial never touches a real take-over.
+              trap 'wrangler delete --name jeeta-standby-trial --force' EXIT
+              wrangler deploy --name jeeta-standby-trial --route 'jeetagrowth.com/standby-trial*'
+              for _ in $(seq 20); do [[ "$(ask "$public/standby-trial")" != *' second-machine' ]] || { echo 'the way is open'; exit 0; }; sleep 3; done ;;
+            second-machine)
+              [[ "$second" == 200\ * ]] || { echo '::error::the second machine does not answer'; exit 1; }
+              # A drill answers too, but only while the server does.
+              [[ "$(ask "$public/readyz")" != '200 ' ]] || { echo '::error::the server still answers'; exit 1; }
+              wrangler deploy --route 'jeetagrowth.com/*'
+              ! until_it_is "$public/readyz" '200 second-machine' || { echo 'the second machine answers'; exit 0; } ;;
+            server)
+              [[ "$second" != 200\ * ]] || { echo '::error::the second machine still serves: stop it and hand back first'; exit 1; }
+              wrangler delete --name jeeta-standby --force
+              ! until_it_is "$public/readyz" '200 ' || { echo 'the server answers'; exit 0; } ;;
+          esac
+          echo "::error::the address did not turn"; exit 1

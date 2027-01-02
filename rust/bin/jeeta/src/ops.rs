@@ -134,7 +134,16 @@ impl OpsSnapshot for RuntimeOps {
                 now,
                 48 * 60 * 60,
             );
-            (disk, backup, wal, offsite)
+            // The night's copy opened on the second machine, told here with the next night's copy,
+            // so one missed night shows a night later.
+            let proof = marker(
+                recovery.as_deref(),
+                "restore-status.json",
+                "proven_at",
+                now,
+                50 * 60 * 60,
+            );
+            (disk, backup, wal, offsite, proof)
         });
         let (files_ok, probes) = tokio::join!(
             self.files_ready(),
@@ -145,7 +154,7 @@ impl OpsSnapshot for RuntimeOps {
         } else {
             HealthState::Degraded
         };
-        if let Ok(Ok((disk, backup, wal, offsite))) = probes {
+        if let Ok(Ok((disk, backup, wal, offsite, proof))) = probes {
             if let Some((available, total)) = disk {
                 out.disk_available_bytes = Some(available);
                 out.disk = disk_state(available, total);
@@ -155,6 +164,8 @@ impl OpsSnapshot for RuntimeOps {
                 last_wal_archive_at: wal.0,
                 last_offsite_at: offsite.0,
                 offsite_state: offsite.1,
+                last_proof_at: proof.0,
+                proof_state: proof.1,
                 backup_state: backup.1,
                 wal_state: match self.wal_probe_state.load(Ordering::Acquire) {
                     1 => wal.1,
@@ -345,6 +356,10 @@ pub fn prometheus(out: &OpsHealthOut, signals: &OpsSignals) -> String {
         (
             "offsite_healthy",
             f64::from(out.backup.offsite_state == HealthState::Ok),
+        ),
+        (
+            "restore_proof_healthy",
+            f64::from(out.backup.proof_state == HealthState::Ok),
         ),
         (
             "wal_healthy",

@@ -1693,7 +1693,7 @@ export interface OpsHealthOut {
   jobs: { name: string; last_success_at: string | null; failed_total: number }[];
   connectors: { workspace_id: string; kind_key: string; reconnect_required: number; expires_before: string | null }[];
   webhooks: { accepted: number; unrouted: number; unresolved: number };
-  backup: { last_backup_at: string | null; last_wal_archive_at: string | null; last_offsite_at: string | null; backup_state: HealthState; wal_state: HealthState; offsite_state: HealthState };
+  backup: { last_backup_at: string | null; last_wal_archive_at: string | null; last_offsite_at: string | null; backup_state: HealthState; wal_state: HealthState; offsite_state: HealthState; last_proof_at: string | null; proof_state: HealthState };
 }
 
 // ---------------------------------------------------------------------------------------------

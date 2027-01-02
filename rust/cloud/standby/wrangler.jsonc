@@ -1,0 +1,11 @@
+{
+  // Put up and taken down by .github/workflows/standby.yml; docs/operations/backup-restore.md says when.
+  "name": "jeeta-standby",
+  "main": "src/index.js",
+  "compatibility_date": "2026-08-01",
+  // The tunnel of the second machine.
+  "vars": { "SECOND_MACHINE": "standby.jeetagrowth.com" },
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": { "enabled": false }
+}

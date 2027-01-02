@@ -162,6 +162,15 @@ wal_retention() {
   done
   return 0
 }
+# Writes a marker beside its final name and leaves the path in status_tmp;
+# the time is now unless one is given.
+stage_status() {
+  status_tmp=$(mktemp "$JEETA_RECOVERY_STATUS_DIR/.$1.XXXXXX")
+  printf '{"%s":"%s"}\n' "$2" "${3:-$(date -u +%FT%TZ)}" > "$status_tmp"
+  # The new inode needs explicit reader access; a directory ACL cannot widen 0600.
+  chgrp "${JEETA_STATUS_GROUP:-jeeta}" "$status_tmp"
+  chmod 640 "$status_tmp"
+}
 [[ "${1:-}" == --library ]] && return 0
 [[ $# == 1 ]] || fail 'usage: backup.sh <backup-root>'
 [[ -z "${PGPASSWORD:-}" ]] || fail 'use a protected libpq passfile'
@@ -243,14 +252,6 @@ if [[ "${JEETA_PHYSICAL_SCHEDULE:-sunday}" == always || ( "${JEETA_PHYSICAL_SCHE
   create_set physical "$JEETA_BASE_ROOT"
   physical_created=1
 fi
-# Writes a marker beside its final name and leaves the path in status_tmp.
-stage_status() {
-  status_tmp=$(mktemp "$JEETA_RECOVERY_STATUS_DIR/.$1.XXXXXX")
-  printf '{"%s":"%s"}\n' "$2" "$(date -u +%FT%TZ)" > "$status_tmp"
-  # The new inode needs explicit reader access; a directory ACL cannot widen 0600.
-  chgrp "${JEETA_STATUS_GROUP:-jeeta}" "$status_tmp"
-  chmod 640 "$status_tmp"
-}
 stage_status backup-status completed_at
 hook "$JEETA_CONTROL_HOOK" start
 hook "$JEETA_CONTROL_HOOK" unblock

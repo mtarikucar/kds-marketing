@@ -66,3 +66,13 @@ rm "$work/set.tar"
 store "$work/sets" "$JEETA_OFFSITE_URL/sets"
 grep -q "^$name " "$work/sets" || fail 'the store does not hold the set'
 printf 'recovery: off-site copy %s is whole, %s of %s files were new\n' "$name" "$sent" "${#path_of[@]}" >&2
+# When a copy last opened on the second machine (standby.sh), for the health answer. The copy is safe by now.
+newest_proof() {
+  [[ -n "${JEETA_RECOVERY_STATUS_DIR:-}" ]] || return 0
+  local at
+  at=$(curl -fsS --http1.1 --connect-timeout 20 --max-time 60 -H "@$work/auth" "$JEETA_OFFSITE_URL/proofs" | tail -1 | cut -d' ' -f2)
+  [[ "$at" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || return 0
+  stage_status restore-status proven_at "$at"
+  mv -f "$status_tmp" "$JEETA_RECOVERY_STATUS_DIR/restore-status.json"
+}
+(newest_proof) || printf 'recovery: the last proof of a copy was not read\n' >&2

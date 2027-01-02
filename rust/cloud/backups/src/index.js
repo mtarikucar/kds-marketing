@@ -4,6 +4,8 @@ const DAY = 86_400_000;
 const RENEW_AT_ONCE = 50;
 const PART = /^\/(files\/[0-9a-f]{64}|sets\/[A-Za-z0-9_-]{1,100})\/([1-9]\d{0,3})-([1-9]\d{0,3})$/;
 
+const PROOF = /^\/proofs\/([A-Za-z0-9_-]{1,100})$/;
+
 const say = (status, lines = []) => new Response(lines.map((l) => `${l}\n`).join(''), { status });
 
 async function allowed(request, key) {
@@ -55,6 +57,13 @@ async function needed(request, env) {
   ]);
 }
 
+/** That a set opened on the second machine: its name and when, nothing else. */
+async function proven(env, name) {
+  if (!whole(await all(env.STORE, `sets/${name}/`)).has(name)) return say(404, ['no such whole set']);
+  await env.STORE.put(`proofs/${name}`, 'opened', { onlyIf: new Headers({ 'if-none-match': '*' }) });
+  return say(201);
+}
+
 async function add(request, env, key) {
   const sha256 = request.headers.get('x-sha256') ?? '';
   const length = Number(request.headers.get('content-length'));
@@ -88,6 +97,12 @@ export default {
     if (key && request.method === 'GET') {
       const object = await env.STORE.get(key);
       return object ? new Response(object.body, { headers: { 'content-length': String(object.size) } }) : say(404);
+    }
+    const proof = PROOF.exec(pathname);
+    if (proof && request.method === 'PUT') return proven(env, proof[1]);
+    if (pathname === '/proofs' && request.method === 'GET') {
+      const proofs = await all(env.STORE, 'proofs/');
+      return say(200, proofs.map((o) => `${o.key.slice('proofs/'.length)} ${o.uploaded.toISOString().slice(0, 19)}Z`).sort());
     }
     if (pathname === '/files' && request.method === 'POST') return needed(request, env);
     if (pathname === '/sets' && request.method === 'GET') {
